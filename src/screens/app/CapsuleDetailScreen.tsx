@@ -1736,6 +1736,11 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       // Once a dismiss drag is underway, don't let the ScrollView reclaim the
       // responder mid-gesture.
       onPanResponderTerminationRequest: () => false,
+      // Native can still force-terminate (e.g. a system gesture). Without
+      // this the sheet would be left stranded partway down.
+      onPanResponderTerminate: () => {
+        Animated.spring(membersSheetTranslateY, { toValue: 0, useNativeDriver: false, bounciness: 6 }).start();
+      },
     })
   ).current;
   // Optimistic uploads: the background queue owns all upload state. Pending
@@ -3033,7 +3038,18 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
                   </TouchableOpacity>
                 </View>
               </View>
+              {/* Both props are what make swipe-to-dismiss work over the list.
+                  Without them, a downward pull at the top rubber-bands the
+                  list; its first scroll event makes the ScrollView claim the
+                  JS responder, and once it has seen a scroll it refuses to
+                  hand over (ScrollView.js _handleResponderTerminationRequest).
+                  A quick swipe delivers that scroll event before the sheet's
+                  capture handler sees dy > 4, so the sheet never moved. With
+                  no bounce there's nothing to scroll at the top, and with
+                  the pan responder disabled the list never claims the touch. */}
               <ScrollView
+                bounces={false}
+                disableScrollViewPanResponder
                 showsVerticalScrollIndicator={false}
                 scrollEventThrottle={16}
                 onScroll={(e) => { membersScrollY.current = e.nativeEvent.contentOffset.y; }}
