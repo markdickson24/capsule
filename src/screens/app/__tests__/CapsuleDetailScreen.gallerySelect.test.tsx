@@ -1,21 +1,20 @@
 import React from 'react';
-import { render, fireEvent, waitFor, screen } from '@testing-library/react-native';
+import { render, fireEvent, waitFor, screen, within } from '@testing-library/react-native';
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
 
 // Regression test for: tapping a thumbnail inside MediaGalleryModal ("See all
-// N") never presented the full-screen viewer, because the gallery Modal was
-// left mounted (`visible={showGallery}` still true) at the same time the
-// MediaViewerModal Modal was mounted as a sibling — two simultaneous native
-// Modal presentations, which iOS refuses (see CapsuleDetailScreen.tsx's
-// MediaGalleryModal onSelect wiring + the parent's onSelect={(index) =>
-// setActiveMediaIndex(index)} with no setShowGallery(false)).
+// N") never presented the full-screen viewer on iOS. RN presents a Modal from
+// the view controller that owns its host view, so a viewer rendered as a
+// SIBLING of the gallery presents from the screen's controller — already
+// presenting the gallery (refused), or, if the gallery is closed in the same
+// tap, still mid-dismiss (also refused). The viewer must instead render
+// INSIDE the gallery's Modal so it presents from the gallery's controller.
 //
-// react-native's own jest mock for Modal (node_modules/react-native/jest/mocks/Modal.js)
-// renders null when `visible === false`, so this is directly observable here:
-// selecting a gallery thumbnail must close the gallery (its Modal unmounts)
-// at the same time the viewer opens.
+// react-native's jest Modal mock renders its children when visible, so the
+// nesting is directly observable: the viewer must be found within the
+// gallery, and closing it must land back on the gallery.
 
 const CAPSULE_ID = 'c1';
 const OWNER_ID = 'owner-1';
@@ -149,7 +148,7 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
     sessionStore.set({ user: { id: OWNER_ID } } as any);
   });
 
-  it('closes the gallery modal when a thumbnail is selected, so the viewer is not a stacked sibling presentation', async () => {
+  it('opens the viewer nested inside the gallery modal, and closing it returns to the gallery', async () => {
     await render(
       <AllProviders>
         <CapsuleDetailScreen
@@ -165,12 +164,16 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
     const galleryThumb0 = await waitFor(() => screen.getByTestId('gallery-thumb-0'));
     await fireEvent.press(galleryThumb0);
 
-    // The viewer should open...
-    await waitFor(() => expect(screen.getByTestId('media-viewer')).toBeVisible());
+    // The viewer opens INSIDE the gallery's Modal (a nested presentation),
+    // not as a sibling of it.
+    const gallery = screen.getByTestId('media-gallery');
+    await waitFor(() => expect(within(gallery).getByTestId('media-viewer')).toBeVisible());
+    // Exactly one viewer — the top-level slot stays empty while the gallery is open.
+    expect(screen.getAllByTestId('media-viewer')).toHaveLength(1);
 
-    // ...and the gallery must have closed (its Modal unmounts when
-    // visible={false}, per react-native's own jest Modal mock) rather than
-    // staying mounted as a second, sibling presentation.
-    expect(screen.queryByTestId('media-gallery')).toBeNull();
+    // Closing the viewer lands back on the still-open gallery.
+    await fireEvent.press(within(screen.getByTestId('media-viewer')).getByLabelText('Close'));
+    await waitFor(() => expect(screen.queryByTestId('media-viewer')).toBeNull());
+    expect(screen.getByTestId('media-gallery')).toBeVisible();
   });
 });
