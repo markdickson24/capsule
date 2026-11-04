@@ -13,7 +13,7 @@ import LoadingBrand from '../../components/LoadingBrand';
 import RetryPrompt from '../../components/RetryPrompt';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { AppStackParamList } from '../../types/navigation';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { supabase } from '../../lib/supabase';
@@ -266,7 +266,7 @@ function FindPeopleModal({
               value={search}
               onChangeText={handleSearchChange}
               placeholder="Search by name"
-              placeholderTextColor="#444444"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               autoFocus
               autoCorrect={false}
             />

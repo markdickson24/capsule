@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../context/ThemeContext';
 import InfoTooltip from './InfoTooltip';
 
 type Preset = { hours: number; label: string };
@@ -105,7 +105,7 @@ export default function VotingWindowPicker({ value, onChange }: Props) {
             keyboardType="number-pad"
             maxLength={3}
             placeholder="48"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
           />
           <Text style={styles.customLabel}>hours</Text>
         </View>

@@ -14,6 +14,11 @@ const DEFAULT_ACCENT = '#FC6A5B';
 const DEFAULT_HOME_LAYOUT: HomeLayout = 'list';
 const THEME_CACHE_PREFIX = 'cap_theme_v1:';
 
+// Every TextInput's placeholderTextColor. #888888 is the readable-text floor
+// (≈4.6:1 on the #1A1A1A input surface) while staying clearly dimmer than the
+// #FFFFFF typed text. Don't use #555555/#444444 here — placeholders are content.
+export const PLACEHOLDER_COLOR = '#888888';
+
 export type HomeLayout = 'list' | 'grid';
 
 type CachedTheme = { accentColor?: string; homeLayout?: HomeLayout; accentGradient?: string | null };

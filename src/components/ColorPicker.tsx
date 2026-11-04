@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { PLACEHOLDER_COLOR } from '../context/ThemeContext';
 
 // ─── Color math ───────────────────────────────────────────────────────────────
 
@@ -159,7 +160,7 @@ export default function ColorPicker({ value, onChange, originalValue }: Props) {
           autoCapitalize="characters"
           autoCorrect={false}
           maxLength={7}
-          placeholderTextColor="#555"
+          placeholderTextColor={PLACEHOLDER_COLOR}
         />
       </View>
     </View>

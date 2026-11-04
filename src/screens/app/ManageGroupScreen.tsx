@@ -16,7 +16,7 @@ import { toast } from '../../lib/toast';
 import { haptics } from '../../lib/haptics';
 import { blockStore } from '../../lib/blocks';
 import { isDemoAccountId } from '../../lib/demoAccounts';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Avatar } from './ProfileScreen';
 import {
@@ -319,7 +319,7 @@ export default function ManageGroupScreen() {
             value={name}
             onChangeText={t => setName(t.slice(0, 60))}
             placeholder="Group name"
-            placeholderTextColor="#444444"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             maxLength={60}
           />
         </View>
@@ -446,7 +446,7 @@ export default function ManageGroupScreen() {
                           keyboardType="number-pad"
                           maxLength={3}
                           placeholder="30"
-                          placeholderTextColor="#555555"
+                          placeholderTextColor={PLACEHOLDER_COLOR}
                         />
                         <Text style={styles.customDaysLabel}>days</Text>
                       </View>
@@ -467,7 +467,7 @@ export default function ManageGroupScreen() {
               value={search}
               onChangeText={handleSearchChange}
               placeholder="Add by name"
-              placeholderTextColor="#444444"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               autoCorrect={false}
             />
             {searching && <ActivityIndicator size="small" color="#555555" />}

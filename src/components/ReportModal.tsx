@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import LoadingBrand from './LoadingBrand';
 import { supabase } from '../lib/supabase';
 import { sessionStore } from '../lib/sessionStore';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../context/ThemeContext';
 
 export type ReportTargetType = 'media' | 'user';
 
@@ -126,7 +126,7 @@ export default function ReportModal({
               <TextInput
                 style={styles.details}
                 placeholder="Add details (optional)"
-                placeholderTextColor="#555"
+                placeholderTextColor={PLACEHOLDER_COLOR}
                 value={details}
                 onChangeText={setDetails}
                 multiline

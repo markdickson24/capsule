@@ -17,6 +17,7 @@ Dark theme throughout.
 | Text primary | `#FFFFFF` |
 | Text secondary | `#888888` |
 | Text muted | `#555555` |
+| Input placeholder | `#888888` — `PLACEHOLDER_COLOR` from `src/context/ThemeContext.tsx`; every `placeholderTextColor` uses it |
 
 Standard border radius: 16 (cards/buttons), 12 (inputs), 10 (pills/badges).
 Standard screen padding: 24px horizontal.

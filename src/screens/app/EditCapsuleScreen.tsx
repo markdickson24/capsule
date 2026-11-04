@@ -11,7 +11,7 @@ import { sessionStore } from '../../lib/sessionStore';
 import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList } from '../../types/navigation';
 import { UnlockMode } from '../../types/database';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import DatePickerField, { START_DATE_QUICK_OPTIONS } from '../../components/DatePicker';
 import VotingWindowPicker from '../../components/VotingWindowPicker';
 import { cache } from '../../lib/cache';
@@ -234,7 +234,7 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
           <TextInput
             style={styles.input}
             placeholder="Capsule name"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={title}
             onChangeText={setTitle}
             maxLength={100}
@@ -246,7 +246,7 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
           <TextInput
             style={[styles.input, styles.textarea]}
             placeholder="What's inside this capsule?"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={description}
             onChangeText={setDescription}
             multiline

@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase, getFreshSession } from '../../lib/supabase';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
 import { sessionStore } from '../../lib/sessionStore';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { AppStackParamList } from '../../types/navigation';
 import { SkeletonProfileCard } from '../../components/Skeleton';
 import AccentSurface from '../../components/AccentSurface';
@@ -246,7 +246,7 @@ function EditProfileModal({
               value={displayName}
               onChangeText={setDisplayName}
               placeholder="Your name"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               autoCorrect={false}
               maxLength={30}
             />
@@ -260,7 +260,7 @@ function EditProfileModal({
               value={bio}
               onChangeText={t => setBio(t.slice(0, 80))}
               placeholder="A short tagline…"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               maxLength={80}
             />
 

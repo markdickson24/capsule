@@ -29,7 +29,7 @@ import { Avatar } from './ProfileScreen';
 import { Ionicons } from '@expo/vector-icons';
 import { Capsule } from '../../types/database';
 import { AppStackParamList } from '../../types/navigation';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { useTourTarget } from '../../context/TourContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import ReportModal from '../../components/ReportModal';
@@ -421,7 +421,7 @@ function InviteModal({
             <TextInput
               style={ms.input}
               placeholder="Search by username…"
-              placeholderTextColor="#555555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               value={query}
               onChangeText={onSearch}
               autoCapitalize="none"
@@ -1354,7 +1354,7 @@ function MediaViewerModal({
                   onChangeText={setCaptionDraft}
                   maxLength={150}
                   placeholder="Add a caption…"
-                  placeholderTextColor="#555"
+                  placeholderTextColor={PLACEHOLDER_COLOR}
                   autoFocus
                   multiline={false}
                   returnKeyType="done"

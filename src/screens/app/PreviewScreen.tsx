@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList, PendingMedia } from '../../types/navigation';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { uploadQueue } from '../../lib/uploadQueue';
 import { limitsForTier, videoCapTier } from '../../lib/tierLimits';
 import { useEntitlements } from '../../hooks/useEntitlements';
@@ -430,7 +430,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
           <TextInput
             style={styles.captionInput}
             placeholder={itemCount > 1 ? `Caption for item ${currentIndex + 1}…` : 'Add a caption…'}
-            placeholderTextColor="#555555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={captions[currentIndex] ?? ''}
             onChangeText={text => setCaptions(prev => ({ ...prev, [currentIndex]: text }))}
             maxLength={150}

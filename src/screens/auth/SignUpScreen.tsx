@@ -13,6 +13,7 @@ import { mapAuthError } from '../../lib/authErrors';
 import { PRIVACY_URL, TERMS_URL } from '../../lib/legalLinks';
 import { openLink } from '../../lib/openLink';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
+import { PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 
 type Props = {
   navigation: NativeStackNavigationProp<AuthStackParamList, 'SignUp'>;
@@ -163,7 +164,7 @@ export default function SignUpScreen({ navigation }: Props) {
             autoFocus
             editable={!verifying}
             placeholder="••••••"
-            placeholderTextColor="#333"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             accessibilityLabel="6-digit verification code"
             returnKeyType="done"
             onSubmitEditing={() => handleVerify(otp)}
@@ -219,7 +220,7 @@ export default function SignUpScreen({ navigation }: Props) {
           <TextInput
             style={styles.input}
             placeholder="Email"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -235,7 +236,7 @@ export default function SignUpScreen({ navigation }: Props) {
               ref={passwordRef}
               style={[styles.input, styles.passwordInput]}
               placeholder="Password"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}

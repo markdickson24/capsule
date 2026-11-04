@@ -13,6 +13,7 @@ import { signInWithGoogle } from '../../lib/googleAuth';
 import { signInWithApple } from '../../lib/appleAuth';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { mapAuthError } from '../../lib/authErrors';
+import { PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
@@ -88,7 +89,7 @@ export default function LoginScreen({ navigation, route }: Props) {
           <TextInput
             style={styles.input}
             placeholder="Email"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -104,7 +105,7 @@ export default function LoginScreen({ navigation, route }: Props) {
               ref={passwordRef}
               style={[styles.input, styles.passwordInput]}
               placeholder="Password"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
@@ -147,7 +148,7 @@ export default function LoginScreen({ navigation, route }: Props) {
             <TextInput
               style={styles.input}
               placeholder="Your email address"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               value={resetEmail}
               onChangeText={setResetEmail}
               autoCapitalize="none"
