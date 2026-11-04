@@ -91,6 +91,38 @@ select id, subscription_tier from public.users
  where id = 'facade01-0000-4000-8000-000000000001';  -- expect 'free'
 ```
 
+**The DB column is only half of it — check RevenueCat too.** `resolveIsPro()`
+grants Pro if *either* source says so, so a RevenueCat entitlement alone puts the
+account in the Pro presentation even with `subscription_tier = 'free'`, and the
+re-arm SQL cannot touch it. This happened: on 2026-07-24 (17:45 UTC, the day the
+account was seeded) Capsule Pro was granted to this customer as a **RevenueCat
+promotional entitlement** (`store: promotional`, product
+`rc_promo_Capsule Pro_custom`, expiring 2030-01-01). It outlived the DB fix and
+kept showing the PRO badge and hiding the paywall. In the SDK log it shows up as
+`Active product for user is not an Apple subscription (Store(rawValue: 4))`.
+
+Verify before each submission that the customer has **no active entitlements**:
+
+- Dashboard: RevenueCat → Capsule → Customers →
+  `facade01-0000-4000-8000-000000000001` → Entitlements must be empty. If a
+  promotional grant is listed, **Revoke** it there (that is the only fix; it is
+  not reachable from SQL or the app).
+- Or with a v2 secret key (never commit it):
+
+  ```bash
+  curl -s -H "Authorization: Bearer $RC_SECRET_KEY" \
+    https://api.revenuecat.com/v2/projects/proj72b0a2e3/customers/facade01-0000-4000-8000-000000000001/active_entitlements
+  # expect "items":[]
+  ```
+
+Revoking the grant fires an `EXPIRATION`/`CANCELLATION` webhook; that path
+re-verifies against RevenueCat and mirrors `'free'`, which is what we want. After
+revoking, sign out and back in on a test device (or reinstall) so the SDK's cached
+`CustomerInfo` refreshes before you trust what the app shows.
+
+Never use the RevenueCat "Grant entitlement" action on this account, and never
+make a sandbox purchase while signed in as it — either one re-creates the problem.
+
 Nothing in the seeded content depends on the tier: the caps are enforced on
 INSERT and the seed runs as `service_role`, so the pre-seeded capsules, members
 and media all render identically on the free tier.

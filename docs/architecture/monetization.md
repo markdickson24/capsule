@@ -85,8 +85,13 @@ Full strategy/pricing rationale lives in `docs/monetization-strategy.md`. This s
   custom-colour row, `CapsuleDetailScreen`'s post-unlock upsell nudge, and all
   five tier gates (which only fire on a free-tier cap). The reviewer had no
   reachable way to see or buy an IAP. **The pre-submission checklist must
-  confirm the reviewer account's `subscription_tier` is `'free'`**, alongside
-  re-arming its countdown capsule — see `docs/REVIEWER_ACCOUNT.md`.
+  confirm the reviewer account's `subscription_tier` is `'free'` AND that its
+  RevenueCat customer has no active entitlements**, alongside re-arming its
+  countdown capsule — see `docs/REVIEWER_ACCOUNT.md`. The same either-source
+  rule cuts the other way: a RevenueCat promotional grant (store `promotional`,
+  SDK `Store(rawValue: 4)`) keeps the account Pro with the column at `'free'`,
+  and no SQL can clear it. That is exactly what happened — a 2026-07-24 promo
+  grant expiring 2030 outlived the DB fix.
 - Any code that gates a feature by subscription tier reads `users.subscription_tier` (server-side, un-bypassable) for the two hard gates, and the client mirrors the same limits for UX — see "Tier enforcement" below.
 
 ### Post-unlock upsell

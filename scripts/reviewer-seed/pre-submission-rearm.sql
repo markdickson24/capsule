@@ -28,6 +28,13 @@ begin;
 -- That is what got all three IAPs rejected on the first submission while the
 -- binary itself was approved. Do not "fix" a reviewer's Pro-feature question by
 -- comping this account — answer it in the review notes instead.
+--
+-- ⚠️ This only fixes the DB half. `resolveIsPro` also grants Pro from a
+-- RevenueCat entitlement, which this SQL cannot see or clear. Before submitting,
+-- confirm the RevenueCat customer facade01-0000-4000-8000-000000000001 has NO
+-- active entitlements (dashboard, or the curl in docs/REVIEWER_ACCOUNT.md) and
+-- revoke any promotional grant there. A promo grant made 2026-07-24 (expiring
+-- 2030) kept this account Pro long after the column was set back to 'free'.
 update public.users
    set subscription_tier = 'free'
  where id = 'facade01-0000-4000-8000-000000000001';
@@ -144,7 +151,7 @@ commit;
 -- ---------------------------------------------------------------------------
 -- Verify — run after committing. Every row should match the Expected column.
 -- ---------------------------------------------------------------------------
---   tier                    -> free
+--   tier                    -> free   (AND RevenueCat active_entitlements empty — check separately)
 --   Lake Tahoe Trip         -> unlocked
 --   Summer Rooftop Party    -> active, ~3h out,  surprise false
 --   Emma & Noah's Wedding   -> active, ~21d out, surprise true
