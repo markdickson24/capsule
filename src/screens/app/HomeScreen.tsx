@@ -1,12 +1,12 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Animated,
-  TouchableOpacity, RefreshControl, Modal, Pressable, AppState,
+  TouchableOpacity, RefreshControl, Modal, Pressable, AppState, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
@@ -24,7 +24,11 @@ import { cache } from '../../lib/cache';
 import { useListItemEntrance, useFadeIn } from '../../lib/animations';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
-import { consumeTourPending, tourSeen } from '../../lib/tourStorage';
+import { consumeTourPending, tourSeen, tourPending } from '../../lib/tourStorage';
+import ConfirmModal from '../../components/ConfirmModal';
+import { evaluateReviewPrompt, requestNativeReview } from '../../lib/reviewPromptStore';
+import { openLink } from '../../lib/openLink';
+import { FEEDBACK_URL, SUPPORT_EMAIL } from '../../lib/support';
 
 type CapsuleWithCountdown = Capsule;
 
@@ -245,7 +249,9 @@ function GroupsSection({ groups, onCreatePress, onGroupPress }: {
 
 export default function HomeScreen() {
   const { accentColor, onAccentColor, homeLayout, setHomeLayout } = useTheme();
-  const { startTour } = useTour();
+  const { startTour, active: tourActive } = useTour();
+  // Set on the first Home visit after onboarding; blocks the rating ask (below).
+  const reviewBlockedRef = useRef(false);
   const capsuleCardRef = useTourTarget('capsule-card');
   const scanRef = useTourTarget('home-scan');
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
@@ -303,6 +309,9 @@ export default function HomeScreen() {
     let cancelled = false;
     (async () => {
       if (!(await consumeTourPending())) return;   // read-and-clear; runs at most once
+      // First Home visit after onboarding: the notification prompt just showed
+      // and the tour may start, so no rating ask until Home is left and re-entered.
+      reviewBlockedRef.current = true;
       if (await tourSeen()) return;
       if (cancelled) return;
       // Single-shot branch pick: consumeTourPending() already cleared the flag, so
@@ -316,6 +325,27 @@ export default function HomeScreen() {
     })();
     return () => { cancelled = true; };
   }, [loading]);
+
+  // Post-unlock rating ask. CapsuleDetail records each unlocked capsule the
+  // user opens; arriving back on Home afterwards may show the "Enjoying
+  // Capsule?" pre-prompt (eligibility + cooldown: src/lib/reviewPrompt.ts).
+  // Settles for a beat first so the tour effect above has decided, and never
+  // stacks on the tour or on the post-onboarding notification prompt.
+  const [reviewVisible, setReviewVisible] = useState(false);
+  // Leaving Home ends the post-onboarding visit.
+  useFocusEffect(useCallback(() => () => { reviewBlockedRef.current = false; }, []));
+  useFocusEffect(useCallback(() => {
+    if (loading || !userId || !allCapsules || Platform.OS === 'web') return;
+    let cancelled = false;
+    const unlockedIds = allCapsules.filter(c => c.status === 'unlocked').map(c => c.id);
+    const timer = setTimeout(async () => {
+      const blocked = reviewBlockedRef.current || tourActive || (await tourPending());
+      if (cancelled) return;
+      const show = await evaluateReviewPrompt(userId, unlockedIds, blocked);
+      if (!cancelled && show) setReviewVisible(true);
+    }, 1200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [loading, userId, allCapsules, tourActive]));
 
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
 
@@ -577,6 +607,16 @@ export default function HomeScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ConfirmModal
+        visible={reviewVisible}
+        title="Enjoying Capsule?"
+        message="If opening your capsule made you smile, a quick rating helps other people find Capsule."
+        confirmLabel="Yes!"
+        cancelLabel="Not really"
+        onConfirm={() => { setReviewVisible(false); void requestNativeReview(); }}
+        onCancel={() => { setReviewVisible(false); void openLink(FEEDBACK_URL, `Tell us what to fix: ${SUPPORT_EMAIL}`); }}
+      />
     </SafeAreaView>
   );
 }

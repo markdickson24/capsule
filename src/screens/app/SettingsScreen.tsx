@@ -26,12 +26,10 @@ import { reportError } from '../../lib/sentry';
 import ProBadge from '../../components/ProBadge';
 import { DISCORD_URL, INSTAGRAM_URL, TIKTOK_URL } from '../../lib/communityLinks';
 import { openLink } from '../../lib/openLink';
+import { SUPPORT_EMAIL, SUPPORT_URL } from '../../lib/support';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Settings'>;
 
-// Published contact info, required by App Review's UGC checklist (Guideline 1.2).
-const SUPPORT_EMAIL = 'mark.dickson0824@gmail.com';
-const SUPPORT_URL = `mailto:${SUPPORT_EMAIL}?subject=Capsule%20Support`;
 
 function appVersionLabel(): string {
   const v = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '?';

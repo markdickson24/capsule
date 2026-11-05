@@ -62,6 +62,7 @@ import { clampPan, distanceBetween, scaleFromPinch, shouldSnapBack } from '../..
 import { viewerClaimsTouch } from '../../lib/viewerGestures';
 import { galleryItemLayout } from '../../lib/galleryLayout';
 import { mergeCapsuleUpdate } from '../../lib/mergeCapsuleUpdate';
+import { recordUnlockedView } from '../../lib/reviewPromptStore';
 import { isLiveActivitySupported, startLiveActivity, endLiveActivity } from '../../../modules/expo-live-activity';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'CapsuleDetail'>;
@@ -1674,6 +1675,14 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       .catch(() => { if (active) setProNudgeDismissed(false); });
     return () => { active = false; };
   }, [capsuleId]);
+
+  // Opening an unlocked capsule is what arms the post-unlock rating ask on
+  // the next Home visit (src/lib/reviewPrompt.ts). Idempotent per capsule.
+  const capsuleStatus = capsule?.status;
+  useEffect(() => {
+    const uid = sessionStore.get()?.user.id;
+    if (capsuleStatus === 'unlocked' && uid) recordUnlockedView(uid, capsuleId);
+  }, [capsuleStatus, capsuleId]);
 
   function dismissProNudge() {
     setProNudgeDismissed(true);

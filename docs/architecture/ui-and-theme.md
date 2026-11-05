@@ -109,6 +109,17 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 ---
 
+## Post-Unlock Rating Prompt
+
+An unlock is the app's peak moment, so it's the only time Capsule asks for an App Store rating. Native only (every entry point no-ops on web).
+
+- **Decision** (`src/lib/reviewPrompt.ts`, pure, Tier 0 tested): `decideReviewPrompt({ state, unlockedIds, now, blocked })`. A capsule triggers only if the user **opened it while unlocked** (`markViewed`) and it isn't in `handled`. On the first run, every already-unlocked capsule becomes the `handled` baseline, so users who update with old unlocked capsules aren't asked for them. At most one ask per `REVIEW_COOLDOWN_MS` (120 days), `REVIEW_MAX_PROMPTS` (3) per user lifetime, on top of iOS's own 3-a-year cap. An unlock that lands during cooldown or after the cap is consumed (marked handled), so it never fires months later. While `blocked`, the candidate is kept for the next Home visit.
+- **Persistence** (`src/lib/reviewPromptStore.ts`): JSON in AsyncStorage at `cap_review_prompt:<userId>` (per user, so another account on the device has its own baseline). Read-modify-writes are serialized on one promise chain. `CapsuleDetailScreen` calls `recordUnlockedView(userId, capsuleId)` whenever it shows an unlocked capsule.
+- **Trigger** (`HomeScreen`): a `useFocusEffect` waits 1.2 s after Home settles, then calls `evaluateReviewPrompt`. It's blocked while the tour is `active`, while the tour-pending flag is set (`tourPending()` peek), and for the rest of the first Home visit after onboarding (`reviewBlockedRef`, set when `consumeTourPending()` returns true and cleared on blur). That visit comes right after the notification permission prompt.
+- **UI**: a `ConfirmModal` pre-prompt, "Enjoying Capsule?". **Yes!** calls `requestNativeReview()` (`expo-store-review`, `hasAction()` then `requestReview()`). **Not really** opens a `mailto:` feedback email (`FEEDBACK_URL` in `src/lib/support.ts`) through `openLink`. The cooldown starts when the pre-prompt shows, whatever the answer.
+
+---
+
 ## Settings Screen (`SettingsScreen`)
 
 **Appearance is tier-aware.** The preset swatch grid (`ACCENT_PRESETS`) is always shown. The shared `<ColorPicker>` (`src/components/ColorPicker.tsx`) and the gradient swatch grid (`ACCENT_GRADIENTS`) only render for `isPro`; a non-Pro user sees a single locked "Custom color & gradient themes" row (`disabled` while `entitlementsLoading`) that calls `proGateHit` instead. Tracks a `pending` color (local state) so the user can preview/cancel before committing — picking a gradient calls `setAccentGradient` directly (not staged in `pending`, since a gradient isn't a single hex). Save writes to `users.accent_color` via `ThemeContext.setAccentColor` and navigates back; the original color is passed as `originalValue` to `<ColorPicker>` to show a small "before" swatch. See "Theme System" for the gradient data model.
