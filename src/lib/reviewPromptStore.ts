@@ -37,9 +37,8 @@ export function recordUnlockedView(userId: string, capsuleId: string): void {
 }
 
 /**
- * Home calls this on focus. Returns true when the "Enjoying Capsule?"
- * pre-prompt should show; the ask is recorded (cooldown starts) as soon as
- * this returns true.
+ * Home calls this on focus. Returns true when the native rating sheet should
+ * open; the ask is recorded (cooldown starts) as soon as this returns true.
  */
 export async function evaluateReviewPrompt(userId: string, unlockedIds: string[], blocked: boolean): Promise<boolean> {
   if (Platform.OS === 'web') return false;

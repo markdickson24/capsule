@@ -25,10 +25,7 @@ import { useListItemEntrance, useFadeIn } from '../../lib/animations';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
 import { consumeTourPending, tourSeen, tourPending } from '../../lib/tourStorage';
-import ConfirmModal from '../../components/ConfirmModal';
 import { evaluateReviewPrompt, requestNativeReview } from '../../lib/reviewPromptStore';
-import { openLink } from '../../lib/openLink';
-import { FEEDBACK_URL, SUPPORT_EMAIL } from '../../lib/support';
 
 type CapsuleWithCountdown = Capsule;
 
@@ -327,11 +324,10 @@ export default function HomeScreen() {
   }, [loading]);
 
   // Post-unlock rating ask. CapsuleDetail records each unlocked capsule the
-  // user opens; arriving back on Home afterwards may show the "Enjoying
-  // Capsule?" pre-prompt (eligibility + cooldown: src/lib/reviewPrompt.ts).
+  // user opens; arriving back on Home afterwards may open the native rating
+  // sheet (eligibility + cooldown: src/lib/reviewPrompt.ts).
   // Settles for a beat first so the tour effect above has decided, and never
   // stacks on the tour or on the post-onboarding notification prompt.
-  const [reviewVisible, setReviewVisible] = useState(false);
   // Leaving Home ends the post-onboarding visit.
   useFocusEffect(useCallback(() => () => { reviewBlockedRef.current = false; }, []));
   useFocusEffect(useCallback(() => {
@@ -342,7 +338,7 @@ export default function HomeScreen() {
       const blocked = reviewBlockedRef.current || tourActive || (await tourPending());
       if (cancelled) return;
       const show = await evaluateReviewPrompt(userId, unlockedIds, blocked);
-      if (!cancelled && show) setReviewVisible(true);
+      if (!cancelled && show) await requestNativeReview();
     }, 1200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [loading, userId, allCapsules, tourActive]));
@@ -607,16 +603,6 @@ export default function HomeScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-
-      <ConfirmModal
-        visible={reviewVisible}
-        title="Enjoying Capsule?"
-        message="If opening your capsule made you smile, a quick rating helps other people find Capsule."
-        confirmLabel="Yes!"
-        cancelLabel="Not really"
-        onConfirm={() => { setReviewVisible(false); void requestNativeReview(); }}
-        onCancel={() => { setReviewVisible(false); void openLink(FEEDBACK_URL, `Tell us what to fix: ${SUPPORT_EMAIL}`); }}
-      />
     </SafeAreaView>
   );
 }

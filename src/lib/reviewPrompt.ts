@@ -1,5 +1,4 @@
-// Decides when Home may show the "Enjoying Capsule?" pre-prompt that leads to
-// the native App Store rating sheet. Pure — no react-native imports — so it is
+// Decides when Home may open the native App Store rating sheet. Pure — no react-native imports — so it is
 // Tier 0 tested in reviewPrompt.test.ts. Storage + wiring live in
 // reviewPromptStore.ts and HomeScreen.
 //
