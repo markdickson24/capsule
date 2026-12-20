@@ -1,8 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { sessionStore } from './sessionStore';
 import { reportError } from './sentry';
+import { createAuthRetryFetch } from './authRetryFetch';
 import type { Database } from '../types/supabase';
 
 // expo-secure-store defaults to WHEN_UNLOCKED, which makes the keychain item
@@ -72,9 +73,36 @@ const authOptions =
         flowType: 'pkce' as const,
       };
 
+// Native only: web reads its token from sessionStore and getSession() can hang
+// there (see the accessToken override below).
+const globalOptions =
+  Platform.OS === 'web'
+    ? {}
+    : {
+        fetch: createAuthRetryFetch({
+          fetch: (input, init) => fetch(input, init),
+          currentToken: async (): Promise<string | null> =>
+            (await supabase.auth.getSession()).data.session?.access_token ?? null,
+          refreshToken: async (): Promise<string | null> =>
+            (await supabase.auth.refreshSession()).data.session?.access_token ?? null,
+        }),
+      };
+
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: authOptions,
+  global: globalOptions,
 });
+
+// React Native can't tell the auth client when the app is in front, so drive its
+// refresh timer from AppState (Supabase's documented setup). Starting it also
+// checks the token immediately on every return to the foreground.
+if (Platform.OS !== 'web') {
+  const followAppState = (state: string) => {
+    if (state === 'active') supabase.auth.startAutoRefresh();
+    else supabase.auth.stopAutoRefresh();
+  };
+  AppState.addEventListener('change', followAppState);
+}
 
 // On web, the Supabase auth client's internal _initialize() can hang on a stuck
 // token-refresh fetch. Because every supabase.from(...)/storage call routes

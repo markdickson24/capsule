@@ -19,6 +19,8 @@ Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the s
 
 ---
 
+**Expired tokens on native (`src/lib/authRetryFetch.ts`):** the client's global `fetch` retries a `/rest/v1/` request once when PostgREST answers 401 `PGRST303`, renewing the session first (one renewal shared by all concurrent requests). Seen in production as 60+ rejected requests on return to foreground with a token 99 minutes expired; why supabase-js sent it is not known. `supabase.ts` also calls `startAutoRefresh`/`stopAutoRefresh` from `AppState`. Web has neither.
+
 ## Sign-Up Flow
 
 `SignUpScreen` collects only email and password — **no display name**. Display name is collected in Onboarding Step 1 (the first screen after sign-up). This avoids asking for the name twice.
