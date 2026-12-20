@@ -61,6 +61,27 @@ private func countdownLabel(
   }
 }
 
+// The "N photos · M members" line, shared by the lock-screen and Dynamic Island
+// expanded presentations so the two can't drift apart — they previously carried
+// the same interpolation twice, where changing one and missing the other would
+// leave the surfaces disagreeing.
+//
+// `memberCount` is joined members (capsule_members with joined_at set, pending
+// invites excluded). It used to read "M here", which collides with this app's
+// proximity check-in vocabulary, where "here" means physically present
+// ("We're here — check in", "N of M here" in CheckInCard) — a different meaning
+// for the same word in the same product.
+//
+// Not named `label`/`title`/anything matching a SwiftUI View member: a
+// file-scope helper here once had to be renamed from `accentColor` to
+// `colorFromHex` because `View.accentColor(_:)` shadowed it inside the View
+// conformance.
+private func countsLabel(photoCount: Int, memberCount: Int) -> String {
+  let photos = "\(photoCount) photo\(photoCount == 1 ? "" : "s")"
+  let members = "\(memberCount) member\(memberCount == 1 ? "" : "s")"
+  return "\(photos) · \(members)"
+}
+
 @available(iOS 16.2, *)
 struct CapsuleLiveActivityView: View {
   let context: ActivityViewContext<CapsuleActivityAttributes>
@@ -114,7 +135,7 @@ struct CapsuleLiveActivityView: View {
         .tint(accent)
         .labelsHidden()
 
-        Text("\(context.state.photoCount) photo\(context.state.photoCount == 1 ? "" : "s") · \(context.state.memberCount) here")
+        Text(countsLabel(photoCount: context.state.photoCount, memberCount: context.state.memberCount))
           .font(.caption)
           .foregroundStyle(.white.opacity(0.6))
       }
@@ -202,7 +223,7 @@ struct CapsuleLiveActivity: Widget {
             // progress. Pairing it with the counts and a real action gives the
             // region a reason to exist.
             HStack(spacing: 8) {
-              Text("\(context.state.photoCount) photo\(context.state.photoCount == 1 ? "" : "s") · \(context.state.memberCount) here")
+              Text(countsLabel(photoCount: context.state.photoCount, memberCount: context.state.memberCount))
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)

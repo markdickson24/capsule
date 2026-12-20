@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppStackParamList } from '../../types/navigation';
 import { supabase } from '../../lib/supabase';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'ResetPassword'>;
@@ -58,7 +58,7 @@ export default function ResetPasswordScreen({ navigation }: Props) {
           <TextInput
             style={styles.input}
             placeholder="New password"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={password}
             onChangeText={setPassword}
             secureTextEntry
@@ -67,7 +67,7 @@ export default function ResetPasswordScreen({ navigation }: Props) {
           <TextInput
             style={styles.input}
             placeholder="Confirm password"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={confirm}
             onChangeText={setConfirm}
             secureTextEntry

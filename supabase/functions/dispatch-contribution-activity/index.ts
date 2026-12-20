@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireCronSecret } from '../_shared/cronAuth.ts';
+import { contributionSummary, contributionTitle } from '../_shared/contributionText.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -40,7 +41,7 @@ Deno.serve(async (req) => {
     .from('contribution_activity_pending')
     .delete()
     .lte('last_upload_at', cutoff)
-    .select('capsule_id, uploader_id, photo_count');
+    .select('capsule_id, uploader_id, photo_count, video_count');
 
   if (error) {
     return new Response(JSON.stringify({ error: 'Internal error' }), { status: 500 });
@@ -80,8 +81,9 @@ Deno.serve(async (req) => {
     const recipients = (members ?? []).filter((m: any) => !blockedByIds.has(m.user_id));
     if (recipients.length === 0) continue;
 
-    const photoWord = row.photo_count === 1 ? 'photo' : 'photos';
-    const body = `${uploaderName} added ${row.photo_count} ${photoWord} to "${capsule.title}"`;
+    // photo_count counts every item; video_count is the video subset.
+    const body = `${uploaderName} added ${contributionSummary(row.photo_count, row.video_count)} to "${capsule.title}"`;
+    const title = contributionTitle(row.photo_count, row.video_count);
 
     const rows = recipients.map((m: any) => ({
       user_id: m.user_id,
@@ -105,7 +107,7 @@ Deno.serve(async (req) => {
       if (token) {
         messages.push({
           to: token,
-          title: '📸 New photos added',
+          title,
           body,
           data: { capsuleId: row.capsule_id },
           sound: 'default',

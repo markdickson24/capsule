@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase, getFreshSession } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { AppStackParamList } from '../../types/navigation';
 import { MOMENTS, GENERAL_MOMENT, Moment } from '../../lib/onboardingMoments';
 import { pickDefaults } from '../../lib/awardPool';
@@ -460,7 +460,7 @@ export default function OnboardingScreen({ navigation }: Props) {
               <TextInput
                 style={styles.input}
                 placeholder="Display name"
-                placeholderTextColor="#555"
+                placeholderTextColor={PLACEHOLDER_COLOR}
                 value={displayName}
                 onChangeText={setDisplayName}
                 autoCapitalize="words"
@@ -520,7 +520,7 @@ export default function OnboardingScreen({ navigation }: Props) {
               <TextInput
                 style={styles.input}
                 placeholder="or tell us in your own words…"
-                placeholderTextColor="#555"
+                placeholderTextColor={PLACEHOLDER_COLOR}
                 value={intentText}
                 onChangeText={setIntentText}
                 maxLength={60}
@@ -554,7 +554,7 @@ export default function OnboardingScreen({ navigation }: Props) {
                       onChangeText={setTitle}
                       maxLength={100}
                       placeholder={moment.titleSeed}
-                      placeholderTextColor="#555"
+                      placeholderTextColor={PLACEHOLDER_COLOR}
                     />
                     <Text style={styles.capsuleRenameHint}>
                       <Ionicons name="pencil-outline" size={11} color="#666" /> tap to rename

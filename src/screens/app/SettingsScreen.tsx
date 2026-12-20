@@ -43,6 +43,9 @@ export default function SettingsScreen({ navigation }: Props) {
   const { accentColor, onAccentColor, setAccentColor, accentGradient, setAccentGradient } = useTheme();
   const { isPro, loading: entitlementsLoading } = useEntitlements();
   const [pending, setPending] = useState(accentColor);
+  // True while a finger is dragging in the custom colour picker; the ScrollView
+  // is frozen so the drag moves the colour, not the screen.
+  const [pickingColor, setPickingColor] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -83,7 +86,7 @@ export default function SettingsScreen({ navigation }: Props) {
         <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
       </TouchableOpacity>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} scrollEnabled={!pickingColor}>
         <Animated.View style={[{ gap: 24 }, contentAnim]}>
           <View>
             <Text style={styles.title}>Settings</Text>
@@ -170,7 +173,13 @@ export default function SettingsScreen({ navigation }: Props) {
             {entitlementsLoading ? null : isPro ? (
               <>
                 <Text style={styles.helper}>Custom color</Text>
-                <ColorPicker value={pending} onChange={setPending} originalValue={accentColor} />
+                <ColorPicker
+                  value={pending}
+                  onChange={setPending}
+                  originalValue={accentColor}
+                  onDragStart={() => setPickingColor(true)}
+                  onDragEnd={() => setPickingColor(false)}
+                />
                 <Text style={styles.helper}>Gradient themes</Text>
                 <View style={styles.swatchGrid}>
                   {ACCENT_GRADIENTS.map((g) => {
@@ -183,6 +192,8 @@ export default function SettingsScreen({ navigation }: Props) {
                         accessibilityLabel={`Gradient theme ${g[0]} to ${g[1]}`}
                         style={[styles.gradSwatchWrap, isSel && styles.swatchSelected]}
                       >
+                        {/* The gradient rounds itself (borderRadius on the gradient view);
+                            clipping it via overflow:hidden on the touchable rendered as an octagon on iOS. */}
                         <LinearGradient colors={g} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gradSwatch}>
                           {isSel && <Ionicons name="checkmark" size={16} color="#fff" />}
                         </LinearGradient>
@@ -458,8 +469,8 @@ const styles = StyleSheet.create({
   swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginVertical: 8 },
   swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   swatchSelected: { borderColor: '#FFFFFF' },
-  gradSwatchWrap: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
-  gradSwatch: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  gradSwatchWrap: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
+  gradSwatch: { flex: 1, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   lockedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 4 },
   lockedRowLabel: { color: '#FFFFFF', fontSize: 15, flex: 1 },
   destructiveBtn: {

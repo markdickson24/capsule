@@ -23,7 +23,7 @@ import RecurrenceAnchorPicker, { describeAnchor } from '../../components/Recurre
 import ReminderLeadPicker from '../../components/ReminderLeadPicker';
 import InfoTooltip from '../../components/InfoTooltip';
 import { RecurrenceAnchor } from '../../lib/recurrence';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { AppStackParamList } from '../../types/navigation';
 
 // Same LayoutAnimation setup as RecurrenceAnchorPicker/DatePicker — idempotent
@@ -269,7 +269,7 @@ export default function CreateGroupScreen() {
             value={name}
             onChangeText={text => { setName(text.slice(0, 60)); setNameError(null); }}
             placeholder="e.g. College Friends, Family, Work Team"
-            placeholderTextColor="#444444"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             maxLength={60}
             returnKeyType="done"
           />
@@ -289,7 +289,7 @@ export default function CreateGroupScreen() {
               value={search}
               onChangeText={handleSearchChange}
               placeholder="Search by name"
-              placeholderTextColor="#444444"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               autoCorrect={false}
             />
             {searching && <ActivityIndicator size="small" color="#555555" />}
@@ -440,7 +440,7 @@ export default function CreateGroupScreen() {
                           keyboardType="number-pad"
                           maxLength={3}
                           placeholder="30"
-                          placeholderTextColor="#555555"
+                          placeholderTextColor={PLACEHOLDER_COLOR}
                         />
                         <Text style={styles.customDaysLabel}>days</Text>
                       </View>

@@ -7,7 +7,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { sessionStore } from '../lib/sessionStore';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../context/ThemeContext';
 import { SuperlativeTargetType } from '../types/database';
 
 type Props = {
@@ -153,7 +153,7 @@ export default function SuggestCategoryModal({ visible, capsuleId, onClose, onSu
               value={label}
               onChangeText={setLabel}
               placeholder="e.g. Best dance moves"
-              placeholderTextColor="#555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               maxLength={MAX_LEN}
               autoFocus
             />

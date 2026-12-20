@@ -13,7 +13,7 @@ import { sessionStore } from '../../lib/sessionStore';
 import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList, AppTabParamList, PendingMedia } from '../../types/navigation';
 import { UnlockMode } from '../../types/database';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import DatePickerField, { START_DATE_QUICK_OPTIONS } from '../../components/DatePicker';
 import { defaultUnlockTonight } from '../../lib/calendarRange';
 import VotingWindowPicker from '../../components/VotingWindowPicker';
@@ -473,7 +473,7 @@ export default function CreateScreen() {
           <TextInput
             style={[styles.input, errors.title && styles.inputError]}
             placeholder="e.g. Summer Trip 2026"
-            placeholderTextColor="#555"
+            placeholderTextColor={PLACEHOLDER_COLOR}
             value={title}
             onChangeText={(t) => { setTitle(t); if (errors.title) setErrors(e => ({ ...e, title: undefined })); }}
             maxLength={100}
@@ -533,7 +533,7 @@ export default function CreateScreen() {
                 <TextInput
                   style={[styles.input, styles.textarea, errors.description && styles.inputError, { marginTop: 8 }]}
                   placeholder="What's inside this capsule?"
-                  placeholderTextColor="#555"
+                  placeholderTextColor={PLACEHOLDER_COLOR}
                   value={description}
                   onChangeText={(t) => { setDescription(t); if (errors.description) setErrors(e => ({ ...e, description: undefined })); }}
                   multiline

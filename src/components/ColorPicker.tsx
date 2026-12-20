@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { PLACEHOLDER_COLOR } from '../context/ThemeContext';
 
 // ─── Color math ───────────────────────────────────────────────────────────────
 
@@ -49,9 +50,13 @@ type Props = {
   value: string;
   onChange: (hex: string) => void;
   originalValue?: string;
+  /** Called when a drag on the square or hue bar starts / ends, so a parent
+   *  ScrollView can stop scrolling while the user is picking a colour. */
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 };
 
-export default function ColorPicker({ value, onChange, originalValue }: Props) {
+export default function ColorPicker({ value, onChange, originalValue, onDragStart, onDragEnd }: Props) {
   const init = hexToHsv(value) ?? [21, 1, 1];
   const [hue, setHue] = useState(init[0]);
   const [sat, setSat] = useState(init[1]);
@@ -106,8 +111,13 @@ export default function ColorPicker({ value, onChange, originalValue }: Props) {
         onLayout={e => setSvSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
-        onResponderGrant={e => updateSV(e.nativeEvent.locationX, e.nativeEvent.locationY)}
+        // Keep the touch once we have it: otherwise the parent ScrollView claims
+        // any drag with a vertical component and scrolls the whole screen.
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={e => { onDragStart?.(); updateSV(e.nativeEvent.locationX, e.nativeEvent.locationY); }}
         onResponderMove={e => updateSV(e.nativeEvent.locationX, e.nativeEvent.locationY)}
+        onResponderRelease={() => onDragEnd?.()}
+        onResponderTerminate={() => onDragEnd?.()}
       >
         <LinearGradient
           colors={['#FFFFFF', hueColor]}
@@ -132,8 +142,11 @@ export default function ColorPicker({ value, onChange, originalValue }: Props) {
         onLayout={e => setHueSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
-        onResponderGrant={e => updateHue(e.nativeEvent.locationX)}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={e => { onDragStart?.(); updateHue(e.nativeEvent.locationX); }}
         onResponderMove={e => updateHue(e.nativeEvent.locationX)}
+        onResponderRelease={() => onDragEnd?.()}
+        onResponderTerminate={() => onDragEnd?.()}
       >
         <LinearGradient
           colors={['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#FF00FF', '#FF0000']}
@@ -159,7 +172,7 @@ export default function ColorPicker({ value, onChange, originalValue }: Props) {
           autoCapitalize="characters"
           autoCorrect={false}
           maxLength={7}
-          placeholderTextColor="#555"
+          placeholderTextColor={PLACEHOLDER_COLOR}
         />
       </View>
     </View>

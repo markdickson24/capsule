@@ -29,7 +29,7 @@ import { Avatar } from './ProfileScreen';
 import { Ionicons } from '@expo/vector-icons';
 import { Capsule } from '../../types/database';
 import { AppStackParamList } from '../../types/navigation';
-import { useTheme } from '../../context/ThemeContext';
+import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { useTourTarget } from '../../context/TourContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import ReportModal from '../../components/ReportModal';
@@ -421,7 +421,7 @@ function InviteModal({
             <TextInput
               style={ms.input}
               placeholder="Search by username…"
-              placeholderTextColor="#555555"
+              placeholderTextColor={PLACEHOLDER_COLOR}
               value={query}
               onChangeText={onSearch}
               autoCapitalize="none"
@@ -997,16 +997,21 @@ function MediaViewerModal({
         const isPhoto = currentItem?.mediaType === 'photo';
 
         // --- two fingers: pinch ---
-        // Gated to axis 'none' or already-'zoom' — a second finger touching
-        // down after the gesture has already committed to 'h' or 'v' (a
-        // normal horizontal/vertical drag in progress) must NOT hijack it
-        // into a pinch. Doing so would both zoom a cell that's only
-        // partially visible mid-drag (breaking the render's "zoom is always
-        // 1 whenever more than one cell can be seen" invariant) and strand
-        // translateX at a non-multiple-of-SCREEN_WIDTH offset, since the
-        // zoom release branch never re-syncs it. Letting the swipe/dismiss
-        // finish through its existing release path keeps translateX correct.
-        if (touches.length === 2 && isPhoto && (axis.current === 'none' || axis.current === 'zoom')) {
+        // A second finger converts a drag already locked to 'h' or 'v' into
+        // a pinch. Two fingers never land at the same instant, and the first
+        // one alone easily moves the 8px that locks an axis — spreading
+        // fingers apart moves the lower one DOWN, which locked 'v' — so
+        // refusing the conversion made pinch-to-zoom feel hard to trigger.
+        // The in-progress drag is snapped back first: the zoom release
+        // branch never re-syncs translateX (only goToIndex does), so it must
+        // sit at exactly -index × SCREEN_WIDTH before zooming, with the
+        // swipe-to-close offset and fade undone.
+        if (touches.length === 2 && isPhoto) {
+          if (axis.current === 'h' || axis.current === 'v') {
+            translateX.setValue(-currentIndexRef.current * SCREEN_WIDTH);
+            translateY.setValue(0);
+            bgOpacity.setValue(1);
+          }
           axis.current = 'zoom';
           const distance = distanceBetween(touches[0], touches[1]);
           if (pinchStartDistance.current === 0) {
@@ -1137,17 +1142,22 @@ function MediaViewerModal({
                     </View>
                   )
                 ) : (
-                  <View style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center', backgroundColor: '#000' }}>
+                  // overflow: 'hidden' is load-bearing. The zoom transform below
+                  // scales EVERY photo cell, and a cell scaled to s grows by
+                  // (s − 1) × SCREEN_WIDTH / 2 on each side — unclipped, the next
+                  // cell (drawn later, so on top) slid over the zoomed photo,
+                  // covering half the screen at 2x and all of it at 3x.
+                  <View style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center', backgroundColor: '#000', overflow: 'hidden' }}>
                     <Animated.View
                       style={{
                         width: SCREEN_WIDTH,
                         height: SCREEN_HEIGHT,
-                        // Applied to every photo cell, not just the current one.
-                        // That is safe because zoom is always 1 whenever more
-                        // than one cell can be seen: paging is suppressed while
-                        // zoomed, and goToIndex resets zoom. Keeping it
-                        // unconditional avoids swapping a native-driven
-                        // transform on and off a mounted view.
+                        // Applied to every photo cell, not just the current one,
+                        // which avoids swapping a native-driven transform on and
+                        // off a mounted view. Only safe because each cell clips
+                        // to its own bounds (overflow above) — the neighbours
+                        // are zoomed too, just off screen. Paging is suppressed
+                        // while zoomed, and goToIndex resets zoom.
                         //
                         // Order matters: translate BEFORE scale, so the pan is
                         // applied in untransformed space and tracks the finger
@@ -1344,7 +1354,7 @@ function MediaViewerModal({
                   onChangeText={setCaptionDraft}
                   maxLength={150}
                   placeholder="Add a caption…"
-                  placeholderTextColor="#555"
+                  placeholderTextColor={PLACEHOLDER_COLOR}
                   autoFocus
                   multiline={false}
                   returnKeyType="done"
@@ -1381,11 +1391,15 @@ function MediaGalleryModal({
   items,
   onClose,
   onSelect,
+  children,
 }: {
   visible: boolean;
   items: MediaItem[];
   onClose: () => void;
   onSelect: (index: number) => void;
+  // The viewer, when opened from this gallery. Rendered INSIDE this Modal so
+  // iOS presents it from the gallery's view controller — see the parent.
+  children?: React.ReactNode;
 }) {
   const thumbSize = (Dimensions.get('window').width - 4) / 3;
 
@@ -1445,6 +1459,7 @@ function MediaGalleryModal({
         />
       </SafeAreaView>
       </SafeAreaProvider>
+      {children}
     </Modal>
   );
 }
@@ -1721,6 +1736,11 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       // Once a dismiss drag is underway, don't let the ScrollView reclaim the
       // responder mid-gesture.
       onPanResponderTerminationRequest: () => false,
+      // Native can still force-terminate (e.g. a system gesture). Without
+      // this the sheet would be left stranded partway down.
+      onPanResponderTerminate: () => {
+        Animated.spring(membersSheetTranslateY, { toValue: 0, useNativeDriver: false, bounciness: 6 }).start();
+      },
     })
   ).current;
   // Optimistic uploads: the background queue owns all upload state. Pending
@@ -2439,6 +2459,28 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     }
   }
 
+  // Rendered inside MediaGalleryModal while the gallery is open, at the top
+  // level otherwise. RN on iOS presents a Modal from the view controller that
+  // owns its host view, so a top-level viewer presents from the screen's
+  // controller — which is already presenting the gallery (UIKit refuses the
+  // second presentation), or, if the gallery is closed in the same tap, still
+  // mid-dismiss (also refused). Either way RN marks the viewer presented and
+  // never retries, so a gallery tap did nothing until the gallery was closed.
+  // Nested, it presents from the gallery's controller, and closing it lands
+  // back on the gallery.
+  const viewer = activeMediaIndex !== null && (
+    <MediaViewerModal
+      items={photos}
+      startIndex={activeMediaIndex}
+      capsuleId={capsuleId}
+      currentUserId={currentUserId}
+      onClose={() => setActiveMediaIndex(null)}
+      onCaptionSave={(itemId, caption) => {
+        setPhotos(prev => prev.map(p => p.id === itemId ? { ...p, caption } : p));
+      }}
+    />
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
@@ -2960,30 +3002,12 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         visible={showGallery}
         items={photos}
         onClose={() => setShowGallery(false)}
-        onSelect={(index) => {
-          // Close the gallery before opening the viewer — otherwise both
-          // Modals are mounted/visible at once, which is two simultaneous
-          // native presentations on iOS (the gallery's non-transparent,
-          // full-screen Modal, and the viewer's) and the second one is
-          // refused, leaving the tap looking dead until the gallery is
-          // manually dismissed. See CapsuleDetailScreen bug notes.
-          setShowGallery(false);
-          setActiveMediaIndex(index);
-        }}
-      />
+        onSelect={(index) => setActiveMediaIndex(index)}
+      >
+        {showGallery && viewer}
+      </MediaGalleryModal>
 
-      {activeMediaIndex !== null && (
-        <MediaViewerModal
-          items={photos}
-          startIndex={activeMediaIndex}
-          capsuleId={capsuleId}
-          currentUserId={currentUserId}
-          onClose={() => setActiveMediaIndex(null)}
-          onCaptionSave={(itemId, caption) => {
-            setPhotos(prev => prev.map(p => p.id === itemId ? { ...p, caption } : p));
-          }}
-        />
-      )}
+      {!showGallery && viewer}
 
       {/* Members bottom sheet */}
       {membersSheetMounted && (
@@ -3014,7 +3038,18 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
                   </TouchableOpacity>
                 </View>
               </View>
+              {/* Both props are what make swipe-to-dismiss work over the list.
+                  Without them, a downward pull at the top rubber-bands the
+                  list; its first scroll event makes the ScrollView claim the
+                  JS responder, and once it has seen a scroll it refuses to
+                  hand over (ScrollView.js _handleResponderTerminationRequest).
+                  A quick swipe delivers that scroll event before the sheet's
+                  capture handler sees dy > 4, so the sheet never moved. With
+                  no bounce there's nothing to scroll at the top, and with
+                  the pan responder disabled the list never claims the touch. */}
               <ScrollView
+                bounces={false}
+                disableScrollViewPanResponder
                 showsVerticalScrollIndicator={false}
                 scrollEventThrottle={16}
                 onScroll={(e) => { membersScrollY.current = e.nativeEvent.contentOffset.y; }}
