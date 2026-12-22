@@ -64,6 +64,7 @@ src/
     useEntitlements.ts       # Reactive { isPro } from RevenueCat OR users.subscription_tier — UI-only, not the real gate. See "Monetization"
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
+    motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home + tab bar)
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
     avatarUrl.ts             # transformAvatarUrl() — pass-through (render API disabled, see Image Transforms)
     thumbSize.ts             # GRID_THUMB_PX + thumbResize() — sizing for upload-time grid thumbnails (see Image Transforms)

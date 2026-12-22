@@ -192,6 +192,19 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 **Rules of Hooks:** these hooks must be called before any early returns (e.g. `if (loading) return <Skeleton />`). Moving them after an early return causes "Rendered more hooks than during the previous render" errors.
 
+### Springy motion (`src/lib/motion.ts`)
+
+Used by Home and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
+
+- `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
+- `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
+- `RollingText` rolls text when it changes (countdown digits, sort label).
+- `animateNextLayout()` goes right before a state change that moves or reveals rows.
+- `ProgressArc` draws Home's rings from two rotating half-rings, because SVG's `strokeDashoffset` can't use the native driver.
+- The hero's per-second clock lives inside its `Countdown`, so a tick re-renders digits, not cards. Page scale and dots follow the scroll position natively.
+- `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.
+- A selected tab's underline always takes its space (scaled to 0 when unselected), so icons don't jump.
+
 **Screen transitions** configured in `AppNavigator.tsx`:
 - Tabs/Onboarding: `animation: 'fade'`
 - Settings: `animation: 'slide_from_bottom'`

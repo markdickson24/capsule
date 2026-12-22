@@ -67,17 +67,6 @@ export default function CreateMenu({ visible, onClose, onCapsule, onGroup, onSca
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: fade }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityRole="button" accessibilityLabel="Close menu" />
         </Animated.View>
-        <PressableScale
-          style={[styles.plus, { top, left }]}
-          scaleTo={0.85}
-          onPress={() => close()}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        >
-          <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] }}>
-            <Plus size={18} />
-          </Animated.View>
-        </PressableScale>
         {items.map(({ label, Icon, run }, i) => {
           const t = pops[i];
           const y = top + PLUS + GAP + i * (ITEM + GAP);
@@ -111,6 +100,19 @@ export default function CreateMenu({ visible, onClose, onCapsule, onGroup, onSca
             </Animated.View>
           );
         })}
+        {/* Last, so it covers the items as they emerge: a double tap on + must
+            close the menu, not hit one of them. */}
+        <PressableScale
+          style={[styles.plus, { top, left }]}
+          scaleTo={0.85}
+          onPress={() => close()}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        >
+          <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] }}>
+            <Plus size={18} />
+          </Animated.View>
+        </PressableScale>
       </View>
     </Modal>
   );
