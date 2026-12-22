@@ -231,7 +231,7 @@ export default function CreateScreen() {
     setErrors({});
   }
 
-  function openSealed(card: any) {
+  function openSealed(card: any, face: React.ReactNode) {
     if (!sealed || leaving.current) return;
     leaving.current = true;
     const { capsuleId, coverKey, draft: d } = sealed;
@@ -256,6 +256,7 @@ export default function CreateScreen() {
             />
           </View>
         ),
+        face: <View style={StyleSheet.absoluteFill}>{face}</View>,
         pushed: true,
       },
       fromCard => navigation.replace('CapsuleDetail', { capsuleId, justCreated: true, fromCard }),

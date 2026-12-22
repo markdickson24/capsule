@@ -131,9 +131,9 @@ export default function PeopleStep({ draft, patch, limit, onFree, onLimit }: {
   const chips = useRef<ScrollView>(null);
   const searchY = useRef(0);
   const alive = useRef(true);
-  // Ahead of the props, so two taps before a render don't drop one.
+  // Runs ahead of the props, so quick taps don't drop one. Never reset from them:
+  // a render can be a tap behind, and only this step changes the invitees.
   const picked = useRef(draft.invitees);
-  picked.current = draft.invitees;
   // Chips already there when the step opens don't pop.
   const settled = useRef(false);
 

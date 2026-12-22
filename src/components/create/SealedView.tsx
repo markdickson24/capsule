@@ -95,9 +95,10 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
   /** Only the invites that went through. */
   invited: FriendProfile[];
   hasPending: boolean;
-  onDone: (card: any) => void;
+  /** `face`: what is on the card, for the morph to fade out. */
+  onDone: (card: any, face: React.ReactNode) => void;
   onAddPhoto: () => void;
-  onOpenCapsule: (card: any) => void;
+  onOpenCapsule: (card: any, face: React.ReactNode) => void;
 }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
@@ -146,13 +147,56 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
     </PressableScale>
   );
 
+  const content = (
+    <>
+      <View style={styles.pill}>
+        <Lock size={13} color="#FFFFFF" strokeWidth={2.2} />
+        <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>
+          {draft.surprise ? 'Locked · surprise mode' : 'Locked'}
+        </Text>
+      </View>
+      <View style={styles.face}>
+        <Text style={styles.cardTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{draft.title.trim()}</Text>
+        <View style={styles.countdown}>
+          {units.length ? units.map((u, i) => (
+            <View key={i} style={styles.unit}>
+              <Text style={styles.value} maxFontSizeMultiplier={1.3}>{u.value}</Text>
+              <Text style={styles.unitText} maxFontSizeMultiplier={1.3}>{u.unit}</Text>
+            </View>
+          )) : (
+            <Text style={styles.together} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              {timed ? 'Ready to open' : 'Opens when you’re together'}
+            </Text>
+          )}
+        </View>
+        <View style={styles.members}>
+          <View style={styles.stack}>
+            {faces.map((f, i) => (
+              <Face
+                key={f.id || i}
+                id={f.id}
+                name={f.name}
+                avatarUrl={f.avatarUrl}
+                color={f.color}
+                size={30}
+                fontSize={11}
+                style={[styles.ring, i > 0 && styles.overlap]}
+              />
+            ))}
+          </View>
+          <Text style={styles.who} numberOfLines={1} maxFontSizeMultiplier={1.3}>{who}</Text>
+        </View>
+      </View>
+    </>
+  );
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
           <PressableScale
             style={styles.done}
-            onPress={() => onDone(card.current)}
+            onPress={() => onDone(card.current, content)}
             accessibilityRole="button"
             accessibilityLabel="Done"
           >
@@ -186,44 +230,7 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
               locations={[0, 0.35, 1]}
               style={StyleSheet.absoluteFill}
             />
-            <View style={styles.pill}>
-              <Lock size={13} color="#FFFFFF" strokeWidth={2.2} />
-              <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>
-                {draft.surprise ? 'Locked · surprise mode' : 'Locked'}
-              </Text>
-            </View>
-            <View style={styles.face}>
-              <Text style={styles.cardTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{draft.title.trim()}</Text>
-              <View style={styles.countdown}>
-                {units.length ? units.map((u, i) => (
-                  <View key={i} style={styles.unit}>
-                    <Text style={styles.value} maxFontSizeMultiplier={1.3}>{u.value}</Text>
-                    <Text style={styles.unitText} maxFontSizeMultiplier={1.3}>{u.unit}</Text>
-                  </View>
-                )) : (
-                  <Text style={styles.together} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {timed ? 'Ready to open' : 'Opens when you’re together'}
-                  </Text>
-                )}
-              </View>
-              <View style={styles.members}>
-                <View style={styles.stack}>
-                  {faces.map((f, i) => (
-                    <Face
-                      key={f.id || i}
-                      id={f.id}
-                      name={f.name}
-                      avatarUrl={f.avatarUrl}
-                      color={f.color}
-                      size={30}
-                      fontSize={11}
-                      style={[styles.ring, i > 0 && styles.overlap]}
-                    />
-                  ))}
-                </View>
-                <Text style={styles.who} numberOfLines={1} maxFontSizeMultiplier={1.3}>{who}</Text>
-              </View>
-            </View>
+            {content}
           </View>
         </Animated.View>
 
@@ -253,7 +260,7 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
         <CreateButton
           label={addPhoto ? 'Add the first photo' : 'Open capsule'}
           icon={addPhoto ? 'camera' : undefined}
-          onPress={addPhoto ? onAddPhoto : () => onOpenCapsule(card.current)}
+          onPress={addPhoto ? onAddPhoto : () => onOpenCapsule(card.current, content)}
         />
       </Animated.View>
 
