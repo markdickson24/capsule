@@ -107,7 +107,7 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 
 ### Client code ([ui-and-theme](docs/architecture/ui-and-theme.md))
 - Never `Alert.alert` for a decision — it no-ops on web. Use `<ConfirmModal>`; show errors inline.
-- Don't use `KeyboardAvoidingView` (broken under the New Architecture); track keyboard height manually.
+- Don't use `KeyboardAvoidingView` (broken under the New Architecture); track keyboard height manually. Some older screens (auth, reset password, profile, onboarding, `SuggestCategoryModal`) still use it; don't copy them.
 - `SafeAreaView` comes from `react-native-safe-area-context`; wrap `<Modal>` content in its own `SafeAreaProvider`.
 - No percentage widths inside a ScrollView on iOS — use `flex: 1` + `aspectRatio`.
 - Remote images use `expo-image`. `expo-file-system` comes from `expo-file-system/legacy`, native-only.

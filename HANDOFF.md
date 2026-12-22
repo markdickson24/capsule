@@ -171,13 +171,10 @@ enabled** — a different scope from Functions, which is almost certainly the
 original cause. No redeploy needed; `x-join-fn` flips to `ok`. The function logs
 exactly which variable is missing.
 
-### 3. Apple's first-IAP submission blocker
-The three products (monthly $4.99 / yearly $39.99 / lifetime $79.99) are created
-and priced in App Store Connect but show `needs_action`. **Apple requires the
-first-ever IAP to be submitted attached to an app version through the ASC UI**
-before any purchase can complete — until that's approved, **real purchases fail;
-only the Test Store works.** Monthly/Yearly have full ~180-territory pricing;
-**Lifetime is priced US-only** and needs international pricing.
+### 3. Lifetime purchase is not approved yet
+Checked 2026-12-21: Monthly ($4.99) and Yearly ($39.99) are approved. Lifetime
+($79.99) is still `READY_TO_SUBMIT` and **priced US-only**. Add international
+pricing, then submit it for review in App Store Connect.
 
 ### 4. RevenueCat hosted paywall (dashboard, manual)
 - **Plan-selection highlight doesn't follow the tapped plan** — the accent is
@@ -237,7 +234,8 @@ acting on any item.
   ambient `PUBLIC` EXECUTE, undoing `20260718120000_revoke_anon_rpc_execute.sql`
   — caught only in review. Always reassert `revoke … from public, anon` +
   `grant execute … to authenticated` in the same migration, and verify with
-  `has_function_privilege`. Also drop the old overload first, or PostgREST fails
+  `has_function_privilege`. Exception: `capsule_join_preview` must also be
+  granted to `anon` (the join page is signed out). Also drop the old overload first, or PostgREST fails
   the pre-existing call with `PGRST203`.
 - ⚠️ **A function called from inside an RLS policy must be EXECUTE-granted to
   the querying role.** Policies evaluate as the *caller*, not the table owner, so
