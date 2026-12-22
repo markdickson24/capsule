@@ -30,6 +30,11 @@ No linter. CI runs typecheck + tests on every PR.
 
 **Release:** merging to `main` changes nothing for users. Users only get code through `eas build --platform ios --profile production` → `eas submit` → TestFlight → App Review (OTA updates are off). Supabase changes (migrations, RLS, edge functions) go live immediately and must keep working with **every app build still installed**.
 
+## Working style
+
+- Before you start a task, say in a sentence or two what you plan to do. While you work, give a short update when you start a major new part, change the plan, or launch something slow.
+- Run every check you normally would, but don't run independent ones back to back: `npm run test:lib`, `npm run test:components` and `npm run typecheck` can run at the same time. Run iOS and EAS builds in the background and keep working on anything that doesn't depend on them.
+
 ## Stack
 
 React Native + Expo ~54 (New Architecture, Hermes) · TypeScript ~5.9 · Supabase (auth, Postgres + RLS, storage, realtime, edge functions, pg_cron) · React Navigation v7 · expo-image · RevenueCat (`Capsule Pro`) · Sentry · local native modules in `modules/` (dual camera, video stitcher, Live Activity). Full file tree: `docs/architecture/project-structure.md`.
@@ -106,18 +111,9 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 - Front-camera photos are already mirrored natively; don't flip them again in JS.
 
 ### Client code ([ui-and-theme](docs/architecture/ui-and-theme.md))
-- Never `Alert.alert` for a decision — it no-ops on web. Use `<ConfirmModal>`; show errors inline.
-- Don't use `KeyboardAvoidingView` (broken under the New Architecture); track keyboard height manually. Some older screens (auth, reset password, profile, onboarding, `SuggestCategoryModal`) still use it; don't copy them.
-- `SafeAreaView` comes from `react-native-safe-area-context`; wrap `<Modal>` content in its own `SafeAreaProvider`.
-- No percentage widths inside a ScrollView on iOS — use `flex: 1` + `aspectRatio`.
-- Remote images use `expo-image`. `expo-file-system` comes from `expo-file-system/legacy`, native-only.
-- Colors come from `useTheme()` — never hardcode the accent in app screens. Text on an accent background uses `onAccentColor` (threshold 0.38 is deliberate). `#555555` is decoration only; readable text is `#888888` or brighter.
-- Icon-only touchables need `accessibilityRole="button"` + `accessibilityLabel`.
-- Hooks (including the animation hooks) go before any early return. Never mix native and JS drivers on one `Animated.Value`.
+Interface rules live in `src/CLAUDE.md`.
 - IDs come from `randomUUID()` in `src/lib/uuid.ts` (CSPRNG). Never `Math.random()`.
-- Haptics through `src/lib/haptics.ts`; external links through `openLink` (`src/lib/openLink.ts`).
-- A failed user-initiated mutation must `toast.show(...)`. A swallowed error goes to `reportError(err, { where, extra })` — never with PII.
-- People-search surfaces filter `blockStore.has(id)` and `isDemoAccountId(id)`; member/media/reaction lists don't filter demo accounts.
+- A swallowed error goes to `reportError(err, { where, extra })` — never with PII.
 
 ### Monetization ([monetization](docs/architecture/monetization.md))
 - All limits live in `src/lib/tierLimits.ts`; never hardcode one (the capsule cap of 3 is mirrored in SQL with a sync comment).
