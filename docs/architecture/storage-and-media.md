@@ -156,7 +156,7 @@ to Sentry, and counted in the drain toast ("This capsule is full — …",
 (`src/hooks/useUploadTasks.ts`) is the reactive subscription;
 `getProgress(capsuleId)` returns per-capsule `{done,total}` since that
 capsule's queue was last empty. When the whole queue drains it fires one toast
-("N items added" / "· M failed" / "· K didn't fit — capsule is full") through the global ToastHost, so completion
+("N items added" / "· M failed" / "· K didn't fit — capsule is full") through the global ToastHost — `toast.error` if anything failed or didn't fit, otherwise `toast.show` — so completion
 reaches the user wherever they navigated. In-memory only: uploads do not
 survive an app kill (the failed/pending tiles vanish with the process).
 
@@ -164,7 +164,7 @@ survive an app kill (the failed/pending tiles vanish with the process).
 ManageMembersScreen remove, HomeScreen restore, CapsuleDetail archive): snapshot
 the current state → apply the state change / navigate immediately → fire the
 write with `.then(({ error }) => …)` → on error restore the snapshot and
-`toast.show(...)`. For invite accepts, `read_at` is persisted only **after**
+`toast.error(...)`. For invite accepts, `read_at` is persisted only **after**
 the membership write commits — persisting it up front on a failed accept would
 orphan the invite.
 

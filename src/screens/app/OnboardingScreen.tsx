@@ -160,7 +160,7 @@ export default function OnboardingScreen({ navigation }: Props) {
       // iCloud-only items reject with PHPhotosErrorDomain 3164 when they can't
       // be downloaded (REACT-NATIVE-3). Tell the user; only report the rest.
       if (!isICloudPickerError(err)) reportError(err, { where: 'Onboarding.pickAvatar' });
-      toast.show(pickerErrorMessage(err));
+      toast.error(pickerErrorMessage(err));
       return null;
     });
     if (!result || result.canceled || !result.assets[0]) return;
@@ -223,7 +223,7 @@ export default function OnboardingScreen({ navigation }: Props) {
     try {
       return await uploadAvatar(avatarUri);
     } catch {
-      toast.show("Couldn't upload your photo — add it later from Profile.");
+      toast.error("Couldn't upload your photo — add it later from Profile.");
       return null;
     }
   }

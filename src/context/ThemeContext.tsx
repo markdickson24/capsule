@@ -193,7 +193,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       // State/local cache already updated, so the color still looks saved on
       // this device — but it won't survive a fresh sign-in elsewhere or a
       // cache-miss without this toast telling the user the write didn't land.
-      if (error) toast.show("Couldn't save your color — try again.");
+      if (error) toast.error("Couldn't save your color — try again.");
     }
   }
 
@@ -203,7 +203,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (session) {
       writeCachedTheme(session.user.id, { accentColor, homeLayout: layout, accentGradient: accentGradient ? serializeGradient(accentGradient) : null });
       const { error } = await supabase.from('users').update({ home_layout: layout }).eq('id', session.user.id);
-      if (error) toast.show("Couldn't save your layout preference — try again.");
+      if (error) toast.error("Couldn't save your layout preference — try again.");
     }
   }
 
@@ -218,7 +218,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const serialized = g ? serializeGradient(g) : null;
       writeCachedTheme(session.user.id, { accentColor: solid, homeLayout, accentGradient: serialized });
       const { error } = await supabase.from('users').update({ accent_gradient: serialized, accent_color: solid }).eq('id', session.user.id);
-      if (error) toast.show("Couldn't save your theme — try again.");
+      if (error) toast.error("Couldn't save your theme — try again.");
     }
   }
 

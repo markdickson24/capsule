@@ -96,7 +96,8 @@ export default function SettingsScreen({ navigation }: Props) {
     setRestoring(true);
     const ok = await restorePurchases();
     setRestoring(false);
-    toast.show(ok ? 'Purchases restored.' : 'No purchases to restore.');
+    if (ok) toast.show('Purchases restored.');
+    else toast.error('No purchases to restore.');
   }
 
   async function handleSignOut() {
@@ -115,7 +116,7 @@ export default function SettingsScreen({ navigation }: Props) {
       signingOutRef.current = false;
       setSigningOut(false);
       setConfirmingSignOut(false);
-      toast.show("Couldn't sign out. Try again.");
+      toast.error("Couldn't sign out. Try again.");
     }
   }
 

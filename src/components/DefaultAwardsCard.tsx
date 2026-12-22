@@ -101,7 +101,7 @@ export default function DefaultAwardsCard(props: Props) {
       // Also toast: the inline error lives in the collapsed-away body, so a
       // user who collapses the card mid-save would otherwise just see the
       // summary silently revert with no explanation.
-      toast.show('Could not update awards. Try again.');
+      toast.error('Could not update awards. Try again.');
     }
   }
 

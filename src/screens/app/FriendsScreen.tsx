@@ -90,7 +90,7 @@ export default function FriendsScreen({ navigation }: Props) {
     } catch (err) {
       reportError(err, { where: 'FriendsScreen.load' });
       if (stale()) return;
-      if (hasData.current) toast.show("Couldn't refresh — try again.");
+      if (hasData.current) toast.error("Couldn't refresh — try again.");
       else setFailed(true);
       setLoading(false);
       return;
@@ -133,7 +133,7 @@ export default function FriendsScreen({ navigation }: Props) {
     const { error } = await acceptFriendRequest(id);
     if (error) {
       setRowBusy(id, false);
-      toast.show("Couldn't accept the request — try again.");
+      toast.error("Couldn't accept the request — try again.");
       return;
     }
     cache.invalidate('profile');
@@ -156,7 +156,7 @@ export default function FriendsScreen({ navigation }: Props) {
       // here would resurrect rows a concurrent successful decline already
       // removed from both the list and the server.
       setIncoming(prev => (prev.some(p => p.id === id) ? prev : [declined, ...prev]));
-      toast.show("Couldn't decline — try again.");
+      toast.error("Couldn't decline — try again.");
     }
   }
 

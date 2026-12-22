@@ -94,7 +94,7 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
                   )
             );
           }
-          toast.show(`Couldn't remove ${displayName} — try again.`);
+          toast.error(`Couldn't remove ${displayName} — try again.`);
         } else {
           // A still-mounted CapsuleDetailScreen has its own copy of this
           // member list cached under `capsule:${capsuleId}` — invalidate it

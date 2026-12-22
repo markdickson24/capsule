@@ -64,7 +64,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
       });
       if (error) {
         setProfiles(prev => prev.some(p => p.id === profile.id) ? prev : [...prev, profile]);
-        toast.show("Couldn't unblock — try again.");
+        toast.error("Couldn't unblock — try again.");
       }
     });
   }

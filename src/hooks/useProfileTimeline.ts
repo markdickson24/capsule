@@ -88,7 +88,7 @@ export function useProfileHeader() {
     } catch (e) {
       if (id !== request.current) return;
       reportError(e, { where: 'useProfileHeader.profile' });
-      if (dataRef.current?.userId === userId) toast.show(REFRESH_FAILED);
+      if (dataRef.current?.userId === userId) toast.error(REFRESH_FAILED);
       else setFailed(true);
     }
   }, []);
@@ -241,7 +241,7 @@ export function useProfileTimeline() {
     } catch (e) {
       if (id !== generation.current) return;
       reportError(e, { where: 'useProfileTimeline.reload' });
-      if (mine()) toast.show(REFRESH_FAILED);
+      if (mine()) toast.error(REFRESH_FAILED);
       else setFailed(true);
     } finally {
       if (id === generation.current) reloading.current = false;

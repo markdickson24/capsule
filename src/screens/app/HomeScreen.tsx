@@ -256,7 +256,7 @@ export default function HomeScreen() {
       .rpc('set_capsule_archived', { p_capsule_id: capsuleId, p_archived: true })
       .then(async ({ error }) => {
         if (error) {
-          toast.show("Couldn't archive the capsule — try again.");
+          toast.error("Couldn't archive the capsule — try again.");
         } else {
           cache.invalidate('capsules', 'profile');
           await refresh();
@@ -271,7 +271,7 @@ export default function HomeScreen() {
       .rpc('set_capsule_archived', { p_capsule_id: capsuleId, p_archived: false })
       .then(async ({ error }) => {
         if (error) {
-          toast.show("Couldn't restore the capsule — try again.");
+          toast.error("Couldn't restore the capsule — try again.");
         } else {
           await refresh();
         }

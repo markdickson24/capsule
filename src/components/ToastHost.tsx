@@ -6,6 +6,7 @@ import { useTheme } from '../context/ThemeContext';
 import { toast, Toast } from '../lib/toast';
 
 const VISIBLE_MS = 2500;
+const ERROR_COLOR = '#FF3B30';
 
 // Renders the current global toast as an auto-dismissing pill above the tab bar.
 // Mounted once inside NavigationContainer so it persists across screen changes.
@@ -69,7 +70,11 @@ export default function ToastHost() {
           { opacity, transform: [{ translateY }] },
         ]}
       >
-        <Ionicons name="checkmark-circle" size={19} color={accentColor} />
+        {active.kind === 'error' ? (
+          <Ionicons name="alert-circle" size={19} color={ERROR_COLOR} />
+        ) : (
+          <Ionicons name="checkmark-circle" size={19} color={accentColor} />
+        )}
         <Text style={styles.text}>{active.message}</Text>
         {active.action && (
           <TouchableOpacity
