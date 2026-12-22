@@ -389,10 +389,10 @@ export default function HomeScreen() {
                     scaleTo={0.9}
                     hitSlop={12}
                     accessibilityRole="button"
-                    accessibilityLabel={`Sorted by ${sort}`}
-                    accessibilityHint={`Sorts by ${sort === 'newest' ? 'soonest' : 'newest'} instead`}
+                    accessibilityLabel={`Sorted by ${sort === 'newest' ? 'date created' : 'soonest'}`}
+                    accessibilityHint={`Sorts by ${sort === 'newest' ? 'soonest' : 'date created'} instead`}
                   >
-                    <RollingText text={sort === 'newest' ? 'Newest' : 'Soonest'} style={styles.sortLabel} distance={12} align="right" />
+                    <RollingText text={sort === 'newest' ? 'Created' : 'Soonest'} style={styles.sortLabel} distance={12} align="right" />
                   </PressableScale>
                 </View>
               )}

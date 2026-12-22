@@ -114,13 +114,13 @@ test('the sort button reorders the rows and its label follows every tap', async 
   const order = () => screen.getAllByLabelText(/, \d+ members?$/).map(n => String(n.props.accessibilityLabel).split(',')[0]);
 
   const newest = order();
-  await fireEvent.press(screen.getByLabelText('Sorted by newest'));
+  await fireEvent.press(screen.getByLabelText('Sorted by date created'));
   expect(screen.getByText('Soonest')).toBeTruthy();
   const soonest = order();
   expect(soonest).toEqual(['Tonight', 'Wedding', 'Big Sur', 'Tahoe']);
   expect(newest).not.toEqual(soonest);
 
   await fireEvent.press(screen.getByLabelText('Sorted by soonest'));
-  expect(screen.getByText('Newest')).toBeTruthy();
+  expect(screen.getByText('Created')).toBeTruthy();
   expect(order()).toEqual(newest);
 });

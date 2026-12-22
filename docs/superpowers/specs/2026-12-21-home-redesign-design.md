@@ -10,7 +10,7 @@
 
 ## Decided by Mark
 - Groups strip moves **below** All capsules, above Archived.
-- Grid view goes away. The "Newest" label is a sort toggle: `Newest` / `Soonest`. `homeLayout` stays in ThemeContext and the DB for older builds; Home stops reading it.
+- Grid view goes away. The "Newest" label is a sort toggle: `Created` (newest first) / `Soonest`. `homeLayout` stays in ThemeContext and the DB for older builds; Home stops reading it.
 - Capsule colours are a fixed palette derived from the capsule id. Buttons, progress rings and labels use the user's accent.
 
 ## Screen, top to bottom
