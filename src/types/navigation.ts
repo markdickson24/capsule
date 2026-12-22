@@ -48,6 +48,7 @@ export type AppStackParamList = {
   EditCapsule: { capsuleId: string };
   ManageMembers: { capsuleId: string };
   Settings: undefined;
+  EditProfile: undefined;
   BlockedUsers: undefined;
   Onboarding: undefined;
   Friends: undefined;

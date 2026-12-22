@@ -15,6 +15,7 @@
 - Friend rows count **opened capsules you share**: "9 capsules together", not "memories".
 - The capsule/unlocked counts and member-since are dropped.
 - Upgrade, Restore Purchases, custom colours and gradients, all 10 accent presets, the version footer, declining requests and finding new people all stay.
+- The timeline includes capsules you archived.
 - Two new columns and one read-only function on the live database. SQL below.
 
 ## Shared
@@ -23,7 +24,7 @@ Tokens stay the app's: secondary text `#888888` (Figma `#9A9A9A`), destructive `
 ## Profile
 - Identity row (64 avatar, name 22/700, Pro badge, bio, gear), then "Edit profile" and "N friends" buttons, sealed card, timeline.
 - **Sealed card:** soonest dated locked capsule, count from `capsule_media_count`, worded "N memories sealed" because it includes videos. Tap opens the capsule. If only proximity capsules are locked: "Opens when you're all together", never their placeholder date. Hidden when nothing is sealed.
-- **Timeline:** one section per opened capsule, newest `unlocked_at` first. The month heads its first section; add the year when it isn't this year. Later capsules in the same month show only their title and count. Tap opens the capsule. Archived capsules are left out. Loads 10 capsules at a time.
+- **Timeline:** one section per opened capsule, newest `unlocked_at` first. The month heads its first section; add the year when it isn't this year. Later capsules in the same month show only their title and count. Tap opens the capsule. Capsules you archived are included. Loads 10 capsules at a time.
 - **Mosaic:** up to 3 newest visible items. 3 items alternate between the large-left and three-across layouts; 2 sit side by side; 1 is full width; 0 skips the section. Blocked uploaders are filtered. Uses `thumbnail_key`; older photos without one use the original (576 of 688 today); videos without one are skipped.
 - **Empty timeline:** "Your opened capsules will show up here."
 
