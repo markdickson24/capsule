@@ -1,5 +1,6 @@
 // The owner-picked cover photo (capsules.cover_key). Storage RLS lets joined
-// members read only the CURRENT cover_key.
+// members read only the CURRENT cover_key; the owner reads every cover in the
+// folder, which is what lets a replaced one be deleted.
 import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -121,10 +122,6 @@ export async function pickAndUploadCover(
 }
 
 export async function removeCover(capsuleId: string, key: string): Promise<void> {
-  // Blob first: once cover_key is cleared, surprise mode hides the object from
-  // its owner and storage can't delete what it can't read. If the row update
-  // then fails, the screen falls back to the colours and a retry finishes it.
-  await removeBlob(key, 'capsuleCover.remove');
   try {
     await setCoverKey(capsuleId, null);
   } catch (err) {
@@ -132,6 +129,7 @@ export async function removeCover(capsuleId: string, key: string): Promise<void>
     throw new Error("Couldn't remove the cover — try again.");
   }
   cache.invalidate(signedKey(key), 'capsules', `capsule:${capsuleId}`);
+  await removeBlob(key, 'capsuleCover.remove');
 }
 
 /** Keys that couldn't be signed are absent from the map. */
