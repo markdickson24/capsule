@@ -99,7 +99,9 @@ export function MomentCard({ index, moment, selected, onPress, nodeRef, hidden =
   const { Icon, color, tint } = MOMENT_STYLE[moment.key];
 
   return (
-    <Animated.View style={[styles.cell, entrance, hidden && styles.hidden]}>
+    <Animated.View style={[styles.cell, entrance]}>
+      {/* Its own view: the entrance drives the outer one's opacity natively. */}
+      <View style={[styles.body, hidden && styles.hidden]}>
       <PressableScale
         ref={nodeRef}
         style={styles.card}
@@ -126,6 +128,7 @@ export function MomentCard({ index, moment, selected, onPress, nodeRef, hidden =
         {/* A border can't animate natively, so the accent one fades in over the grey. */}
         <Animated.View pointerEvents="none" style={[styles.ring, { borderColor: accentColor, opacity: fade }]} />
       </PressableScale>
+      </View>
     </Animated.View>
   );
 }
@@ -140,6 +143,7 @@ const styles = StyleSheet.create({
   grid: { gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
   cell: { flex: 1, minWidth: 0 },
+  body: { flexGrow: 1 },
   hidden: { opacity: 0 },
   card: {
     flexGrow: 1, gap: 12, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 16,

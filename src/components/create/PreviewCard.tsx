@@ -180,7 +180,7 @@ function Countdown({ mode, target, muted }: { mode: CreateDraft['unlockMode']; t
   if (!counting) {
     return (
       <View style={styles.countdown}>
-        <Text style={styles.together} numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>Opens when everyone is together</Text>
+        <Text style={styles.together} numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>Opens when you’re together</Text>
       </View>
     );
   }
