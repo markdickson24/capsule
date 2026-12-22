@@ -62,7 +62,7 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 - **Data** comes from `useHomeCapsules()`; every label, order and progress rule is a pure function in `src/lib/homeCapsules.ts` (Tier 0 tested) over the shapes in `src/lib/homeTypes.ts`.
 - **Phases:** `upcoming` (before `contribution_start_at`), `countdown`, `together` (proximity) and `opened`. A `together` capsule's `unlock_at` is a placeholder and must never reach a label.
 - **Colours:** capsules have no cover, so `paletteFor(id)` picks a fixed gradient from the id. It is the same everywhere on Home and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
-- **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and thumbnail URLs are requested only for `unlocked` capsules, and only `thumbnail_key`.
+- **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and signed URLs are requested only for `unlocked` capsules: `thumbnail_key`, or the original photo for uploads that predate thumbnails.
 - **Invites:** tapping an invite ring opens the `JoinCapsuleConfirm` sheet. Home never writes membership itself.
 - **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
 - **Self-refresh at unlock:** an effect on the raw rows wakes at the soonest `unlock_at` (within 24h) and re-checks every 15s, because the cron flips `status` up to ~60s late. The `AppState` foreground refetch covers longer absences.

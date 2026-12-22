@@ -186,7 +186,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function rowSubtitle(c: HomeCapsule, now: number): string {
-  if (c.phase === 'together') return "Opens when you're all together";
+  if (c.phase === 'together') return "Opens when you're together";
   if (c.phase === 'opened') {
     const at = ms(c.openedAt);
     if (Number.isNaN(at)) return 'Opened';

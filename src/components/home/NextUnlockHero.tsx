@@ -101,7 +101,7 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
     : [];
-  const eyebrow = together ? 'OPENS WHEN' : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
+  const eyebrow = together ? 'OPENS WHEN' : due ? null : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
   const headline = together ? 'You’re all together' : due ? (upcoming ? 'Starting…' : 'Unlocking…') : null;
   const chip = chipLabel(capsule.mediaCount);
   const dateLine = heroDateLine(capsule, now);
@@ -134,7 +134,7 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
           <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{chip}</Text>
         </View>
         <View style={styles.countdown}>
-          <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>
+          {eyebrow && <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>}
           {headline ? (
             <Text style={styles.headline} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.2}>{headline}</Text>
           ) : (

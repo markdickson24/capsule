@@ -32,4 +32,4 @@
 Long-press menu (Open/Edit/Archive), archive/restore, pull to refresh, AppState refetch, self-refresh at unlock, onboarding tour (`capsule-card` target = hero if a locked capsule exists, else first row), loading timeout/retry, the first-run empty state (invites still show above it).
 
 ## Privacy
-Counts for locked capsules come only from `capsule_media_count`. Media rows/URLs are only requested for `unlocked` capsules, only `thumbnail_key`, skipping blocked uploaders.
+Counts for locked capsules come only from `capsule_media_count`. Media rows/URLs are only requested for `unlocked` capsules, `thumbnail_key` or, for older photos without one, the original, skipping blocked uploaders.
