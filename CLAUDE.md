@@ -116,7 +116,7 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 - Hooks (including the animation hooks) go before any early return. Never mix native and JS drivers on one `Animated.Value`.
 - IDs come from `randomUUID()` in `src/lib/uuid.ts` (CSPRNG). Never `Math.random()`.
 - Haptics through `src/lib/haptics.ts`; external links through `openLink` (`src/lib/openLink.ts`).
-- A failed user-initiated mutation must `toast.show(...)`. A swallowed error goes to `reportError(err, { where, extra })` — never with PII.
+- A failed user-initiated mutation must `toast.error(...)` (`toast.show` draws a success checkmark). A swallowed error goes to `reportError(err, { where, extra })` — never with PII.
 - People-search surfaces filter `blockStore.has(id)` and `isDemoAccountId(id)`; member/media/reaction lists don't filter demo accounts.
 
 ### Monetization ([monetization](docs/architecture/monetization.md))

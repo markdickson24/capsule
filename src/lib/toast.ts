@@ -1,10 +1,11 @@
 // Tiny global toast: a module-level current message + pub/sub, rendered once by
 // <ToastHost> near the app root so it overlays every screen and survives the
 // navigation that happens right after an upload completes. Call toast.show(...)
-// from anywhere (including non-component code).
+// for a confirmation or toast.error(...) for a failure, from anywhere (including non-component code).
 
 export type ToastAction = { label: string; onPress: () => void };
-export type Toast = { id: number; message: string; action?: ToastAction };
+export type ToastKind = 'success' | 'error';
+export type Toast = { id: number; message: string; kind: ToastKind; action?: ToastAction };
 
 let current: Toast | null = null;
 let seq = 0;
@@ -12,6 +13,11 @@ const listeners = new Set<() => void>();
 
 function notify() {
   for (const fn of listeners) fn();
+}
+
+function present(kind: ToastKind, message: string, action?: ToastAction) {
+  current = { id: ++seq, message, kind, action };
+  notify();
 }
 
 export const toast = {
@@ -23,8 +29,12 @@ export const toast = {
    * tapping it dismisses the toast immediately, same as the auto-dismiss.
    */
   show(message: string, action?: ToastAction) {
-    current = { id: ++seq, message, action };
-    notify();
+    present('success', message, action);
+  },
+
+  /** Same as `show`, but drawn as a failure (red alert icon, not the checkmark). */
+  error(message: string, action?: ToastAction) {
+    present('error', message, action);
   },
 
   /** Cleared by the host once its dismiss animation finishes. */

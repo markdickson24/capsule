@@ -285,7 +285,7 @@ export default function CreateScreen() {
         // can still seed/regenerate defaults from the capsule page pre-unlock.
         // Still worth a toast: a silently-empty awards section otherwise
         // looks like a bug rather than a one-off write failure to retry.
-        toast.show("Couldn't set up default awards — you can add them from the capsule.");
+        toast.error("Couldn't set up default awards — you can add them from the capsule.");
       }
     }
 
@@ -319,7 +319,7 @@ export default function CreateScreen() {
           }
         }
         if (notifyFailures > 0) {
-          toast.show(
+          toast.error(
             notifyFailures === otherMembers.length
               ? "Couldn't notify group members — they'll still see it in the app."
               : `Couldn't notify ${notifyFailures} group member${notifyFailures === 1 ? '' : 's'} — they'll still see it in the app.`
@@ -380,7 +380,7 @@ export default function CreateScreen() {
           // Trim unavailable (e.g. no native build yet): drop the over-cap clips
           // rather than upload full-length past the cap.
           toEnqueue = pendingMedia.filter((m) => !isOver(m));
-          toast.show('Some videos were too long and were skipped.');
+          toast.error('Some videos were too long and were skipped.');
         }
       }
       uploadQueue.enqueue(

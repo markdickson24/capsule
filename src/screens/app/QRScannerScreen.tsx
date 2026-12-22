@@ -181,7 +181,7 @@ export default function QRScannerScreen() {
         return;
       }
       setScanError('Could not join. Please try again.');
-      toast.show("Couldn't join — try again.");
+      toast.error("Couldn't join — try again.");
       setJoining(false);
     }
   }

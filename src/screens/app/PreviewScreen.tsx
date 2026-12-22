@@ -198,7 +198,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
       // resolution) must still release the busy lock — otherwise the Add
       // button stays stuck disabled/spinning until the screen remounts.
       setBusy(false);
-      toast.show('Something went wrong. Try again.');
+      toast.error('Something went wrong. Try again.');
       return;
     }
     const countMap = new Map(counts.map(c => [c.id, c.count]));
@@ -297,7 +297,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
         );
         enqueueItems(trimmed);
       } catch (e) {
-        toast.show('Couldn’t trim the video. Try again.');
+        toast.error('Couldn’t trim the video. Try again.');
         setBusy(false);
       }
     }

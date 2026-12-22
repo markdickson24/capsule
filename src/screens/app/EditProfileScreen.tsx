@@ -101,7 +101,7 @@ export default function EditProfileScreen({ navigation }: Props) {
       // iCloud-only items reject with PHPhotosErrorDomain 3164 when they can't
       // be downloaded (REACT-NATIVE-3). Tell the user; only report the rest.
       if (!isICloudPickerError(err)) reportError(err, { where: 'Profile.pickAvatar' });
-      toast.show(pickerErrorMessage(err));
+      toast.error(pickerErrorMessage(err));
       return null;
     });
     if (!result || result.canceled || !result.assets[0]) return;
@@ -110,7 +110,7 @@ export default function EditProfileScreen({ navigation }: Props) {
 
   function fail(message: string) {
     setError(message);
-    toast.show(message);
+    toast.error(message);
     savingRef.current = false;
     setSaving(false);
   }

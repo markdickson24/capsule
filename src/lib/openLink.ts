@@ -29,5 +29,5 @@ export async function openLink(url: string, fallbackText?: string): Promise<void
       reportError(err, { where: 'openLink', extra: { url } });
     }
   }
-  toast.show(fallbackText ?? `Couldn't open ${url}`);
+  toast.error(fallbackText ?? `Couldn't open ${url}`);
 }

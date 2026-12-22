@@ -194,7 +194,7 @@ export function JoinCapsuleConfirmHost() {
         goToCapsule(preview.id);
         return;
       }
-      toast.show("Couldn't join this capsule — try the link again.");
+      toast.error("Couldn't join this capsule — try the link again.");
       setJoining(false);
     }
   }

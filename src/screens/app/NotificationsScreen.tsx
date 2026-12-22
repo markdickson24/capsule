@@ -195,7 +195,7 @@ export default function NotificationsScreen() {
     const { error } = await query;
     if (error) {
       console.warn('Failed to mark notification read:', error.message);
-      toast.show("Couldn't sync — the card may reappear.");
+      toast.error("Couldn't sync — the card may reappear.");
       return;
     }
     cache.invalidate('notifications');
@@ -278,7 +278,7 @@ export default function NotificationsScreen() {
         if (error) {
           reinsertNotification(notif);
           setPendingMap(prev => ({ ...prev, [capsuleId]: memberId }));
-          toast.show("Couldn't accept the invite — try again.");
+          toast.error("Couldn't accept the invite — try again.");
         } else {
           void persistRead(notif);
           cache.invalidate('capsules', 'profile', 'home-invites');
@@ -324,7 +324,7 @@ export default function NotificationsScreen() {
         if (error || !data || data.length === 0) {
           reinsertNotification(item);
           setPendingMap(prev => ({ ...prev, [capsuleId]: memberId }));
-          toast.show("Couldn't decline the invite — try again.");
+          toast.error("Couldn't decline the invite — try again.");
         } else {
           void persistRead(item);
           cache.invalidate('home-invites');
@@ -339,7 +339,7 @@ export default function NotificationsScreen() {
     acceptFriendRequest(item.actor_id).then(({ error }) => {
       if (error) {
         reinsertNotification(item);
-        toast.show("Couldn't accept the request — try again.");
+        toast.error("Couldn't accept the request — try again.");
       } else {
         void persistRead(item);
         cache.invalidate('profile');
@@ -354,7 +354,7 @@ export default function NotificationsScreen() {
     removeFriendship(item.actor_id).then(({ error }) => {
       if (error) {
         reinsertNotification(item);
-        toast.show("Couldn't decline — try again.");
+        toast.error("Couldn't decline — try again.");
       } else {
         void persistRead(item);
       }
@@ -399,7 +399,7 @@ export default function NotificationsScreen() {
       .then(({ error }) => {
         if (error) {
           setNotifications(snapshot);
-          toast.show("Couldn't mark all read — try again.");
+          toast.error("Couldn't mark all read — try again.");
         } else {
           cache.invalidate('notifications');
         }

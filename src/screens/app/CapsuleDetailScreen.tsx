@@ -380,7 +380,7 @@ function InviteModal({
         // writeOnly: true — we only ever add to the library, never read it.
         const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status !== 'granted') {
-          toast.show('Enable Photos access in Settings to save the QR code.');
+          toast.error('Enable Photos access in Settings to save the QR code.');
           return;
         }
       }
@@ -389,7 +389,7 @@ function InviteModal({
       await MediaLibrary.saveToLibraryAsync(uri);
       toast.show('QR code saved to camera roll');
     } catch {
-      toast.show("Couldn't save the QR code — try again.");
+      toast.error("Couldn't save the QR code — try again.");
     }
   }
 
@@ -780,7 +780,7 @@ function MediaViewerModal({
         // writeOnly: true — we only ever add to the library, never read it.
         const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status !== 'granted') {
-          toast.show('Enable Photos access in Settings to save this.');
+          toast.error('Enable Photos access in Settings to save this.');
           setDownloading(false);
           return;
         }
@@ -792,7 +792,7 @@ function MediaViewerModal({
       setDownloadDone(true);
       setTimeout(() => setDownloadDone(false), 2000);
     } catch {
-      toast.show("Couldn't save — try again.");
+      toast.error("Couldn't save — try again.");
     } finally {
       setDownloading(false);
     }
@@ -899,7 +899,7 @@ function MediaViewerModal({
           freshCachedMedia.map(m => (m.id === item.id ? { ...m, caption: previousCaption } : m))
         );
       }
-      toast.show("Couldn't save caption — try again.");
+      toast.error("Couldn't save caption — try again.");
     }
   }
 
@@ -1826,7 +1826,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     setDeleting(false);
     if (deleteErr) {
       setShowDeleteConfirm(false);
-      toast.show("Couldn't delete the capsule — try again.");
+      toast.error("Couldn't delete the capsule — try again.");
       return;
     }
 
@@ -2234,7 +2234,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       // iCloud-only items reject with PHPhotosErrorDomain 3164 when they can't
       // be downloaded (REACT-NATIVE-3). Tell the user; only report the rest.
       if (!isICloudPickerError(err)) reportError(err, { where: 'CapsuleDetail.pickFromLibrary' });
-      toast.show(pickerErrorMessage(err));
+      toast.error(pickerErrorMessage(err));
       return null;
     });
     if (!result || result.canceled) return;
@@ -2446,7 +2446,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       setMembers(prev =>
         prev.map(m => (m.user_id === currentUserId ? { ...m, live_activity_override: previous } : m))
       );
-      toast.show("Couldn't save that — try again.");
+      toast.error("Couldn't save that — try again.");
       return;
     }
 
@@ -2469,7 +2469,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         const ext = p.mediaType === 'video' ? 'mp4' : 'jpg';
         return { url: p.signedUrl as string, filename: `${String(i + 1).padStart(3, '0')}.${ext}` };
       });
-    if (items.length === 0) { toast.show('Nothing to export yet.'); return; }
+    if (items.length === 0) { toast.error('Nothing to export yet.'); return; }
     cancelExportRef.current = false;
     setExportProgress({ done: 0, total: items.length });
     setExporting(true);
@@ -2485,7 +2485,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       if (e?.message === 'export-cancelled') {
         toast.show('Export canceled.');
       } else {
-        toast.show(e?.message ? `Export failed: ${e.message}` : 'Export failed. Try again.');
+        toast.error(e?.message ? `Export failed: ${e.message}` : 'Export failed. Try again.');
       }
     } finally {
       setExporting(false);
@@ -2980,7 +2980,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
                   p_archived: nextArchived,
                 }).then(({ error }) => {
                   if (error) {
-                    toast.show(nextArchived
+                    toast.error(nextArchived
                       ? "Couldn't archive the capsule — try again."
                       : "Couldn't restore the capsule — try again.");
                     return;
@@ -2994,7 +2994,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
                         p_archived: wasArchived,
                       }).then(({ error: undoError }) => {
                         if (undoError) {
-                          toast.show("Couldn't undo — try again.");
+                          toast.error("Couldn't undo — try again.");
                         } else {
                           cache.invalidate('capsules', 'profile');
                           toast.show(wasArchived ? 'Archived' : 'Restored');
