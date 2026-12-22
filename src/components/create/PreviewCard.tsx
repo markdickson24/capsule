@@ -16,6 +16,7 @@ const SCREEN_PADDING = 16;
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_SCALE = 1.3;
 const NOTE_LINE = 18;
+const TITLE_HINT = 'e.g. Summer Trip 2026';
 
 export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, interactive, nodeRef }: {
   draft: CreateDraft;
@@ -53,24 +54,32 @@ export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, i
     </Text>
   );
 
-  const titleField = interactive ? (
-    <TextInput
-      style={styles.title}
-      value={draft.title}
-      onChangeText={onTitle}
-      placeholder="e.g. Summer Trip 2026"
-      placeholderTextColor="rgba(255,255,255,0.35)"
-      selectionColor="#FFFFFF"
-      maxLength={100}
-      returnKeyType="done"
-      maxFontSizeMultiplier={MAX_SCALE}
-      accessibilityLabel="Capsule name"
-    />
-  ) : (
+  // Drawn here: iOS now and then lays its own placeholder out too high at this size.
+  const titleText = (
     <Text style={[styles.title, !draft.title && styles.titleEmpty]} numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE}>
-      {draft.title || 'e.g. Summer Trip 2026'}
+      {draft.title || TITLE_HINT}
     </Text>
   );
+  const titleField = interactive ? (
+    <View>
+      {draft.title ? null : (
+        <View style={styles.titleHint} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {titleText}
+        </View>
+      )}
+      <TextInput
+        style={styles.title}
+        value={draft.title}
+        onChangeText={onTitle}
+        selectionColor="#FFFFFF"
+        maxLength={100}
+        returnKeyType="done"
+        maxFontSizeMultiplier={MAX_SCALE}
+        accessibilityLabel="Capsule name"
+        accessibilityHint={TITLE_HINT}
+      />
+    </View>
+  ) : titleText;
 
   const noteColor = cover ? 'rgba(255,255,255,0.85)' : '#888888';
   const noteField = interactive ? (
@@ -238,6 +247,7 @@ const styles = StyleSheet.create({
   titleGap: { marginTop: 2 },
   titleGapEmpty: { marginTop: 3 },
   title: { minHeight: 36, padding: 0, fontSize: 30, fontWeight: '800', letterSpacing: -0.6, color: '#FFFFFF' },
+  titleHint: { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
   titleEmpty: { color: 'rgba(255,255,255,0.35)' },
   noteGap: { marginTop: 6 },
   note: {
