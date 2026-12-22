@@ -181,7 +181,7 @@ export default function ManageGroupScreen() {
   }
 
   async function handleSave() {
-    if (!name.trim()) { toast.show('Group name is required.'); return; }
+    if (!name.trim()) { toast.error('Group name is required.'); return; }
     setSaving(true);
     // Only pass recurrence/anchor through when the schedule actually changed
     // — updateGroup reschedules next_capsule_at and clears
@@ -210,7 +210,7 @@ export default function ManageGroupScreen() {
       reminderLeadHours: recurrence !== 'manual' ? reminderLeadHours : null,
     });
     setSaving(false);
-    if (error) { toast.show("Couldn't save the group — try again."); return; }
+    if (error) { toast.error("Couldn't save the group — try again."); return; }
     invalidate();
     navigation.goBack();
   }
@@ -225,7 +225,7 @@ export default function ManageGroupScreen() {
     setPausing(false);
     if (error) {
       setPaused(wasPaused);
-      toast.show(wasPaused ? "Couldn't resume this group — try again." : "Couldn't pause this group — try again.");
+      toast.error(wasPaused ? "Couldn't resume this group — try again." : "Couldn't pause this group — try again.");
       return;
     }
     invalidate();
@@ -260,7 +260,7 @@ export default function ManageGroupScreen() {
     const { error } = await addGroupMember(groupId, user.id);
     if (error) {
       setMembers(prev => prev.filter(m => m.user_id !== user.id));
-      toast.show("Couldn't add that member — try again.");
+      toast.error("Couldn't add that member — try again.");
       return;
     }
     invalidate();
@@ -275,7 +275,7 @@ export default function ManageGroupScreen() {
     removeGroupMember(groupId, userId).then(({ error }) => {
       if (error) {
         if (removed) setMembers(prev => prev.some(m => m.user_id === userId) ? prev : [...prev, removed]);
-        toast.show("Couldn't remove that member — try again.");
+        toast.error("Couldn't remove that member — try again.");
       } else {
         invalidate();
       }

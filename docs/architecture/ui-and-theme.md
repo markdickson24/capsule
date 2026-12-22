@@ -49,16 +49,23 @@ Two call-site rules. **Conditionally-accent surfaces** (mode chips, selected cap
 
 When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lighter stop** (`onAccentForGradient`) — text has to stay readable at the accent's lightest point, and `accentColor` only tracks the *first* stop, so the solid path alone would under-report how light the surface actually gets.
 
-**Accent gradients (Pro cosmetic).** `accentGradient: [string, string] | null` (from `users.accent_gradient`, parsed via `parseGradient`/`serializeGradient` in `src/lib/accentPresets.ts`) — null means solid, the default for everyone. `setAccentGradient(g)` also writes `accent_color = g[0]` in the same update so the app-wide solid token stays coherent for every screen that only reads `accentColor`; picking a plain solid via `setAccentColor` clears `accentGradient` back to null. **`src/lib/accentPresets.ts`** is the source of the palette: `ACCENT_PRESETS` (10 solids, free for everyone) and `ACCENT_GRADIENTS` (6 two-color pairs, Pro-only). `SettingsScreen`'s Appearance section shows the preset swatches to everyone; the custom `<ColorPicker>` and the gradient swatches are gated behind `isPro` (a locked row + `proGateHit` for non-Pro, same pattern as the other tier gates — see "Monetization"). **Grandfathered, never reset:** there's no migration or trigger that touches an existing `accent_color`/`accent_gradient`, so a user who set a custom color before this shipped (or a downgraded former-Pro user) keeps it. **`src/components/AccentSurface.tsx`** is a drop-in replacement for an accent-colored `View`: renders a `LinearGradient` when `accentGradient` is set, else the solid `accentColor` `View`. Used on exactly **two** surfaces — `ProfileScreen`'s hero glow bar and the camera tab button (`AppNavigator`'s `CustomTabBar`); everywhere else in the app still reads solid `accentColor` directly, by design (a gradient on every accent-colored element would be visual noise, not a coherent theme). In `SettingsScreen`, Pro users still *preview* their gradient directly on the gradient swatches themselves — the "Save Color" button intentionally previews the solid `pending` color, since gradient swatches persist immediately on tap (no pending-gradient state).
+**Accent gradients (Pro cosmetic).** `accentGradient: [string, string] | null` (from `users.accent_gradient`, parsed via `parseGradient`/`serializeGradient` in `src/lib/accentPresets.ts`) — null means solid, the default for everyone. `setAccentGradient(g)` also writes `accent_color = g[0]` in the same update so the app-wide solid token stays coherent for every screen that only reads `accentColor`; picking a plain solid via `setAccentColor` clears `accentGradient` back to null. **`src/lib/accentPresets.ts`** is the source of the palette: `ACCENT_PRESETS` (10 solids, free for everyone) and `ACCENT_GRADIENTS` (6 two-color pairs, Pro-only). `SettingsScreen`'s Appearance section shows the preset swatches to everyone; the custom `<ColorPicker>` and the gradient swatches are gated behind `isPro` (a locked row + `proGateHit` for non-Pro, same pattern as the other tier gates — see "Monetization"). **Grandfathered, never reset:** there's no migration or trigger that touches an existing `accent_color`/`accent_gradient`, so a user who set a custom color before this shipped (or a downgraded former-Pro user) keeps it. **`src/components/AccentSurface.tsx`** is a drop-in replacement for an accent-colored `View`: renders a `LinearGradient` when `accentGradient` is set, else the solid `accentColor` `View`. Used on the camera tab button (`AppNavigator`'s `CustomTabBar`); everywhere else in the app still reads solid `accentColor` directly, by design (a gradient on every accent-colored element would be visual noise, not a coherent theme).
 
 **No flash of default orange on launch.** `accentColor`/`homeLayout` used to start at their hardcoded defaults and only update once the Supabase fetch resolved inside a `useEffect` (which runs after first paint) — so every launch briefly rendered the wrong color. Fixed with a persistent per-user cache (`cap_theme_v1:<userId>`), mirroring `sessionStore.ts`'s `readWebSessionSync` pattern:
 - **Web:** a synchronous `localStorage` read feeds the `accentColor`/`homeLayout` `useState` lazy initializers directly — since `sessionStore.get()` is already synchronously populated at module load on web, this seeds the real cached color before the very first render, so there's no flash at all.
 - **Native:** session restore is async, so the user ID isn't known that early. `loadPrefs` instead does a fast local `AsyncStorage` read (no network, single-digit ms) before the Supabase fetch, applying the cached color almost immediately rather than waiting on the network round-trip.
 - `setAccentColor`/`setHomeLayout` write through to this cache too, so a manual change is also available instantly on the next launch. Only fixes it from the *second* launch onward per user — the very first launch after a fresh sign-in has nothing cached yet.
 
-**Home layout preference** (`homeLayout: 'list' | 'grid'`, default `'list'`) — `HomeScreen` renders its capsule `FlatList` as one-column comfortable cards (`list`) or two-column compact cards (`grid`), chosen via a small list/grid toggle in the Home header. The `FlatList` takes `key={homeLayout}` (forces remount when `numColumns` changes) and `columnWrapperStyle` only in grid. `CapsuleCard` takes a `variant` prop; the grid variant drops the description and shrinks. Per-user, synced like `accent_color`.
+**Home layout preference** (`homeLayout: 'list' | 'grid'`) — no longer read: Home is a single list. `users.home_layout`, its grant and the `ThemeContext` plumbing stay because older installed builds still use the toggle.
 
-**`CountdownBadge` (`HomeScreen`)** — the card query selects `unlock_mode` alongside `unlock_at`/`status` specifically so a locked `proximity` capsule can render "Unlocks together" (people icon) instead of a countdown to `unlock_at` — that column is a placeholder never used to actually unlock a proximity capsule (see "Proximity Unlock"), so counting down to it is a promise the app breaks. `both` keeps the real countdown since its date is genuine. `CapsuleDetailScreen` already handled this correctly (hides the ring for `proximity`); Home couldn't until it started fetching `unlock_mode`. **The badge ticks live** via a self-rescheduling `setTimeout` (per-second once under an hour remains, so minutes+seconds show — `Nd Nh` → `Nh Nm` → `Nm Ns` → `Ns` left; per-minute beyond); at zero it shows "Unlocking…"/"Starting…" until the status flip lands. **Home self-refreshes at the unlock moment** (a `useEffect` on `allCapsules` that wakes ~at the soonest locked time/`both` capsule's `unlock_at` and re-checks every 15s past it — the cron flips up to ~60s late — engaging only within 24h of unlock), so a card flips to "Unlocked" without a manual refresh even while sitting on the list. This complements the `AppState` foreground refetch (see "CapsuleDetailScreen … unlock reconciliation").
+**Home ("Countdown" layout)** — `HomeScreen` composes presentational pieces from `src/components/home/`: `HomeHeader`, `StatusTray` (rings: invites, locked, opened), `NextUnlockHero` (paged card per locked capsule, max 5), `CapsuleRow`, then Groups and Archived. Figma: `jIAohFU4kGB4SSBaCmu8IF`, frame `4:55`.
+- **Data** comes from `useHomeCapsules()`; every label, order and progress rule is a pure function in `src/lib/homeCapsules.ts` (Tier 0 tested) over the shapes in `src/lib/homeTypes.ts`.
+- **Phases:** `upcoming` (before `contribution_start_at`), `countdown`, `together` (proximity) and `opened`. A `together` capsule's `unlock_at` is a placeholder and must never reach a label.
+- **Colours:** capsules have no cover, so `paletteFor(id)` picks a fixed gradient from the id. It is the same everywhere on Home and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
+- **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and signed URLs are requested only for `unlocked` capsules: `thumbnail_key`, or the original photo for uploads that predate thumbnails.
+- **Invites:** tapping an invite ring opens the `JoinCapsuleConfirm` sheet. Home never writes membership itself.
+- **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
+- **Self-refresh at unlock:** an effect on the raw rows wakes at the soonest `unlock_at` (within 24h) and re-checks every 15s, because the cron flips `status` up to ~60s late. The `AppState` foreground refetch covers longer absences.
 
 **Auth screens (LoginScreen, SignUpScreen, WelcomeScreen) keep the static `#FF6B35`** — no user is loaded at that point.
 
@@ -112,22 +119,28 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 ## Settings Screen (`SettingsScreen`)
 
-**Appearance is tier-aware.** The preset swatch grid (`ACCENT_PRESETS`) is always shown. The shared `<ColorPicker>` (`src/components/ColorPicker.tsx`) and the gradient swatch grid (`ACCENT_GRADIENTS`) only render for `isPro`; a non-Pro user sees a single locked "Custom color & gradient themes" row (`disabled` while `entitlementsLoading`) that calls `proGateHit` instead. Tracks a `pending` color (local state) so the user can preview/cancel before committing — picking a gradient calls `setAccentGradient` directly (not staged in `pending`, since a gradient isn't a single hex). Save writes to `users.accent_color` via `ThemeContext.setAccentColor` and navigates back; the original color is passed as `originalValue` to `<ColorPicker>` to show a small "before" swatch. See "Theme System" for the gradient data model.
+`ScreenHeader` plus `ListCard`/`ListRow` groups (`src/components/ListCard.tsx`), in order: Capsule Pro, Appearance, Privacy, Support and legal, Community, Account, version footer. Figma: `DGGOeDNB57FYCVdkS1Fen9`, frame `6:159`.
 
-**Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: an "Upgrade to Capsule Pro" button (`presentPaywall()`) + a "Restore Purchases" row (`restorePurchases()`, toasts the result). Pro: a "Manage Subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
+**Appearance is tier-aware.** The preset swatches (`ACCENT_PRESETS`) are always shown and apply on tap (`setAccentColor`); nothing is written without a tap, and a saved color that isn't a preset selects none. Pro users also get a collapsed "Custom color & gradients" row that expands to the shared `<ColorPicker>` (previewed locally, written only by **Apply**) and the gradient swatches (`setAccentGradient` on tap). Free users see one locked row that calls `proGateHit`. Neither shows while entitlements load.
 
-**Community section** — three `SettingsRow`s (`Linking.openURL`) to the Discord invite, Instagram, and TikTok, using `logo-discord`/`logo-instagram`/`logo-tiktok` Ionicons. The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
+**Sign out** lives here, behind `ConfirmModal`. The order is fixed: `clearPushToken(uid)` → `markIntentionalSignOut()` → `supabase.auth.signOut()` (`SettingsScreen.signOut.test.tsx`).
+
+**Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: "Upgrade to Capsule Pro" (`presentPaywall()`) and "Restore purchases" rows (`restorePurchases()`, toasts the result). Pro: a "Manage subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
+
+**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok, with each app's real logo (Discord from FontAwesome6; Ionicons ships its old one). The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
 
 ---
 
 ## Profile Screen (`ProfileScreen.tsx`)
 
-Hero card design with accent-colored glow:
-- 3px accent glow bar at top of card, avatar ring with accent border
-- Stats row: Capsules, Unlocked, Friends — counts fetched from `capsule_members` with joins
-- Action rows: Edit Profile (opens inline modal), Appearance (navigates to Settings)
-- Sign out as a text link at bottom
-- Uses `useCachedFetch<ProfileData>('profile', ...)` — skeleton shown on first load only
+Your own profile as a photo timeline. Figma: `DGGOeDNB57FYCVdkS1Fen9`, frame `6:8`. Pieces in `src/components/profile/`, data in `src/hooks/useProfileTimeline.ts`, every rule in `src/lib/profileTimeline.ts` (Tier 0 tested).
+- **Header:** avatar, name, plain PRO badge, bio, gear → Settings; "Edit profile" and "N friends" buttons. Blocked people are left out of the count and faces. A failed friends query shows "Friends", never 0.
+- **Sealed card:** the soonest dated locked capsule you haven't archived, counting to `unlock_at` even before contributions start. With only proximity capsules locked it shows no date, because their `unlock_at` is a placeholder. The count is `capsule_media_count` (videos included).
+- **Timeline:** one section per opened capsule, archived ones included, newest `unlocked_at` first, 10 capsules per page. The month heads its first section, with the year when it isn't this year. Media rows are requested only for `unlocked` capsules.
+- **`users.show_sealed_countdown` / `show_memories_timeline`** hide those sections on your own profile only. `PublicProfileScreen` shows neither.
+- The `profile` cache entry holds the row and friends, tagged with the user id; other screens invalidate it.
+
+**`EditProfileScreen`** (route `EditProfile`, frame `6:107`) edits name, photo, bio and the two switches, all written by Save. `usePreventRemove` asks before discarding changes and blocks leaving mid-save. Form rules: `src/lib/profileForm.ts`; upload: `src/lib/uploadAvatar.ts`.
 
 ---
 
@@ -185,9 +198,37 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 **Rules of Hooks:** these hooks must be called before any early returns (e.g. `if (loading) return <Skeleton />`). Moving them after an early return causes "Rendered more hooks than during the previous render" errors.
 
+### Springy motion (`src/lib/motion.ts`)
+
+Used by Home and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
+
+- `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
+- `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
+- `RollingText` rolls text when it changes (countdown digits, sort label).
+- `useReorderSlide(index, step)` slides a list row to its new place. Don't use `LayoutAnimation` near these: it animates every view in the commit and left the sort label stretched or stuck.
+- `ProgressArc` draws Home's rings from two rotating half-rings, because SVG's `strokeDashoffset` can't use the native driver.
+- The hero's per-second clock lives inside its `Countdown`, so a tick re-renders digits, not cards. Page scale and dots follow the scroll position natively.
+- `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.
+- A selected tab's underline always takes its space (scaled to 0 when unselected), so icons don't jump.
+
+### Opening a capsule (`src/components/CapsuleMorph.tsx`)
+
+Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps back and dims, one opaque surface grows out of the card, and the card's cover glides to the top of the capsule screen. The Back button reverses it.
+
+- `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` pushes the real screen, unanimated (`fromCard` param), only once the surface covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` from its cover's `onLayout` to be uncovered; a timeout covers a missed call.
+- `CapsuleCover` is drawn by both the layer and the screen. The layer lands on a computed position, so `COVER_SIZE`, `COVER_GAP` and `TOP_BAR_HEIGHT` must keep matching the screen's layout, and the loading and loaded screens must put the cover in the same place.
+- The hero has no small cover, so its gradient (`cardColors`) spreads with the surface and fades while the cover appears mid-card.
+- Once open, the screen sets its `animation` back to `'default'`: any other value makes iOS's swipe-back stop following the finger.
+- Capsules opened from elsewhere (Alerts, Groups, Profile, links), and everything under Reduce Motion, use the normal push.
+- `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them.
+
+### Switching tabs (`src/navigation/TabScene.tsx`)
+
+New Capsule rises a little; the other tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
+
 **Screen transitions** configured in `AppNavigator.tsx`:
+- CapsuleDetail: `CapsuleMorph` from Home, default otherwise
 - Tabs/Onboarding: `animation: 'fade'`
-- Settings: `animation: 'slide_from_bottom'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`
 
@@ -199,7 +240,7 @@ Shimmer-animated loading placeholders for screens that use `useCachedFetch`.
 
 - `SkeletonBox` — base component with configurable width, height, borderRadius; uses `Animated.loop` with `interpolate` for shimmer
 - `SkeletonCard` — capsule card placeholder for HomeScreen
-- `SkeletonProfileCard` — hero card placeholder matching ProfileScreen layout (glow bar, avatar circle, name/bio/stats, action rows)
+- `SkeletonProfileCard` — placeholder matching the ProfileScreen layout (identity row, buttons, sealed card, timeline)
 - All use dark theme colors (`#1A1A1A` base, `#2A2A2A` shimmer highlight)
 
 ---

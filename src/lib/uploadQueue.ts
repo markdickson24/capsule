@@ -531,7 +531,7 @@ async function work() {
 
   // Queue drained (failed tiles may remain — they're visible and retryable).
   const summary = uploadBatchToast(batchAdded, batchFailed, batchLimitHit);
-  if (summary) toast.show(summary);
+  if (summary) (summary.failed ? toast.error : toast.show)(summary.message);
   batchAdded = 0;
   batchFailed = 0;
   batchLimitHit = 0;

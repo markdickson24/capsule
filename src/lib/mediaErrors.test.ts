@@ -24,15 +24,16 @@ assert.equal(pickerErrorMessage(icloud), ICLOUD_PICKER_MESSAGE);
 assert.equal(isICloudPickerError(new Error('PHPhotosErrorDomain error 3300')), false);
 assert.equal(pickerErrorMessage(new Error('boom')), PICKER_FAILED_MESSAGE);
 
-// Existing batch toasts are unchanged
-assert.equal(uploadBatchToast(1, 0, 0), '1 item added');
-assert.equal(uploadBatchToast(3, 1, 0), '3 items added · 1 failed');
-assert.equal(uploadBatchToast(0, 2, 0), 'Upload failed — tap the item to retry');
+// A clean batch is a success toast
+assert.deepEqual(uploadBatchToast(1, 0, 0), { message: '1 item added', failed: false });
+// Any failure makes it an error toast, even when some items made it
+assert.deepEqual(uploadBatchToast(3, 1, 0), { message: '3 items added · 1 failed', failed: true });
+assert.deepEqual(uploadBatchToast(0, 2, 0), { message: 'Upload failed — tap the item to retry', failed: true });
 // Nothing happened → no toast
 assert.equal(uploadBatchToast(0, 0, 0), null);
 // Whole batch bounced off the cap: say so instead of "tap to retry"
-assert.equal(uploadBatchToast(0, 0, 2), "This capsule is full — 2 items couldn't be added");
+assert.deepEqual(uploadBatchToast(0, 0, 2), { message: "This capsule is full — 2 items couldn't be added", failed: true });
 // Some fit before the capsule filled up
-assert.equal(uploadBatchToast(4, 0, 1), "4 items added · 1 didn't fit — capsule is full");
+assert.deepEqual(uploadBatchToast(4, 0, 1), { message: "4 items added · 1 didn't fit — capsule is full", failed: true });
 
 console.log('mediaErrors: all assertions passed');

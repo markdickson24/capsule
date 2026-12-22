@@ -11,5 +11,5 @@ Each rule exists because breaking it caused a real bug. Full story: [ui-and-them
 - Icon-only touchables need `accessibilityRole="button"` + `accessibilityLabel`.
 - Hooks (including the animation hooks) go before any early return. Never mix native and JS drivers on one `Animated.Value`.
 - Haptics through `src/lib/haptics.ts`; external links through `openLink` (`src/lib/openLink.ts`).
-- A failed user-initiated mutation must `toast.show(...)`.
+- A failed user-initiated mutation must `toast.error(...)` (`toast.show` draws a success checkmark).
 - People-search surfaces filter `blockStore.has(id)` and `isDemoAccountId(id)`; member/media/reaction lists don't filter demo accounts.

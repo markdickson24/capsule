@@ -31,7 +31,8 @@ export type AppTabParamList = {
 
 export type AppStackParamList = {
   Tabs: { screen: keyof AppTabParamList; params?: AppTabParamList[keyof AppTabParamList] } | undefined;
-  CapsuleDetail: { capsuleId: string; justCreated?: boolean };
+  // fromCard: opened by CapsuleMorph from a card on Home, which is right below.
+  CapsuleDetail: { capsuleId: string; justCreated?: boolean; fromCard?: boolean };
   PublicProfile: { userId: string };
   Preview:
     | {
@@ -48,6 +49,7 @@ export type AppStackParamList = {
   EditCapsule: { capsuleId: string };
   ManageMembers: { capsuleId: string };
   Settings: undefined;
+  EditProfile: undefined;
   BlockedUsers: undefined;
   Onboarding: undefined;
   Friends: undefined;

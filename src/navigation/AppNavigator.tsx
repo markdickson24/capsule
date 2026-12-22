@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { Animated, View, Text, StyleSheet, Platform } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -14,6 +14,10 @@ import { haptics } from '../lib/haptics';
 import { useTheme } from '../context/ThemeContext';
 import { useTour, measureNode } from '../context/TourContext';
 import AccentSurface from '../components/AccentSurface';
+import PressableScale from '../components/PressableScale';
+import { backdropStyle, CapsuleMorphHost } from '../components/CapsuleMorph';
+import { springTo } from '../lib/motion';
+import TabScene, { TabTrail } from './TabScene';
 import HomeScreen from '../screens/app/HomeScreen';
 import CreateScreen from '../screens/app/CreateScreen';
 import CameraScreen from '../screens/app/CameraScreen';
@@ -26,6 +30,7 @@ import ResetPasswordScreen from '../screens/app/ResetPasswordScreen';
 import EditCapsuleScreen from '../screens/app/EditCapsuleScreen';
 import ManageMembersScreen from '../screens/app/ManageMembersScreen';
 import SettingsScreen from '../screens/app/SettingsScreen';
+import EditProfileScreen from '../screens/app/EditProfileScreen';
 import BlockedUsersScreen from '../screens/app/BlockedUsersScreen';
 import OnboardingScreen from '../screens/app/OnboardingScreen';
 import FriendsScreen from '../screens/app/FriendsScreen';
@@ -45,6 +50,24 @@ const TAB_CONFIG: Record<string, TabConfig> = {
   Notifications: { icon: 'notifications-outline', iconFilled: 'notifications', label: 'Alerts' },
   Profile:       { icon: 'person-outline',        iconFilled: 'person',        label: 'Profile' },
 };
+
+/** Bounces a tab's icon when that tab is selected. */
+function TabPop({ focused, children }: { focused: boolean; children: React.ReactNode }) {
+  const scale = React.useRef(new Animated.Value(1)).current;
+  const mounted = React.useRef(false);
+  useEffect(() => {
+    if (mounted.current && focused) { scale.setValue(0.7); springTo(scale, 1, 'bounce'); }
+    mounted.current = true;
+  }, [focused]);
+  return <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>;
+}
+
+/** Always takes its space, so selecting a tab doesn't shove the icon up. */
+function TabUnderline({ focused, color }: { focused: boolean; color: string }) {
+  const scaleX = React.useRef(new Animated.Value(focused ? 1 : 0)).current;
+  useEffect(() => { springTo(scaleX, focused ? 1 : 0, focused ? 'enter' : 'press'); }, [focused]);
+  return <Animated.View style={[styles.underline, { backgroundColor: color, transform: [{ scaleX }] }]} />;
+}
 
 function CustomTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -104,7 +127,9 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
             return (
               <View key={route.key} style={styles.cameraSlot}>
                 <View style={styles.cameraRing}>
-                  <TouchableOpacity
+                  <PressableScale
+                    scaleTo={0.86}
+                    haptic={false}
                     ref={makeTabRef(route.name)}
                     {...({ collapsable: false } as any)}
                     style={[styles.cameraBtn, isFocused && styles.cameraBtnActive, Platform.select({
@@ -112,14 +137,13 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                       web: {},
                     })]}
                     onPress={onPress}
-                    activeOpacity={0.85}
                     accessibilityRole="button"
                     accessibilityLabel="Open camera"
                   >
                     <AccentSurface style={styles.cameraBtnFill}>
                       <Ionicons name="camera" size={26} color={onAccentColor} />
                     </AccentSurface>
-                  </TouchableOpacity>
+                  </PressableScale>
                 </View>
               </View>
             );
@@ -128,15 +152,16 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
           const showBadge = route.name === 'Notifications' && unreadCount > 0;
 
           return (
-            <TouchableOpacity
+            <PressableScale
+              scaleTo={0.88}
+              haptic={false}
               key={route.key}
               ref={makeTabRef(route.name)}
               {...({ collapsable: false } as any)}
               style={styles.tab}
               onPress={onPress}
-              activeOpacity={0.7}
             >
-              <View>
+              <TabPop focused={isFocused}>
                 <Ionicons
                   name={isFocused ? config.iconFilled : config.icon}
                   size={22}
@@ -149,12 +174,12 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                     </Text>
                   </View>
                 )}
-              </View>
+              </TabPop>
               <Text style={[styles.label, isFocused && { color: accentColor }]} maxFontSizeMultiplier={1.3} numberOfLines={1}>
                 {config.label}
               </Text>
-              {isFocused && <View style={[styles.underline, { backgroundColor: accentColor }]} />}
-            </TouchableOpacity>
+              <TabUnderline focused={isFocused} color={accentColor} />
+            </PressableScale>
           );
         })}
       </View>
@@ -241,10 +266,24 @@ const styles = StyleSheet.create({
 });
 
 function TabNavigator() {
+  const trail = React.useRef<TabTrail>({ current: 0, previous: 0 }).current;
   return (
+    // Steps back while a capsule opens over it.
+    <Animated.View style={backdropStyle}>
     <Tab.Navigator
       tabBar={props => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
+      screenLayout={({ route, navigation, children }) => {
+        // Camera opens instantly: a moving preview costs shots.
+        if (route.name === 'Camera') return children;
+        const { routes, index } = navigation.getState();
+        const own = routes.findIndex(r => r.key === route.key);
+        return (
+          <TabScene focused={own === index} index={own} rises={route.name === 'Create'} trail={trail}>
+            {children}
+          </TabScene>
+        );
+      }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Create" component={CreateScreen} />
@@ -252,6 +291,7 @@ function TabNavigator() {
       <Tab.Screen name="Notifications" component={NotificationsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
+    </Animated.View>
   );
 }
 
@@ -324,10 +364,16 @@ export default function AppNavigator() {
   if (initialRoute === null) return <LoadingBrandScreen />;
 
   return (
+    <>
     <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ gestureEnabled: false, animation: 'fade' }} />
       <Stack.Screen name="Tabs" component={TabNavigator} options={{ animation: 'fade' }} />
-      <Stack.Screen name="CapsuleDetail" component={CapsuleDetailScreen} />
+      <Stack.Screen
+        name="CapsuleDetail"
+        component={CapsuleDetailScreen}
+        // CapsuleMorph moves instead. The screen goes back to 'default' once it's open.
+        options={({ route }) => (route.params?.fromCard ? { animation: 'none' } : {})}
+      />
       <Stack.Screen name="PublicProfile" component={PublicProfileScreen} />
       <Stack.Screen
         name="Preview"
@@ -337,7 +383,8 @@ export default function AppNavigator() {
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
       <Stack.Screen name="EditCapsule" component={EditCapsuleScreen} />
       <Stack.Screen name="ManageMembers" component={ManageMembersScreen} />
-      <Stack.Screen name="Settings" component={SettingsScreen} options={{ animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="EditProfile" component={EditProfileScreen} />
       <Stack.Screen name="BlockedUsers" component={BlockedUsersScreen} />
       <Stack.Screen name="Friends" component={FriendsScreen} />
       <Stack.Screen name="QRScanner" component={QRScannerScreen} options={{ animation: 'slide_from_bottom' }} />
@@ -346,5 +393,7 @@ export default function AppNavigator() {
       <Stack.Screen name="CreateGroup" component={CreateGroupScreen} options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="CreateCapsule" component={CreateScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
+    <CapsuleMorphHost />
+    </>
   );
 }

@@ -154,7 +154,7 @@ export default function GroupDetailScreen() {
     setDeleting(false);
     if (error) {
       setShowDeleteConfirm(false);
-      toast.show("Couldn't delete the group — try again.");
+      toast.error("Couldn't delete the group — try again.");
       return;
     }
     cache.invalidate('groups');
@@ -169,7 +169,7 @@ export default function GroupDetailScreen() {
     setLeaving(false);
     if (error) {
       setShowLeaveConfirm(false);
-      toast.show("Couldn't leave the group — try again.");
+      toast.error("Couldn't leave the group — try again.");
       return;
     }
     cache.invalidate('groups');

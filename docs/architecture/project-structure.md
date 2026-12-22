@@ -32,6 +32,9 @@ modules/
                            # where unavailable. JS entry: modules/expo-video-stitcher/index.ts
 src/
   components/
+    CapsuleMorph.tsx        # Card on Home grows into the capsule screen, and back
+    CapsuleCover.tsx        # The capsule's cover, shared by CapsuleMorph and the screen
+    Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     AwardsSection.tsx        # Superlatives UI inside CapsuleDetail — voting open / tallying / finalized cards
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -64,6 +67,7 @@ src/
     useEntitlements.ts       # Reactive { isPro } from RevenueCat OR users.subscription_tier — UI-only, not the real gate. See "Monetization"
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
+    motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home + tab bar)
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
     avatarUrl.ts             # transformAvatarUrl() — pass-through (render API disabled, see Image Transforms)
     thumbSize.ts             # GRID_THUMB_PX + thumbResize() — sizing for upload-time grid thumbnails (see Image Transforms)
@@ -78,19 +82,23 @@ src/
     deepLinkRoute.ts        # parseDeepLink() — pure capsule:// router; strips the URL fragment
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
+    homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
+    profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts
     purchases.ts             # TS-resolution fallback (re-exports the web stub), same split as usePushNotifications
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
+    TabScene.tsx            # Settles a tab into place when selected
     AuthNavigator.tsx       # Welcome → Login → SignUp
   screens/
     auth/  WelcomeScreen, LoginScreen, SignUpScreen
     app/   HomeScreen, CreateScreen, CapsuleDetailScreen, CameraScreen,
            PreviewScreen, NotificationsScreen, ProfileScreen, PublicProfileScreen,
            ResetPasswordScreen, EditCapsuleScreen, ManageMembersScreen, SettingsScreen,
-           OnboardingScreen
+           EditProfileScreen, OnboardingScreen
   types/
     navigation.ts           # AuthStackParamList, AppTabParamList, AppStackParamList (includes Onboarding)
     database.ts             # Capsule, User, etc. row types — keep in sync with the DB

@@ -154,7 +154,7 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
     });
     setArchiving(false);
     if (archiveError) {
-      toast.show("Couldn't archive the capsule — try again.");
+      toast.error("Couldn't archive the capsule — try again.");
       return;
     }
     cache.invalidate('capsules', 'profile');

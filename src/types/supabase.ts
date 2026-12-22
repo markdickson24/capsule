@@ -859,6 +859,8 @@ export type Database = {
           onboarded_at: string | null
           phone: string | null
           push_token: string | null
+          show_memories_timeline: boolean
+          show_sealed_countdown: boolean
           subscription_tier: string
         }
         Insert: {
@@ -875,6 +877,8 @@ export type Database = {
           onboarded_at?: string | null
           phone?: string | null
           push_token?: string | null
+          show_memories_timeline?: boolean
+          show_sealed_countdown?: boolean
           subscription_tier?: string
         }
         Update: {
@@ -891,6 +895,8 @@ export type Database = {
           onboarded_at?: string | null
           phone?: string | null
           push_token?: string | null
+          show_memories_timeline?: boolean
+          show_sealed_countdown?: boolean
           subscription_tier?: string
         }
         Relationships: []
@@ -994,6 +1000,14 @@ export type Database = {
       finalize_capsule_superlatives: {
         Args: { p_capsule_id: string }
         Returns: undefined
+      }
+      friend_shared_capsules: {
+        Args: never
+        Returns: {
+          friend_id: string
+          shared_count: number
+          thumbnail_key: string
+        }[]
       }
       get_my_capsule_ids: { Args: never; Returns: string[] }
       get_my_group_ids: { Args: never; Returns: string[] }

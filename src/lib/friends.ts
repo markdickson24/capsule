@@ -78,31 +78,33 @@ export async function removeFriendship(otherId: string): Promise<{ error?: strin
   return {};
 }
 
-/** Accepted friends, as the other-party profiles. */
+/** Accepted friends, as the other-party profiles. Throws if the query fails. */
 export async function listFriends(): Promise<FriendProfile[]> {
   const me = myId();
   if (!me) return [];
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('friendships')
     .select(
       'requester_id, addressee_id, requester:users!friendships_requester_id_fkey(id, display_name, avatar_url), addressee:users!friendships_addressee_id_fkey(id, display_name, avatar_url)'
     )
     .eq('status', 'accepted')
     .or(`requester_id.eq.${me},addressee_id.eq.${me}`);
+  if (error) throw error;
   return (data ?? [])
     .map((r: any) => (r.requester_id === me ? r.addressee : r.requester))
     .filter(Boolean) as FriendProfile[];
 }
 
-/** Incoming pending requests (people who asked to friend me), with their profiles. */
+/** Incoming pending requests (people who asked to friend me), with their profiles. Throws if the query fails. */
 export async function listIncomingRequests(): Promise<FriendProfile[]> {
   const me = myId();
   if (!me) return [];
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('friendships')
     .select('requester:users!friendships_requester_id_fkey(id, display_name, avatar_url)')
     .eq('status', 'pending')
     .eq('addressee_id', me);
+  if (error) throw error;
   return (data ?? []).map((r: any) => r.requester).filter(Boolean) as FriendProfile[];
 }
 
@@ -118,14 +120,19 @@ export async function listOutgoingRequests(): Promise<FriendProfile[]> {
   return (data ?? []).map((r: any) => r.addressee).filter(Boolean) as FriendProfile[];
 }
 
-/** Count of accepted friends. */
-export async function countFriends(): Promise<number> {
-  const me = myId();
-  if (!me) return 0;
-  const { count } = await supabase
-    .from('friendships')
-    .select('*', { count: 'exact', head: true })
-    .eq('status', 'accepted')
-    .or(`requester_id.eq.${me},addressee_id.eq.${me}`);
-  return count ?? 0;
+export type SharedCapsules = Record<string, { count: number; thumbnailKey: string | null }>;
+
+/**
+ * Opened capsules I share with each friend, keyed by friend id, with the newest
+ * thumbnail's storage key. Friends who share none are absent. Throws on failure.
+ */
+export async function sharedCapsules(): Promise<SharedCapsules> {
+  if (!myId()) return {};
+  const { data, error } = await supabase.rpc('friend_shared_capsules');
+  if (error) throw error;
+  const shared: SharedCapsules = {};
+  for (const row of data ?? []) {
+    shared[row.friend_id] = { count: row.shared_count, thumbnailKey: row.thumbnail_key };
+  }
+  return shared;
 }

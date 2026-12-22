@@ -37,8 +37,15 @@ export function pickerErrorMessage(err: unknown): string {
   return isICloudPickerError(err) ? ICLOUD_PICKER_MESSAGE : PICKER_FAILED_MESSAGE;
 }
 
-/** End-of-batch toast for the upload queue. Null when nothing happened. */
-export function uploadBatchToast(added: number, failed: number, limitHit: number): string | null {
+/**
+ * End-of-batch toast for the upload queue. Null when nothing happened.
+ * `failed` is true when any item didn't make it, so the queue shows an error toast.
+ */
+export function uploadBatchToast(
+  added: number,
+  failed: number,
+  limitHit: number,
+): { message: string; failed: boolean } | null {
   const noun = (n: number) => (n === 1 ? 'item' : 'items');
   const parts: string[] = [];
   if (added > 0) parts.push(`${added} ${noun(added)} added`);
@@ -50,5 +57,6 @@ export function uploadBatchToast(added: number, failed: number, limitHit: number
         : `This capsule is full — ${limitHit} ${noun(limitHit)} couldn't be added`,
     );
   }
-  return parts.length > 0 ? parts.join(' · ') : null;
+  if (parts.length === 0) return null;
+  return { message: parts.join(' · '), failed: failed > 0 || limitHit > 0 };
 }

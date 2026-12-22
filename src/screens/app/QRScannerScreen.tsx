@@ -142,7 +142,7 @@ export default function QRScannerScreen() {
           .eq('capsule_id', preview.id)
           .eq('user_id', session.user.id);
         if (error) throw error;
-        cache.invalidate('capsules', 'profile', 'notifications');
+        cache.invalidate('capsules', 'profile', 'notifications', 'home-invites');
       } else if (!preview.alreadyMember) {
         // Scanning a QR in person IS the consent act — join immediately
         // (joined_at set), don't leave a pending invite the user has to
@@ -156,7 +156,7 @@ export default function QRScannerScreen() {
           joined_at: new Date().toISOString(),
         });
         if (error) throw error;
-        cache.invalidate('capsules', 'profile');
+        cache.invalidate('capsules', 'profile', 'home-invites');
       }
       haptics.success();
       navigation.replace('CapsuleDetail', { capsuleId: preview.id });
@@ -175,13 +175,13 @@ export default function QRScannerScreen() {
       // so it went stale (joined on another device, or accepted an invite
       // between the scan and the tap). Treat it as success — they're in.
       if (raw.includes('23505') || raw.toLowerCase().includes('duplicate key')) {
-        cache.invalidate('capsules', 'profile');
+        cache.invalidate('capsules', 'profile', 'home-invites');
         haptics.success();
         navigation.replace('CapsuleDetail', { capsuleId: preview.id });
         return;
       }
       setScanError('Could not join. Please try again.');
-      toast.show("Couldn't join — try again.");
+      toast.error("Couldn't join — try again.");
       setJoining(false);
     }
   }

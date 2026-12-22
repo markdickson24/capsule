@@ -245,7 +245,7 @@ export default function CreateGroupScreen() {
       setError(err ?? 'Could not create group.');
       return;
     }
-    if (memberError) toast.show("Couldn't add some members — add them from the group page.");
+    if (memberError) toast.error("Couldn't add some members — add them from the group page.");
     haptics.success();
     cache.invalidate('groups');
     navigation.replace('GroupDetail', { groupId, justCreated: true });

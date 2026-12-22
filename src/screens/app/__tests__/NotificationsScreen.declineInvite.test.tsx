@@ -129,6 +129,7 @@ describe('NotificationsScreen declineInvite under RLS', () => {
     // branch already does.
     await waitFor(() => {
       expect(toast.get()?.message).toBe("Couldn't decline the invite — try again.");
+      expect(toast.get()?.kind).toBe('error');
     });
     expect(screen.getByText('Trip', { exact: false })).toBeTruthy();
   });
