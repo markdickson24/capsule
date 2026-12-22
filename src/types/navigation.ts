@@ -20,7 +20,8 @@ export type PendingMedia = {
 
 export type AppTabParamList = {
   Home: undefined;
-  Create: { presetTitle?: string; presetDescription?: string; pendingMedia?: PendingMedia[]; groupId?: string; groupUnlockHours?: number } | undefined;
+  // Only the tab bar's button: the create flow is the stack's CreateCapsule.
+  Create: undefined;
   // targetCapsuleId: set by CapsuleDetail's "Open Camera" picker option so a
   // capture made from a specific capsule preselects that capsule on Preview.
   // Cleared by CameraScreen on blur so a later direct tab visit isn't sticky.

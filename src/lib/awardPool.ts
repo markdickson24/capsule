@@ -13,18 +13,6 @@ export type PresetAward = {
   target_type: 'person' | 'media';
 };
 
-// Short, single-word labels — these sit in a uniform equal-width grid
-// (CreateScreen's occasion picker), so length consistency matters more here
-// than in most chip lists. Longer descriptive text lives in the InfoTooltip.
-export const OCCASIONS: { key: OccasionKey; label: string; icon: string }[] = [
-  { key: 'general', label: 'General', icon: 'sparkles-outline' },
-  { key: 'wedding', label: 'Wedding', icon: 'heart-outline' },
-  { key: 'vacation', label: 'Vacation', icon: 'airplane-outline' },
-  { key: 'party', label: 'Party', icon: 'wine-outline' },
-  { key: 'baby', label: 'Baby', icon: 'happy-outline' },
-  { key: 'milestone', label: 'Milestone', icon: 'trophy-outline' },
-];
-
 export const AWARD_POOL: Record<OccasionKey, PresetAward[]> = {
   wedding: [
     { label: 'Cutest couple moment', target_type: 'media' },

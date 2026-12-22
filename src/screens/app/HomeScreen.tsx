@@ -200,7 +200,7 @@ export default function HomeScreen() {
     setMenuCapsule(row);
     setMenuOpen(true);
   }, [allCapsules]);
-  const openCreate = () => navigation.navigate('Tabs', { screen: 'Create' });
+  const openCreate = () => navigation.navigate('CreateCapsule');
   const openCamera = useCallback(
     (capsuleId: string) => navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } }),
     [navigation],

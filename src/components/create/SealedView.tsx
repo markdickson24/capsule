@@ -12,7 +12,7 @@ import { sessionStore } from '../../lib/sessionStore';
 import { supabase } from '../../lib/supabase';
 import { shortOpens } from '../../lib/createFlow';
 import { Lock, Qr } from '../capsule/CapsuleIcons';
-import InviteSheet from '../capsule/InviteSheet';
+import InviteSheet, { shareInviteLink } from '../capsule/InviteSheet';
 import { icon } from '../home/HomeIcons';
 import { useNow } from '../home/useNow';
 import PressableScale from '../PressableScale';
@@ -97,7 +97,7 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
   hasPending: boolean;
   onDone: (card: any) => void;
   onAddPhoto: () => void;
-  onOpenCapsule: () => void;
+  onOpenCapsule: (card: any) => void;
 }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
@@ -105,7 +105,7 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
   const me = useMe();
   const members = useGroupMembers(capsuleId, !!draft.group, me.id);
   const card = useRef<View>(null);
-  const [sheet, setSheet] = useState<{ open: boolean; qr: boolean }>({ open: false, qr: false });
+  const [qrOpen, setQrOpen] = useState(false);
 
   const timed = draft.unlockMode !== 'proximity';
   const now = useNow(60_000, draft.unlockAt.getTime());
@@ -134,10 +134,10 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
   const uploadsOpen = !draft.startAt || draft.startAt.getTime() <= now;
   const addPhoto = uploadsOpen && !hasPending;
 
-  const outline = (label: string, Icon: typeof Qr, qr: boolean) => (
+  const outline = (label: string, Icon: typeof Qr, onPress: () => void) => (
     <PressableScale
       style={styles.outline}
-      onPress={() => setSheet({ open: true, qr })}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
@@ -244,8 +244,8 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
         ) : null}
 
         <Animated.View style={[styles.shares, rise(second)]}>
-          {outline('Share invite link', Link, false)}
-          {outline('Show QR', Qr, true)}
+          {outline('Share invite link', Link, () => shareInviteLink(capsuleId, draft.title.trim()))}
+          {outline('Show QR', Qr, () => setQrOpen(true))}
         </Animated.View>
       </ScrollView>
 
@@ -253,17 +253,17 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
         <CreateButton
           label={addPhoto ? 'Add the first photo' : 'Open capsule'}
           icon={addPhoto ? 'camera' : undefined}
-          onPress={addPhoto ? onAddPhoto : onOpenCapsule}
+          onPress={addPhoto ? onAddPhoto : () => onOpenCapsule(card.current)}
         />
       </Animated.View>
 
       <InviteSheet
-        visible={sheet.open}
-        onClose={() => setSheet(s => ({ ...s, open: false }))}
-        initialQR={sheet.qr}
+        visible={qrOpen}
+        onClose={() => setQrOpen(false)}
+        initialQR
         capsuleId={capsuleId}
         title={draft.title.trim()}
-        // Link and QR only: people were picked on the step before.
+        // QR only: people were picked on the step before.
         isOwner={false}
         existingMemberIds={[]}
         ownerTier="free"

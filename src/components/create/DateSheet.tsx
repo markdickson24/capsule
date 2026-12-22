@@ -5,7 +5,7 @@ import { eventQuestion, suggestDates, Suggestion, withEventDay } from '../../lib
 import { haptics } from '../../lib/haptics';
 import type { OccasionKey } from '../../lib/awardPool';
 import PressableScale from '../PressableScale';
-import RollingText from '../RollingText';
+import { RollingLabel } from './CreateButton';
 import Sheet from '../capsule/Sheet';
 import { Close, Users } from '../capsule/CapsuleIcons';
 import { Calendar, MOMENT_STYLE, Sun } from './CreateIcons';
@@ -220,7 +220,7 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
           accessibilityLabel={label}
           accessibilityState={{ disabled: past }}
         >
-          <RollingText text={label} distance={16} style={styles.doneText} maxFontSizeMultiplier={1.3} />
+          <RollingLabel text={label} color="#0A0A0A" style={styles.doneText} />
         </PressableScale>
       </View>
     </Sheet>
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   togetherTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   togetherText: { fontSize: 13, lineHeight: 19, fontWeight: '500', color: '#888888', textAlign: 'center' },
   error: { fontSize: 13, fontWeight: '600', color: '#FF3B30', textAlign: 'center' },
-  done: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 16 },
+  done: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 16, overflow: 'hidden' },
   doneOff: { opacity: 0.4 },
-  doneText: { fontSize: 16, fontWeight: '700', color: '#0A0A0A' },
+  doneText: { fontSize: 16 },
 });

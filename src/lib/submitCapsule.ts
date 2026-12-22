@@ -133,6 +133,8 @@ async function seedAwards(capsuleId: string, d: CreateDraft) {
 async function addGroup(capsuleId: string, groupId: string, userId: string) {
   try {
     const groupMembers = await getGroupMembers(groupId);
+    // A failed fetch answers [], and a real group always has at least its creator.
+    if (groupMembers.length === 0) throw new Error('No group members loaded');
     const otherMembers = groupMembers.filter(m => m.user_id !== userId);
     if (otherMembers.length > 0) {
       // Membership in a group is standing consent to its capsules (GROUPS.md

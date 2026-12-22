@@ -44,29 +44,32 @@ export function pictureStart(card: Rect, hero: Rect) {
 type Track = { x: number[]; y: number[] };
 
 /**
- * Translations (sampled at STOPS) for boxes a > b > c > d, each relative to its
- * parent, plus `content`, which puts d's child back in screen coordinates.
+ * Translations, one per frame, for boxes a > b > c > d (each relative to its
+ * parent) so that together they show the frame's window, plus `content`, which
+ * puts d's child back in the coordinates the frames are in.
  */
-export function clipTracks(card: Rect, hero: Rect, radius: number) {
-  const r = clampRadius(card, radius);
-  const boxWidth = Math.max(card.width, hero.width + 2 * r);
-  const boxHeight = Math.max(card.height, hero.height + 2 * r);
-  const frames = STOPS.map(t => windowAt(card, hero, radius, t));
+export function boxTracks(frames: Rect[], boxWidth: number, boxHeight: number) {
   const track = (x: (w: Rect) => number, y: (w: Rect) => number): Track =>
     ({ x: frames.map(x), y: frames.map(y) });
   // Where the box with its right or bottom edge on the window's starts.
   const farX = (w: Rect) => w.x + w.width - boxWidth;
   const farY = (w: Rect) => w.y + w.height - boxHeight;
   return {
-    radius: r,
-    boxWidth,
-    boxHeight,
     a: track(w => w.x, w => w.y),                              // top left
     b: track(w => farX(w) - w.x, () => 0),                     // top right
     c: track(w => w.x - farX(w), w => farY(w) - w.y),          // bottom left
     d: track(w => farX(w) - w.x, () => 0),                     // bottom right
     content: track(w => -farX(w), w => -farY(w)),
   };
+}
+
+/** The capsule morph's window, sampled at STOPS. */
+export function clipTracks(card: Rect, hero: Rect, radius: number) {
+  const r = clampRadius(card, radius);
+  const boxWidth = Math.max(card.width, hero.width + 2 * r);
+  const boxHeight = Math.max(card.height, hero.height + 2 * r);
+  const frames = STOPS.map(t => windowAt(card, hero, radius, t));
+  return { radius: r, boxWidth, boxHeight, ...boxTracks(frames, boxWidth, boxHeight) };
 }
 
 /**

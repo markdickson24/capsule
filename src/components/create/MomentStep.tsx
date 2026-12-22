@@ -11,13 +11,15 @@ import { Users } from '../home/HomeIcons';
 import { MOMENT_STYLE, Tick } from './CreateIcons';
 import type { CreateDraft, NodeRef } from './types';
 
-export default function MomentStep({ value, onChange, group, onGroupPress, onClearGroup, cardRef }: {
+export default function MomentStep({ value, onChange, group, onGroupPress, onClearGroup, cardRef, lifted = false }: {
   value: OccasionKey;
   onChange: (occasion: OccasionKey) => void;
   group: CreateDraft['group'];
   onGroupPress: () => void;
   onClearGroup: () => void;
   cardRef: (key: OccasionKey) => NodeRef;
+  /** The selected card's copy is moving to the next step: hide the card itself. */
+  lifted?: boolean;
 }) {
   const heading = useEntrance(0, { scale: 1 });
   const groupRow = useEntrance(MOMENTS.length + 1);
@@ -41,6 +43,7 @@ export default function MomentStep({ value, onChange, group, onGroupPress, onCle
                 selected={m.key === value}
                 onPress={() => { if (m.key !== value) onChange(m.key); }}
                 nodeRef={cardRef(m.key)}
+                hidden={lifted && m.key === value}
               />
             ))}
           </View>
@@ -78,22 +81,25 @@ export default function MomentStep({ value, onChange, group, onGroupPress, onCle
   );
 }
 
-function MomentCard({ index, moment, selected, onPress, nodeRef }: {
+export function MomentCard({ index, moment, selected, onPress, nodeRef, hidden = false, still = false }: {
   index: number;
   moment: (typeof MOMENTS)[number];
   selected: boolean;
   onPress: () => void;
-  nodeRef: NodeRef;
+  nodeRef?: NodeRef;
+  hidden?: boolean;
+  /** Already in place, for the copy a transition draws. */
+  still?: boolean;
 }) {
   const { accentColor, onAccentColor } = useTheme();
-  const entrance = useEntrance(index);
+  const entrance = useEntrance(index, { enabled: !still });
   const on = useRef(new Animated.Value(selected ? 1 : 0)).current;
   useEffect(() => { springTo(on, selected ? 1 : 0, selected ? 'bounce' : 'press'); }, [on, selected]);
   const fade = on.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
   const { Icon, color, tint } = MOMENT_STYLE[moment.key];
 
   return (
-    <Animated.View style={[styles.cell, entrance]}>
+    <Animated.View style={[styles.cell, entrance, hidden && styles.hidden]}>
       <PressableScale
         ref={nodeRef}
         style={styles.card}
@@ -134,6 +140,7 @@ const styles = StyleSheet.create({
   grid: { gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
   cell: { flex: 1, minWidth: 0 },
+  hidden: { opacity: 0 },
   card: {
     flexGrow: 1, gap: 12, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 16,
     borderRadius: 18, borderWidth: 1, borderColor: '#2A2A2A', backgroundColor: '#1A1A1A',

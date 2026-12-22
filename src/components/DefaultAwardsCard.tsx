@@ -12,7 +12,7 @@ import { toast } from '../lib/toast';
 const MAX_AWARDS = 4;
 
 // Two modes, one shared presentational card:
-//   'preview' — CreateScreen, before the capsule exists. Fully controlled —
+//   'preview' — before the capsule exists. Fully controlled —
 //     the parent owns the `awards` array (seeded via pickDefaults) and this
 //     component just calls onChange with the next array.
 //   'manage'  — CapsuleDetailScreen, pre-unlock. This component owns its own
@@ -42,10 +42,9 @@ export default function DefaultAwardsCard(props: Props) {
   const occasion = props.occasion;
 
   const [manageAwards, setManageAwards] = useState<PresetAward[]>([]);
-  // Collapsed by default — same disclosure convention as CreateScreen's "More
-  // options" and CreateGroupScreen's "Schedule details": pre-seeded values that
-  // are fine to leave alone, so the default state costs the owner nothing.
-  // Not persisted; every visit starts collapsed, like those two.
+  // Collapsed by default — same disclosure convention as CreateGroupScreen's
+  // "Schedule details": pre-seeded values that are fine to leave alone, so the
+  // default state costs the owner nothing. Not persisted.
   //
   // EXCEPT when there are no awards: collapsing hides "Shuffle all", which is
   // the only way to get any. Manage mode is always open: its sheet was opened

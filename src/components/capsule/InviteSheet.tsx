@@ -37,6 +37,18 @@ type Props = {
 
 const joinUrl = (capsuleId: string) => `https://getcapsuleapp.com/join/${capsuleId}`;
 
+/** The system share sheet with the capsule's invite. */
+export async function shareInviteLink(capsuleId: string, title: string) {
+  try {
+    await Share.share({
+      message: `Join my Capsule "${title}" — add your photos before it locks! ${joinUrl(capsuleId)}`,
+    });
+  } catch (err) {
+    reportError(err, { where: 'shareInviteLink' });
+    toast.error("Couldn't open sharing — try again.");
+  }
+}
+
 /**
  * Link and QR for every joined member; finding and inviting people is the
  * owner's only.
@@ -167,16 +179,7 @@ function Body({
     setInviting(null);
   }
 
-  async function shareLink() {
-    try {
-      await Share.share({
-        message: `Join my Capsule "${title}" — add your photos before it locks! ${joinUrl(capsuleId)}`,
-      });
-    } catch (err) {
-      reportError(err, { where: 'InviteSheet.shareLink' });
-      toast.error("Couldn't open sharing — try again.");
-    }
-  }
+  const shareLink = () => shareInviteLink(capsuleId, title);
 
   async function saveQR() {
     // Said inline too: a toast sits behind this Modal.

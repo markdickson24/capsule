@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleProp, StyleSheet, TextStyle, View } from 'react-native';
 import PressableScale from '../PressableScale';
 import { useTheme } from '../../context/ThemeContext';
 import { EASE_OUT, reduceMotion } from '../../lib/motion';
@@ -31,7 +31,7 @@ export default function CreateButton({ label, icon, onPress, loading = false, di
       ) : (
         <>
           {Icon ? <Icon size={18} color={onAccentColor} /> : null}
-          <Label text={label} color={onAccentColor} />
+          <RollingLabel text={label} color={onAccentColor} />
         </>
       )}
     </PressableScale>
@@ -39,7 +39,7 @@ export default function CreateButton({ label, icon, onPress, loading = false, di
 }
 
 /** RollingText's roll, centred: that one pins the leaving text to an edge. */
-function Label({ text, color }: { text: string; color: string }) {
+export function RollingLabel({ text, color, style }: { text: string; color: string; style?: StyleProp<TextStyle> }) {
   const shown = useRef(text);
   const { from, t } = useMemo(() => {
     const still = shown.current === text || reduceMotion();
@@ -56,7 +56,7 @@ function Label({ text, color }: { text: string; color: string }) {
   return (
     <View style={styles.labelBox}>
       <Animated.Text
-        style={[styles.label, {
+        style={[styles.label, style, {
           color,
           opacity: t,
           transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
@@ -68,7 +68,7 @@ function Label({ text, color }: { text: string; color: string }) {
       </Animated.Text>
       {from !== null && (
         <Animated.Text
-          style={[styles.label, styles.leaving, {
+          style={[styles.label, style, styles.leaving, {
             color,
             opacity: t.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),
             transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -18] }) }],

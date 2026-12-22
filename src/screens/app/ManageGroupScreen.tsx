@@ -562,7 +562,7 @@ const styles = StyleSheet.create({
   },
   recurrenceChipText: { fontSize: 13, fontWeight: '600', color: '#888888' },
   // Collapsed-by-default "Schedule details" disclosure — mirrors CreateGroupScreen's
-  // (and CreateScreen's "More options") pattern exactly: a plain toggle row,
+  // pattern exactly: a plain toggle row,
   // no card/border, followed by a flat gapped body. A bordered box here would
   // just nest redundantly around RecurrenceAnchorPicker's own already-boxed
   // card.

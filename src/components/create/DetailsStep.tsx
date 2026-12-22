@@ -13,7 +13,7 @@ import { isLiveActivitySupported } from '../../../modules/expo-live-activity';
 import type { PendingMedia } from '../../types/navigation';
 import type { CreateDraft, FieldErrors, NodeRef, PatchDraft } from './types';
 
-export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpenDate, onOpenOptions, previewRef }: {
+export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpenDate, onOpenOptions, previewRef, lifted = false }: {
   draft: CreateDraft;
   patch: PatchDraft;
   errors: FieldErrors;
@@ -21,6 +21,8 @@ export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpen
   onOpenDate: () => void;
   onOpenOptions: () => void;
   previewRef: NodeRef;
+  /** The preview card's copy is moving: hide the card itself. */
+  lifted?: boolean;
 }) {
   const { accentColor } = useTheme();
   const picking = useRef(false);
@@ -79,15 +81,17 @@ export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpen
           : `${pending} items will be added automatically`,
       ) : null}
 
-      <PreviewCard
-        draft={draft}
-        errors={errors}
-        onTitle={title => patch({ title })}
-        onNote={note => patch({ note })}
-        onCover={chooseCover}
-        interactive
-        nodeRef={previewRef}
-      />
+      <View style={lifted && styles.hidden}>
+        <PreviewCard
+          draft={draft}
+          errors={errors}
+          onTitle={title => patch({ title })}
+          onNote={note => patch({ note })}
+          onCover={chooseCover}
+          interactive
+          nodeRef={previewRef}
+        />
+      </View>
 
       <View style={styles.opens}>
         <View style={styles.opensHead}>
@@ -130,6 +134,7 @@ export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpen
 const styles = StyleSheet.create({
   // The bottom room clears the shell's button bar.
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 130, gap: 16 },
+  hidden: { opacity: 0 },
   banner: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     borderRadius: 12, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 16,

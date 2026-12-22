@@ -218,13 +218,13 @@ const styles = StyleSheet.create({
   content: { gap: 10 },
   heading: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
   headingGap: { marginTop: 16 },
-  card: { backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A', borderRadius: 18, overflow: 'hidden' },
+  card: { backgroundColor: '#242424', borderWidth: 1, borderColor: '#2A2A2A', borderRadius: 18, overflow: 'hidden' },
 
   // Runs from the first dot's centre to the last's, behind the dots.
   connector: { position: 'absolute', left: 21, top: 28, bottom: 28, width: 2, overflow: 'hidden', gap: 4 },
   connectorDot: { width: 2, height: 2, backgroundColor: '#555555' },
   step: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 55, paddingLeft: 16, paddingRight: 14, paddingVertical: 14 },
-  dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#888888', backgroundColor: '#1A1A1A' },
+  dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#888888', backgroundColor: '#242424' },
   stepLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   stepTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   valuePill: {
