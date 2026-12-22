@@ -41,7 +41,7 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
 
   useEffect(() => {
     if (visible) {
-      if (mounted) springTo(shown, 1, 'morph'); // reopened while closing
+      if (mounted) { springTo(shown, 1, 'morph'); springTo(drag, 0, 'morph'); } // reopened while closing
       else setMounted(true);
       return;
     }
@@ -57,6 +57,9 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
   }, [drag, shown]);
 
   const pan = useMemo(() => PanResponder.create({
+    // Taken on touch down: Modal claims any touch left unclaimed, and its
+    // children are then never asked about the moves. Buttons still win.
+    onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_, g) => g.dy > 4 && g.dy > Math.abs(g.dx),
     onPanResponderMove: (_, g) => drag.setValue(Math.max(0, g.dy)),
     onPanResponderRelease: (_, g) => {
@@ -84,7 +87,7 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
         </Animated.View>
         <View style={styles.dock} pointerEvents="box-none">
           <Body style={[tall ? { height: height * (782 / 852) } : { maxHeight: height * (782 / 852) }, { transform: [{ translateY }] }]}>
-            <View {...pan.panHandlers}>
+            <View {...pan.panHandlers} hitSlop={GRAB}>
               <View style={styles.handle} />
               {header ?? (title ? (
                 <View style={styles.header}>
@@ -106,6 +109,9 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
     </Modal>
   );
 }
+
+// Covers the sheet's own padding, so its very top edge can be grabbed too.
+const GRAB = { top: 10, bottom: 8, left: 16, right: 16 };
 
 function Body({ style, children }: { style: any; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();

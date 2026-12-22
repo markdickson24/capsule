@@ -78,6 +78,8 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
   // Swipe-down-to-dismiss — makes the drag handle a real affordance, not decoration.
   const panResponder = useRef(
     PanResponder.create({
+      // Taken on touch down, or Modal claims the touch and this never sees the moves.
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
       onPanResponderMove: (_, g) => { if (g.dy > 0) translateY.setValue(g.dy); },
       onPanResponderRelease: (_, g) => {
