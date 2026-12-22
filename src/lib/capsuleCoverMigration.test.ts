@@ -1,5 +1,5 @@
 // Run with: npx tsx src/lib/capsuleCoverMigration.test.ts
-// Loads the real 20261221130000 migration into a throwaway Postgres and uses it
+// Loads the real cover migrations into a throwaway Postgres and uses it
 // as signed-in clients would: who can read, upload and set a capsule cover.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -7,8 +7,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const MIGRATION = readFileSync(
-  join(__dirname, '..', '..', 'supabase', 'migrations', '20261221130000_capsule_cover_and_my_count.sql'), 'utf8');
+const MIGRATION = ['20261221130000_capsule_cover_and_my_count.sql', '20261221140000_owner_reads_own_covers.sql']
+  .map(f => readFileSync(join(__dirname, '..', '..', 'supabase', 'migrations', f), 'utf8')).join('\n');
 
 const binDir = ['', '/Library/PostgreSQL/18/bin', '/Library/PostgreSQL/17/bin', '/Library/PostgreSQL/16/bin',
   '/opt/homebrew/opt/postgresql@18/bin', '/opt/homebrew/opt/postgresql@17/bin', '/opt/homebrew/opt/postgresql/bin',
@@ -96,6 +96,10 @@ try {
   // While locked, joined members read the current cover and nothing else. Someone only invited reads nothing.
   assert.equal(as(MEMBER, 'select name from storage.objects'), COVER);
   assert.equal(as(INVITED, 'select name from storage.objects'), '');
+
+  // The owner also sees a replaced cover, or Storage refuses to delete it. Never the sealed photo a.jpg.
+  assert.deepEqual(as(OWNER, 'select name from storage.objects').split('\n').sort(),
+    [COVER, `${CAP}/cover/old.jpg`, SOLO_COVER].sort());
 
   // Only the owner uploads a cover, and only into their own capsule's cover folder.
   as(OWNER, `insert into storage.objects values ('capsule-media', '${CAP}/cover/new.jpg')`);

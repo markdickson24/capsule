@@ -39,7 +39,11 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
   }, []);
 
   useEffect(() => {
-    if (visible) { setMounted(true); return; }
+    if (visible) {
+      if (mounted) springTo(shown, 1, 'morph'); // reopened while closing
+      else setMounted(true);
+      return;
+    }
     if (!mounted) return;
     Animated.timing(shown, { toValue: 0, duration: reduceMotion() ? 0 : 220, easing: EASE_OUT, useNativeDriver: true })
       .start(({ finished }) => { if (finished) finish(); });
@@ -61,11 +65,11 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
     onPanResponderTerminate: () => springTo(drag, 0, 'enter'),
   }), [drag]);
 
-  if (!mounted) return null;
+  // The Modal is hidden, never removed: iOS only reports onDismiss for one that stays mounted.
   const translateY = Animated.add(shown.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }), drag);
   return (
     <Modal
-      visible
+      visible={mounted}
       transparent
       statusBarTranslucent
       animationType="none"
