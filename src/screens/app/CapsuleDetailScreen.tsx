@@ -73,7 +73,7 @@ import InviteSheet from '../../components/capsule/InviteSheet';
 import Sheet from '../../components/capsule/Sheet';
 import SheetRow, { SheetDivider } from '../../components/capsule/SheetRow';
 import { useAfterClose } from '../../components/capsule/SheetAfterClose';
-import { Camera, ChevronLeft, ImageIcon, More } from '../../components/capsule/CapsuleIcons';
+import { Camera, ChevronLeft, Close, ImageIcon, More, Sparkle, Users } from '../../components/capsule/CapsuleIcons';
 import { isLiveActivitySupported, startLiveActivity, endLiveActivity } from '../../../modules/expo-live-activity';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'CapsuleDetail'>;
@@ -1172,7 +1172,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
       {showInviteNudge && (
         <Nudge
-          icon="people-outline"
+          Icon={Users}
           title="Invite people"
           sub="Capsules are better together — nothing to unlock alone."
           button="Invite"
@@ -1186,10 +1186,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
       {showProNudge && (
         <Nudge
-          icon="sparkles"
-          title="Keep it forever with Pro"
+          Icon={Sparkle}
+          title="Keep it forever"
           sub="Longer videos and unlimited capsules."
-          button="Upgrade"
+          button="Get Pro"
           accent={accentColor}
           onAccent={onAccentColor}
           onPress={() => presentPaywall()}
@@ -1409,8 +1409,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 }
 
 /** A dismissible card between the button row and the grid heading. */
-function Nudge({ icon, title, sub, button, accent, onAccent, onPress, onDismiss, dismissLabel }: {
-  icon: keyof typeof Ionicons.glyphMap;
+function Nudge({ Icon, title, sub, button, accent, onAccent, onPress, onDismiss, dismissLabel }: {
+  Icon: typeof Sparkle;
   title: string;
   sub: string;
   button: string;
@@ -1421,17 +1421,17 @@ function Nudge({ icon, title, sub, button, accent, onAccent, onPress, onDismiss,
   dismissLabel: string;
 }) {
   return (
-    <View style={[styles.extra, styles.nudge, { borderColor: `${accent}40`, backgroundColor: `${accent}10` }]}>
-      <Ionicons name={icon} size={22} color={accent} />
+    <View style={[styles.extra, styles.nudge]}>
+      <View style={styles.nudgeIcon}><Icon size={19} color={accent} /></View>
       <View style={styles.nudgeText}>
         <Text style={styles.nudgeTitle} maxFontSizeMultiplier={1.3}>{title}</Text>
         <Text style={styles.nudgeSub} maxFontSizeMultiplier={1.3}>{sub}</Text>
       </View>
-      <PressableScale style={[styles.nudgeButton, { backgroundColor: accent }]} onPress={onPress} accessibilityRole="button">
+      <PressableScale style={[styles.nudgeButton, { backgroundColor: accent }]} onPress={onPress} accessibilityRole="button" hitSlop={5}>
         <Text style={[styles.nudgeButtonText, { color: onAccent }]} maxFontSizeMultiplier={1.3}>{button}</Text>
       </PressableScale>
       <PressableScale onPress={onDismiss} accessibilityLabel={dismissLabel} accessibilityRole="button" hitSlop={14}>
-        <Ionicons name="close" size={16} color="#888888" />
+        <Close size={16} color="#888888" />
       </PressableScale>
     </View>
   );
@@ -1475,11 +1475,12 @@ const styles = StyleSheet.create({
     position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center',
   },
-  nudge: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, borderWidth: 1, padding: 14 },
+  nudge: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, backgroundColor: '#1A1A1A', padding: 12 },
+  nudgeIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
   nudgeText: { flex: 1, gap: 2 },
   nudgeTitle: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
-  nudgeSub: { fontSize: 12, color: '#AAAAAA', lineHeight: 16 },
-  nudgeButton: { borderRadius: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
-  nudgeButtonText: { fontWeight: '700', fontSize: 13 },
+  nudgeSub: { fontSize: 13, fontWeight: '500', color: '#888888', lineHeight: 17 },
+  nudgeButton: { borderRadius: 18, paddingHorizontal: 16, minHeight: 36, justifyContent: 'center' },
+  nudgeButtonText: { fontWeight: '700', fontSize: 14 },
   errorText: { color: '#FF3B30', textAlign: 'center', fontSize: 15 },
 });

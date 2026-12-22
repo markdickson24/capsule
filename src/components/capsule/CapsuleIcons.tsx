@@ -81,3 +81,4 @@ export const Close = icon(24, 2.4, ['M6 6l12 12M18 6L6 18']);
 export const Check = icon(24, 2.4, ['M5 12.5l4.5 4.5L19 7.5']);
 export const ArrowUp = icon(24, 2.4, ['M12 19V5M6 11l6-6 6 6']);
 export const PlusIcon = icon(24, 2.4, ['M12 5v14M5 12h14']);
+export const Sparkle = icon(24, 2, ['M11 3l2.2 5.8L19 11l-5.8 2.2L11 19l-2.2-5.8L3 11l5.8-2.2z', 'M19 17v4M17 19h4']);
