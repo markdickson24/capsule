@@ -34,6 +34,7 @@ Not every cache consumer uses this hook — `CapsuleDetailScreen` and `AwardsSec
 
 **Cache keys in use:**
 - `capsules` — HomeScreen capsule list
+- `home-invites`, `home-counts`, `home-covers` — HomeScreen pending invites, locked-capsule media counts, opened-capsule thumbnails (`useHomeCapsules`)
 - `capsule:${id}` — per-capsule detail data (capsule row + members)
 - `media:${id}` — per-capsule raw `media` row list (3min TTL; separate from the signed-URL cache below so a cache hit skips the DB read, not just the signing step)
 - `signedUrls:${id}` — per-capsule signed URLs, batched (50min TTL, under the 1hr signed-URL validity)

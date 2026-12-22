@@ -161,7 +161,7 @@ export function JoinCapsuleConfirmHost() {
           .eq('capsule_id', preview.id)
           .eq('user_id', session.user.id);
         if (error) throw error;
-        cache.invalidate('capsules', 'profile', 'notifications');
+        cache.invalidate('capsules', 'profile', 'notifications', 'home-invites');
       } else if (!preview.alreadyMember) {
         // No client-side notifications insert — no INSERT policy, always
         // errors silently; the notify_on_invite trigger already covers this.
@@ -172,7 +172,7 @@ export function JoinCapsuleConfirmHost() {
           joined_at: new Date().toISOString(),
         });
         if (error) throw error;
-        cache.invalidate('capsules', 'profile');
+        cache.invalidate('capsules', 'profile', 'home-invites');
       }
       haptics.success();
       goToCapsule(preview.id);
@@ -189,7 +189,7 @@ export function JoinCapsuleConfirmHost() {
       // accepted an invite between preview-fetch and this tap). Treat as
       // success — they're in.
       if (raw.includes('23505') || raw.toLowerCase().includes('duplicate key')) {
-        cache.invalidate('capsules', 'profile');
+        cache.invalidate('capsules', 'profile', 'home-invites');
         haptics.success();
         goToCapsule(preview.id);
         return;
