@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, Dimensions, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,7 @@ import { HERO_FADE, HERO_LOCKED_FADE, heroHeight } from '../lib/capsuleHero';
 import { prefetchCapsule } from '../lib/capsuleFetch';
 import { paletteFor } from '../lib/homeCapsules';
 import { EASE_OUT, reduceMotion, SPRING } from '../lib/motion';
-import { clipTracks, onScreen, pictureStart, Rect, STOPS } from '../lib/morphMath';
+import { clipTracks, onScreen, pictureStart, Rect, STOPS, unscaled } from '../lib/morphMath';
 import HeroImage, { CapsuleLook } from './capsule/HeroImage';
 import { Lock, Users } from './home/HomeIcons';
 
@@ -32,18 +32,28 @@ export type MorphOrigin = {
   glyph?: number;
   /** The card darkens its picture. */
   scrim?: boolean;
+  /** The card's opacity: hidden while its moving copy is up, so there is only ever one. */
+  shown?: Animated.Value;
+  /** What the card paints over its picture, when that is more than `colors` or `scrim`. */
+  veil?: React.ReactNode;
+  /** The card's own text and buttons, laid out at its size, so they travel with it. */
+  face?: React.ReactNode;
+  /** The card is on a screen of its own, not on the tab page that steps back. */
+  pushed?: boolean;
 };
 type Origin = MorphOrigin & { capsuleId: string; from: Rect };
-/** `from` null on the way back: the card is gone, so only fade. */
-type Run = { origin: Origin; from: Rect | null; closing: boolean; swap: () => void; key: number };
+type Run = { origin: Origin; closing: boolean; swap: () => void; key: number };
 
 /** Into the opening, when the page behind the picture is opaque. */
 const COVERED_MS = 270;
 /** Into the opening, when the spring has all but arrived. */
 const SETTLED_MS = 390;
+/** Close enough to its card (about a point) to hand over to it. */
+const LANDED = { restDisplacementThreshold: 0.006, restSpeedThreshold: 0.1 };
 
 /** 0 = Home in place, 1 = stepped back. */
 const backdrop = new Animated.Value(0);
+export const backdropRef = React.createRef<any>();
 export const backdropStyle = {
   flex: 1,
   transform: [{ scale: backdrop.interpolate({ inputRange: [0, 1], outputRange: [1, 0.93] }) }],
@@ -67,6 +77,12 @@ function measure(node: any): Rect | null {
   return rect;
 }
 
+function measureCard({ node, pushed }: MorphOrigin, width: number): Rect | null {
+  const card = measure(node);
+  const page = pushed ? null : measure(backdropRef.current);
+  return card && page ? unscaled(card, page, width) : card;
+}
+
 /** What the capsule screen draws for this capsule as the layer lands. */
 function landing(origin: Origin): CapsuleLook {
   return { colors: paletteFor(origin.capsuleId).hero, icon: origin.icon, cover: origin.cover };
@@ -76,7 +92,7 @@ export const capsuleMorph = {
   /** Calls `navigate` when the screen should be pushed; `true` = without its own animation. */
   open(capsuleId: string, origin: MorphOrigin, navigate: (fromCard: boolean) => void) {
     prefetchCapsule(capsuleId);
-    const from = host ? measure(origin.node) : null;
+    const from = host ? measureCard(origin, Dimensions.get('window').width) : null;
     if (!host || !from) { navigate(false); return; }
     const full = { ...origin, capsuleId, from };
     // Reduce Motion: jump straight there, with the same picture.
@@ -102,9 +118,6 @@ export function CapsuleMorphHost() {
   const last = useRef<Origin | null>(null);
   const key = useRef(0);
   const uncover = useRef<(() => void) | null>(null);
-  const { width, height } = useWindowDimensions();
-  const size = useRef({ width, height });
-  size.current = { width, height };
 
   useEffect(() => {
     const start = (next: Omit<Run, 'key'>) => {
@@ -115,7 +128,7 @@ export function CapsuleMorphHost() {
       play: (origin, swap) => {
         if (running.current) return; // a double tap
         last.current = origin;
-        start({ origin, from: origin.from, closing: false, swap });
+        start({ origin, closing: false, swap });
       },
       remember: origin => { last.current = origin; },
       reverse: (capsuleId, look, swap) => {
@@ -124,9 +137,7 @@ export function CapsuleMorphHost() {
         const origin = look ? { ...opened, cover: look.cover, icon: look.icon === 'opened' ? look.icon : opened.icon } : opened;
         // Once the caller has turned the screen's own animation off.
         if (reduceMotion()) { setTimeout(swap, 30); return true; }
-        const now = measure(origin.node);
-        const from = now && onScreen(now, size.current.width, size.current.height) ? now : null;
-        start({ origin, from, closing: true, swap });
+        start({ origin, closing: true, swap });
         return true;
       },
       arrived: () => uncover.current?.(),
@@ -155,8 +166,16 @@ function Layer({ run, uncover, onDone }: {
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const hero: Rect = { x: 0, y: 0, width: W, height: heroHeight(insets.top) };
-  const card = run.from ?? hero;
-  const radius = run.from ? origin.radius : 0;
+  // Going back, the card is measured again once its page is there. Null: it has
+  // scrolled away or gone, so only fade.
+  const [from, setFrom] = useState<Rect | null>(origin.from);
+  const shrink = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    shrink.current?.();
+    shrink.current = null;
+  }, [from]);
+  const card = from ?? hero;
+  const radius = from ? origin.radius : 0;
   const look = useMemo(() => landing(origin), [origin]);
   const t = useRef(new Animated.Value(closing ? 1 : 0)).current;
   const layer = useRef(new Animated.Value(closing ? 0 : 1)).current;
@@ -164,9 +183,12 @@ function Layer({ run, uncover, onDone }: {
   const ready = useRef(new Animated.Value(origin.cover ? 0 : 1)).current;
   const begin = useRef<() => void>(() => {});
 
+  const showCard = (shown: boolean) => { origin.shown?.setValue(shown ? 1 : 0); };
   const onReady = () => {
     ready.setValue(1);
-    begin.current();
+    showCard(false);
+    if (closing) requestAnimationFrame(() => begin.current());
+    else begin.current();
   };
 
   useLayoutEffect(() => {
@@ -177,8 +199,9 @@ function Layer({ run, uncover, onDone }: {
     const fade = (value: Animated.Value, toValue: number, duration: number, done?: () => void) =>
       Animated.timing(value, { toValue, duration, easing: EASE_OUT, useNativeDriver: true })
         .start(({ finished }) => { if (finished && live) done?.(); });
-    const spring = (value: Animated.Value, toValue: number) =>
-      Animated.spring(value, { toValue, ...SPRING.morph, useNativeDriver: true }).start();
+    const spring = (value: Animated.Value, toValue: number, done?: () => void) =>
+      Animated.spring(value, { toValue, ...SPRING.morph, ...(done && LANDED), useNativeDriver: true })
+        .start(({ finished }) => { if (finished && live) done?.(); });
     // Android's back button would leave the page under the layer.
     const back = BackHandler.addEventListener('hardwareBackPress', () => true);
 
@@ -187,14 +210,28 @@ function Layer({ run, uncover, onDone }: {
       started = true;
       if (closing) {
         // Fade the page's contents out, swap behind the layer, then shrink.
-        fade(layer, 1, 90, () => {
+        fade(layer, 1, 170, () => {
           backdrop.setValue(1);
           run.swap();
           later(() => {
+            const now = measureCard(origin, W);
             spring(backdrop, 0);
-            if (!run.from) { fade(layer, 0, 220, onDone); return; }
-            spring(t, 0);
-            later(() => fade(layer, 0, 90, onDone), 430);
+            if (!now || !onScreen(now, W, H)) {
+              showCard(true);
+              fade(layer, 0, 220, onDone);
+              return;
+            }
+            // On arrival, never on a timer: the motion can start late, and the
+            // picture would vanish while still on its way.
+            let landed = false;
+            const land = () => {
+              if (landed) return;
+              landed = true;
+              showCard(true);
+              fade(layer, 0, 160, onDone);
+            };
+            shrink.current = () => { spring(t, 0, land); later(land, 1500); };
+            setFrom(now); // a new object, so it always renders, then shrinks
           }, 34);
         });
         return;
@@ -211,7 +248,7 @@ function Layer({ run, uncover, onDone }: {
           later(() => {
             backdrop.stopAnimation();
             backdrop.setValue(0);
-            fade(layer, 0, 140, onDone);
+            fade(layer, 0, 200, onDone);
           }, Math.max(90, openedAt + SETTLED_MS - Date.now()));
         };
         later(() => uncover.current?.(), 700); // never leave the layer up
@@ -220,11 +257,14 @@ function Layer({ run, uncover, onDone }: {
 
     // Opening starts now, in the frame of the tap. Going back waits, briefly,
     // for the picture, which fades in over the page.
-    if (closing && origin.cover) later(() => begin.current(), 70);
+    // Without one it still waits for the layer to be drawn: starting in the same
+    // frame lost the first half of the fade.
+    if (closing) later(() => begin.current(), origin.cover ? 70 : 40);
     else begin.current();
-    later(() => ready.setValue(1), 90);
+    if (!origin.cover) showCard(false);
+    later(() => { ready.setValue(1); showCard(false); }, 90);
 
-    return () => { live = false; back.remove(); timers.forEach(clearTimeout); uncover.current = null; };
+    return () => { live = false; showCard(true); back.remove(); timers.forEach(clearTimeout); uncover.current = null; };
   }, []);
 
   const between = (from: number, to: number) => t.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
@@ -257,6 +297,8 @@ function Layer({ run, uncover, onDone }: {
       { scaleY: between(1, hero.height / card.height) },
     ],
   };
+  // Laid out at the size the card had when tapped.
+  const face = origin.from;
   const Glyph = origin.icon === 'together' ? Users : Lock;
 
   return (
@@ -269,8 +311,9 @@ function Layer({ run, uncover, onDone }: {
       <Animated.View style={[StyleSheet.absoluteFill, styles.page, { opacity: during(0.1, 0.85, 0, 1) }]} />
       <Animated.View
         style={[StyleSheet.absoluteFill, {
-          // Only see-through right on top of the card.
-          opacity: run.from ? Animated.multiply(ready, during(0.01, 0.07, 0, 1)) : ready,
+          // A card that stays put underneath is blended into on the way out. One
+          // that hides is drawn here exactly, so there is nothing to blend.
+          opacity: from && !closing && !origin.shown ? Animated.multiply(ready, during(0, 0.12, 0, 1)) : ready,
         }]}
       >
         {box(clip.a, box(clip.b, box(clip.c, box(clip.d, (
@@ -299,13 +342,32 @@ function Layer({ run, uncover, onDone }: {
                 )}
               </Animated.View>
             </Animated.View>
-            {run.from && !origin.cover && (
+            {from && !!origin.veil && <Animated.View style={veil}>{origin.veil}</Animated.View>}
+            {from && !origin.veil && !origin.cover && (
               <Animated.View style={veil}>
                 <LinearGradient colors={origin.colors} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={StyleSheet.absoluteFill} />
               </Animated.View>
             )}
-            {run.from && origin.cover && origin.scrim && <Animated.View style={[veil, styles.scrim]} />}
-            {run.from && !!origin.glyph && (
+            {from && !origin.veil && origin.cover && origin.scrim && <Animated.View style={[veil, styles.scrim]} />}
+            {from && !!origin.face && (
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute', width: face.width, height: face.height,
+                  left: card.x + (card.width - face.width) / 2, top: card.y + (card.height - face.height) / 2,
+                  opacity: during(0, 0.45, 1, 0),
+                  // Grows evenly, sitting on the bottom edge like the screen's own title.
+                  transform: [
+                    { translateX: between(0, -pic.dx) },
+                    { translateY: between(0, hero.height - (face.height * hero.width) / face.width / 2 - card.y - card.height / 2) },
+                    { scale: between(card.width / face.width, hero.width / face.width) },
+                  ],
+                }}
+              >
+                {origin.face}
+              </Animated.View>
+            )}
+            {from && !!origin.glyph && (
               <Animated.View
                 style={[styles.glyph, {
                   left: card.x, top: card.y, width: card.width, height: card.height,

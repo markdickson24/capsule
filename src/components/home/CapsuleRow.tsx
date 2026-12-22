@@ -29,6 +29,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
   const entrance = useEntrance(index + 2, { enabled: enter });
   const height = useRef(0);
   const tile = useRef<View>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const icon = capsule.phase === 'opened' ? 'opened' : capsule.phase === 'together' ? 'together' : 'lock';
   const slide = useReorderSlide(index, height.current ? height.current + ROW_GAP : 0);
   const subtitle = rowSubtitle(capsule, now);
@@ -44,7 +45,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
   // The capsule's screen grows out of the tile.
   const origin = (): MorphOrigin => ({
     node: tile.current, radius: 12, colors: capsule.palette.tile, icon, cover: capsule.cover,
-    glyph: locked || !capsule.cover ? 20 : undefined, scrim: locked,
+    glyph: locked || !capsule.cover ? 20 : undefined, scrim: locked, shown,
   });
 
   return (
@@ -63,7 +64,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
         accessibilityRole="button"
         accessibilityLabel={label}
       >
-        <View ref={tile} collapsable={false}>
+        <Animated.View ref={tile} collapsable={false} style={{ opacity: shown }}>
         <LinearGradient colors={capsule.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.tile}>
           {capsule.cover ? (
             <Image
@@ -81,7 +82,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
             : capsule.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
             : <Lock size={20} strokeWidth={2.2} />}
         </LinearGradient>
-        </View>
+        </Animated.View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
             <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3}>{capsule.title}</Text>

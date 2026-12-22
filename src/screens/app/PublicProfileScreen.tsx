@@ -5,7 +5,7 @@ import { useCoverUrls } from '../../hooks/useCoverUrls';
 import { paletteFor } from '../../lib/homeCapsules';
 import LoadingBrand from '../../components/LoadingBrand';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
+  Animated, View, Text, StyleSheet, TouchableOpacity,
   ScrollView, Modal, Pressable, Platform,
 } from 'react-native';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
@@ -43,19 +43,28 @@ function MutualRow({ capsule, cover, onPress }: {
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
 }) {
   const row = useRef<any>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const id = capsule.capsule_id;
+  const content = (
+    <>
+      <Text style={styles.capsuleName}>{capsule.capsules?.title ?? 'Capsule'}</Text>
+      <Text style={styles.capsuleStatus}>{capsule.capsules?.status ?? ''}</Text>
+    </>
+  );
   return (
     <PressableScale
       ref={row}
+      shown={shown}
       style={styles.capsuleRow}
       scaleTo={0.98}
       onPress={() => onPress(id, {
         node: row.current, radius: 12, colors: paletteFor(id).tile, cover,
-        icon: capsule.capsules?.status === 'unlocked' ? 'opened' : 'lock',
+        icon: capsule.capsules?.status === 'unlocked' ? 'opened' : 'lock', pushed: true, shown,
+        veil: <View style={[StyleSheet.absoluteFill, styles.container]} />,
+        face: <View style={[StyleSheet.absoluteFill, styles.capsuleRow]}>{content}</View>,
       })}
     >
-      <Text style={styles.capsuleName}>{capsule.capsules?.title ?? 'Capsule'}</Text>
-      <Text style={styles.capsuleStatus}>{capsule.capsules?.status ?? ''}</Text>
+      {content}
     </PressableScale>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  Animated, View, Text, StyleSheet, FlatList, TouchableOpacity,
   RefreshControl, ActivityIndicator, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,18 +49,11 @@ function CapsuleRow({ item, cover, onPress }: {
   onPress: (origin: MorphOrigin) => void;
 }) {
   const row = useRef<any>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const { accentColor, onAccentColor } = useTheme();
   const isUnlocked = item.status === 'unlocked';
-  return (
-    <PressableScale
-      ref={row}
-      style={styles.capsuleRow}
-      scaleTo={0.98}
-      onPress={() => onPress({
-        node: row.current, radius: 12, colors: paletteFor(item.id).tile, cover,
-        icon: isUnlocked ? 'opened' : 'lock',
-      })}
-    >
+  const content = (
+    <>
       <View style={styles.capsuleRowIcon}>
         <Ionicons
           name={isUnlocked ? 'lock-open-outline' : 'time-outline'}
@@ -76,6 +69,22 @@ function CapsuleRow({ item, cover, onPress }: {
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={16} color="#444444" />
+    </>
+  );
+  return (
+    <PressableScale
+      ref={row}
+      shown={shown}
+      style={styles.capsuleRow}
+      scaleTo={0.98}
+      onPress={() => onPress({
+        node: row.current, radius: 12, colors: paletteFor(item.id).tile, cover,
+        icon: isUnlocked ? 'opened' : 'lock', pushed: true, shown,
+        veil: <View style={[StyleSheet.absoluteFill, styles.container]} />,
+        face: <View style={[StyleSheet.absoluteFill, styles.capsuleRow]}>{content}</View>,
+      })}
+    >
+      {content}
     </PressableScale>
   );
 }

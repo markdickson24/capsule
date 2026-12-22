@@ -69,6 +69,16 @@ export function clipTracks(card: Rect, hero: Rect, radius: number) {
   };
 }
 
+/**
+ * A card's rect with the page at its natural size. `page` is the page's own
+ * measured rect: React Native can still report the stepped-back scale after the
+ * page has returned, for it and everything in it alike.
+ */
+export function unscaled(card: Rect, page: Rect, width: number): Rect {
+  const s = width / page.width;
+  return { x: (card.x - page.x) * s, y: (card.y - page.y) * s, width: card.width * s, height: card.height * s };
+}
+
 /** Is there a card here to shrink back into? False once it has scrolled away. */
 export function onScreen(rect: Rect, width: number, height: number): boolean {
   const cx = rect.x + rect.width / 2;

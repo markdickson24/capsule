@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import TabSafeArea from '../../components/TabSafeArea';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
@@ -73,19 +73,19 @@ export default function ProfileScreen() {
 
   if (header.failed || (loading && timedOut)) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <TabSafeArea style={styles.container}>
         <RetryPrompt
           message={header.failed ? "Couldn't load your profile" : undefined}
           onRetry={retryAll}
         />
-      </SafeAreaView>
+      </TabSafeArea>
     );
   }
   if (loading || !header.data) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <TabSafeArea style={styles.container}>
         <SkeletonProfileCard />
-      </SafeAreaView>
+      </TabSafeArea>
     );
   }
 
@@ -101,7 +101,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <TabSafeArea style={styles.container}>
       <FlatList
         data={showTimeline ? sections : []}
         keyExtractor={s => s.id}
@@ -150,7 +150,7 @@ export default function ProfileScreen() {
           ) : null
         }
       />
-    </SafeAreaView>
+    </TabSafeArea>
   );
 }
 

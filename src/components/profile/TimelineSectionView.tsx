@@ -1,5 +1,5 @@
 import React, { memo, useRef } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Animated, View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import type { Tile, TimelineSection } from '../../lib/profileTimeline';
@@ -51,6 +51,7 @@ function TimelineSectionView({ section, onPress }: {
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
 }) {
   const mosaic = useRef<View>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const { title, count, heading } = section;
   const memories = count === null ? null : `${count} ${count === 1 ? 'memory' : 'memories'}`;
   return (
@@ -61,6 +62,7 @@ function TimelineSectionView({ section, onPress }: {
       onPress={() => onPress(section.id, {
         node: mosaic.current, radius: 16, colors: paletteFor(section.id).tile, icon: 'opened',
         cover: { url: section.tiles[0].url, cacheKey: section.tiles[0].key },
+        shown, face: <Mosaic tiles={section.tiles} layout={section.layout} />,
       })}
       accessibilityRole="button"
       accessibilityLabel={[heading, title, memories].filter(Boolean).join(', ')}
@@ -72,9 +74,9 @@ function TimelineSectionView({ section, onPress }: {
           {count === null ? null : <Text style={styles.metaText}> · {count}</Text>}
         </View>
       </View>
-      <View ref={mosaic} collapsable={false}>
+      <Animated.View ref={mosaic} collapsable={false} style={{ opacity: shown }}>
         <Mosaic tiles={section.tiles} layout={section.layout} />
-      </View>
+      </Animated.View>
     </PressableScale>
   );
 }

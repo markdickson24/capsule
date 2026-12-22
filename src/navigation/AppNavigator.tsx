@@ -15,7 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useTour, measureNode } from '../context/TourContext';
 import AccentSurface from '../components/AccentSurface';
 import PressableScale from '../components/PressableScale';
-import { backdropStyle, CapsuleMorphHost } from '../components/CapsuleMorph';
+import { backdropRef, backdropStyle, CapsuleMorphHost } from '../components/CapsuleMorph';
 import { springTo } from '../lib/motion';
 import TabScene, { TabTrail } from './TabScene';
 import HomeScreen from '../screens/app/HomeScreen';
@@ -269,7 +269,7 @@ function TabNavigator() {
   const trail = React.useRef<TabTrail>({ current: 0, previous: 0 }).current;
   return (
     // Steps back while a capsule opens over it.
-    <Animated.View style={backdropStyle}>
+    <Animated.View ref={backdropRef} collapsable={false} style={backdropStyle}>
     <Tab.Navigator
       tabBar={props => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}

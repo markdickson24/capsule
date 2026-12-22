@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, FlatList, Animated,
   ScrollView, RefreshControl, Modal, Pressable, AppState, Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import TabSafeArea from '../../components/TabSafeArea';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
 import { useNavigation } from '@react-navigation/native';
@@ -38,16 +38,9 @@ import { useNow } from '../../components/home/useNow';
 function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCapsuleRow; index: number; onPress: (origin: MorphOrigin) => void; onRestore: () => void }) {
   const entrance = useEntrance(index);
   const card = useRef<any>(null);
-  return (
-    <Animated.View style={entrance}>
-    <PressableScale
-      ref={card}
-      style={styles.archivedCard}
-      onPress={() => onPress({
-        node: card.current, radius: 12, colors: paletteFor(capsule.id).tile,
-        icon: capsule.status === 'unlocked' ? 'opened' : capsule.unlock_mode === 'proximity' ? 'together' : 'lock',
-      })}
-    >
+  const shown = useRef(new Animated.Value(1)).current;
+  const content = (
+    <>
       <View style={styles.archivedCardInner}>
         <Ionicons name="archive-outline" size={18} color="#555555" />
         <View style={styles.archivedCardText}>
@@ -60,6 +53,23 @@ function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCap
           <Text style={styles.restoreBtnText}>Restore</Text>
         </PressableScale>
       </View>
+    </>
+  );
+  return (
+    <Animated.View style={entrance}>
+    <PressableScale
+      ref={card}
+      shown={shown}
+      style={styles.archivedCard}
+      onPress={() => onPress({
+        node: card.current, radius: 12, colors: paletteFor(capsule.id).tile,
+        icon: capsule.status === 'unlocked' ? 'opened' : capsule.unlock_mode === 'proximity' ? 'together' : 'lock',
+        shown,
+        veil: <View style={[StyleSheet.absoluteFill, styles.archivedSurface]} />,
+        face: content,
+      })}
+    >
+      {content}
     </PressableScale>
     </Animated.View>
   );
@@ -304,7 +314,7 @@ export default function HomeScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <TabSafeArea style={styles.container}>
         {timedOut ? (
           <RetryPrompt onRetry={() => { resetTimeout(); refresh(true); }} />
         ) : (
@@ -317,7 +327,7 @@ export default function HomeScreen() {
             </View>
           </>
         )}
-      </SafeAreaView>
+      </TabSafeArea>
     );
   }
 
@@ -341,7 +351,7 @@ export default function HomeScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <TabSafeArea style={styles.container}>
       {header}
 
       {capsules.length === 0 && archivedCapsules.length === 0 ? (
@@ -507,7 +517,7 @@ export default function HomeScreen() {
         onGroup={() => navigation.navigate('CreateGroup')}
         onScan={openScanner}
       />
-    </SafeAreaView>
+    </TabSafeArea>
   );
 }
 
@@ -573,6 +583,8 @@ const styles = StyleSheet.create({
     borderColor: '#1E1E1E',
     marginBottom: 8,
   },
+  // Square: the moving window rounds the corners.
+  archivedSurface: { backgroundColor: '#111111' },
   archivedCardInner: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
   archivedCardText: { flex: 1, gap: 2 },
   archivedTitle: { fontSize: 15, fontWeight: '600', color: '#666666' },

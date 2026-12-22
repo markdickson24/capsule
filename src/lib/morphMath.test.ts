@@ -1,6 +1,6 @@
 // Run with: npx tsx src/lib/morphMath.test.ts
 import assert from 'node:assert/strict';
-import { clipTracks, onScreen, pictureStart, windowAt, Rect, STOPS } from './morphMath';
+import { clipTracks, onScreen, pictureStart, windowAt, Rect, STOPS, unscaled } from './morphMath';
 
 const hero: Rect = { x: 0, y: 0, width: 393, height: 505 };
 const cards: [string, Rect, number][] = [
@@ -69,5 +69,17 @@ assert.equal(onScreen({ x: 16, y: 600, width: 56, height: 56 }, 393, 852), true)
 assert.equal(onScreen({ x: 16, y: 900, width: 56, height: 56 }, 393, 852), false);
 assert.equal(onScreen({ x: 16, y: -80, width: 56, height: 56 }, 393, 852), false);
 assert.equal(onScreen({ x: 420, y: 100, width: 64, height: 64 }, 393, 852), false);
+
+// Coming back to Home, React Native still reports the page (and its cards) at
+// 93% although it is drawn full size: the picture landed small and off the card.
+{
+  const page = { x: 402 * 0.035, y: 874 * 0.035, width: 402 * 0.93, height: 874 * 0.93 };
+  const real = { x: 16, y: 246, width: 370, height: 340 };
+  const reported = { x: page.x + real.x * 0.93, y: page.y + real.y * 0.93, width: real.width * 0.93, height: real.height * 0.93 };
+  const fixed = unscaled(reported, page, 402);
+  for (const k of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(fixed[k] - real[k]) < 1e-6, k);
+  // Reported correctly: left alone.
+  assert.deepEqual(unscaled(real, { x: 0, y: 0, width: 402, height: 874 }, 402), real);
+}
 
 console.log('morphMath: all assertions passed');

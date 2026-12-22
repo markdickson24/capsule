@@ -11,11 +11,13 @@ type Props = Omit<PressableProps, 'style' | 'onPressIn' | 'onPressOut'> & {
   scaleTo?: number;
   /** Off when the handler already plays its own haptic. */
   haptic?: boolean;
+  /** Its opacity, for a capsule card that hides while its copy flies (MorphOrigin). */
+  shown?: Animated.Value;
 };
 
 /** Drop-in for TouchableOpacity: squashes on touch, springs back on release. */
 const PressableScale = React.forwardRef<any, Props>(function PressableScale(
-  { style, scaleTo = 0.96, haptic = true, onPress, ...rest }, ref,
+  { style, scaleTo = 0.96, haptic = true, shown, onPress, ...rest }, ref,
 ) {
   const { scale, onPressIn, onPressOut } = usePressScale(scaleTo);
   return (
@@ -25,7 +27,7 @@ const PressableScale = React.forwardRef<any, Props>(function PressableScale(
       onPress={onPress && (e => { if (haptic) haptics.light(); onPress(e); })}
       onPressIn={onPressIn}
       onPressOut={onPressOut}
-      style={[style, { transform: [{ scale }] }]}
+      style={[style, shown && { opacity: shown }, { transform: [{ scale }] }]}
     />
   );
 });

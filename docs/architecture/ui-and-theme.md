@@ -216,7 +216,9 @@ Used by Home, the capsule screen and the tab bar. Transform/opacity on the nativ
 Tapping a capsule card opens it like an album: the page steps back and dims while the card's picture grows into the capsule screen's full-bleed hero. Back reverses it. Used by every card: Home (hero, rings, rows, archived), Profile, public profiles and groups. Alerts, links and QR codes use the normal push.
 
 - `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` starts loading the capsule (`prefetchCapsule`), then pushes the real screen, unanimated (`fromCard` param), only once the layer covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` once laid out; a timeout covers a missed call.
-- Each card passes a `MorphOrigin`: the view, its radius, colours, picture and glyph.
+- Each card passes a `MorphOrigin`: the view, its radius, colours, picture and glyph. `face` (its text and buttons) and `veil` (its background) travel with the picture and fade as it grows; `shown` hides the real card meanwhile, so there is never a second one to switch to. A card outside the tab pages passes `pushed`.
+- Going back, the card is measured again after the swap, and the layer goes when the spring lands, not on a timer. While the page is stepped back React Native reports it at 93%, so `unscaled` corrects the rect.
+- Tab pages with capsule cards use `TabSafeArea`, not `SafeAreaView`, which re-measures while the page is scaled and makes everything jump 30pt.
 - `HeroImage` is drawn by both the layer and the screen, at the size from `src/lib/capsuleHero.ts`. The screen keeps the card's picture after landing (`capsuleMorph.look`), because swapping it would be a visible jump.
 - `capsuleMorph.close()` takes the look the screen shows **now**: a photo can load, a cover can change or the capsule can unlock after the card was tapped.
 - The growing window is four nested clipping boxes moved by transforms (`src/lib/morphMath.ts`, unit-tested), so the corners stay round without animating size.
