@@ -4,7 +4,6 @@ import { Image } from 'expo-image';
 import { PLACEHOLDER_COLOR, useTheme } from '../../context/ThemeContext';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
 import { blockStore } from '../../lib/blocks';
-import { isDemoAccountId } from '../../lib/demoAccounts';
 import { listFriends, type FriendProfile } from '../../lib/friends';
 import { haptics } from '../../lib/haptics';
 import { reduceMotion, springTo, useReorderSlide } from '../../lib/motion';
@@ -179,11 +178,13 @@ export default function PeopleStep({ draft, patch, limit, onFree, onLimit }: {
     patch({ invitees: picked.current });
   }
 
-  const visible = (friends ?? []).filter(f => !blockStore.has(f.id) && !isDemoAccountId(f.id));
+  // Demo accounts stay: these are only accepted friends, not a search of everyone.
+  const visible = (friends ?? []).filter(f => !blockStore.has(f.id));
   const needle = query.trim().toLowerCase();
   const matches = needle ? visible.filter(f => f.display_name.toLowerCase().includes(needle)) : visible;
   const selected = new Set(draft.invitees.map(p => p.id));
   const count = draft.invitees.length;
+  const noFriends = friends !== null && visible.length === 0 && count === 0;
 
   return (
     <ScrollView
@@ -199,7 +200,7 @@ export default function PeopleStep({ draft, patch, limit, onFree, onLimit }: {
         <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>{subtitle(draft)}</Text>
       </View>
 
-      <View style={styles.search} onLayout={e => { searchY.current = e.nativeEvent.layout.y; }}>
+      <View style={[styles.search, noFriends && styles.gone]} onLayout={e => { searchY.current = e.nativeEvent.layout.y; }}>
         <Search size={18} color="#888888" strokeWidth={2} />
         <TextInput
           style={styles.input}
@@ -216,6 +217,7 @@ export default function PeopleStep({ draft, patch, limit, onFree, onLimit }: {
         />
       </View>
 
+      {noFriends ? null : (<>
       <View style={styles.sectionRow}>
         <Text style={styles.section} maxFontSizeMultiplier={1.3}>Invited · {count}</Text>
         {onFree ? <Text style={styles.cap} maxFontSizeMultiplier={1.3}>Up to {limit + 1} on Free</Text> : null}
@@ -237,6 +239,7 @@ export default function PeopleStep({ draft, patch, limit, onFree, onLimit }: {
           <Chip key={p.id} person={p} index={i} pop={settled.current} onRemove={() => toggle(p)} />
         ))}
       </ScrollView>
+      </>)}
 
       <Text style={styles.section} maxFontSizeMultiplier={1.3}>Friends</Text>
 
@@ -278,6 +281,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 45,
     backgroundColor: '#1A1A1A', borderRadius: 12, paddingHorizontal: 14,
   },
+  gone: { display: 'none' },
   input: { flex: 1, fontSize: 16, color: '#FFFFFF', paddingVertical: 13 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   section: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
