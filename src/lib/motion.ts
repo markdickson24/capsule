@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { AccessibilityInfo, Animated, Easing, LayoutAnimation } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { AccessibilityInfo, Animated, Easing } from 'react-native';
 
 // Springy motion shared by Home and the tab bar. Everything runs on the native
 // driver (transform/opacity only), so a busy JS thread can't make it stutter.
@@ -52,13 +52,21 @@ export function useEntrance(index = 0, { y = 22, scale = 0.94, enabled = true } 
 
 export const EASE_OUT = Easing.out(Easing.cubic);
 
-/** Call right before a state change that moves or reveals rows. */
-export function animateNextLayout() {
-  if (reduced) return;
-  LayoutAnimation.configureNext({
-    duration: 420,
-    create: { type: 'easeInEaseOut', property: 'opacity' },
-    update: { type: 'spring', springDamping: 0.78 },
-    delete: { type: 'easeInEaseOut', property: 'opacity', duration: 160 },
-  });
+/**
+ * Slides a list row from its old place to its new one when `index` changes.
+ * `step` is the row's height plus the gap. Not LayoutAnimation: that animates
+ * every view in the commit, and left the sort label stretched or stuck.
+ */
+export function useReorderSlide(index: number, step: number) {
+  const last = useRef(index);
+  // Offset during render, so the row never flashes at its new place first.
+  const shift = useMemo(() => {
+    const rows = Math.max(-8, Math.min(8, last.current - index));
+    return new Animated.Value(reduced ? 0 : rows * step);
+  }, [index]);
+  useEffect(() => {
+    if (last.current !== index) springTo(shift, 0, 'enter');
+    last.current = index;
+  }, [shift]);
+  return shift;
 }

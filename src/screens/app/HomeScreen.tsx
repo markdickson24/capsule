@@ -18,7 +18,7 @@ import RetryPrompt from '../../components/RetryPrompt';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
-import { animateNextLayout, useEntrance } from '../../lib/motion';
+import { useEntrance } from '../../lib/motion';
 import PressableScale from '../../components/PressableScale';
 import RollingText from '../../components/RollingText';
 import CreateMenu from '../../components/home/CreateMenu';
@@ -31,11 +31,13 @@ import { joinCapsuleConfirm } from '../../components/JoinCapsuleConfirm';
 import HomeHeader from '../../components/home/HomeHeader';
 import StatusTray from '../../components/home/StatusTray';
 import NextUnlockHero from '../../components/home/NextUnlockHero';
-import CapsuleRow from '../../components/home/CapsuleRow';
+import CapsuleRow, { ROW_GAP } from '../../components/home/CapsuleRow';
 import { useNow } from '../../components/home/useNow';
 
-function ArchivedCard({ capsule, onPress, onRestore }: { capsule: HomeCapsuleRow; onPress: () => void; onRestore: () => void }) {
+function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCapsuleRow; index: number; onPress: () => void; onRestore: () => void }) {
+  const entrance = useEntrance(index);
   return (
+    <Animated.View style={entrance}>
     <PressableScale style={styles.archivedCard} onPress={onPress}>
       <View style={styles.archivedCardInner}>
         <Ionicons name="archive-outline" size={18} color="#555555" />
@@ -50,6 +52,7 @@ function ArchivedCard({ capsule, onPress, onRestore }: { capsule: HomeCapsuleRow
         </PressableScale>
       </View>
     </PressableScale>
+    </Animated.View>
   );
 }
 
@@ -381,7 +384,7 @@ export default function HomeScreen() {
                 <View style={styles.listHeader}>
                   <Text style={styles.listTitle}>All capsules</Text>
                   <PressableScale
-                    onPress={() => { haptics.selection(); animateNextLayout(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
+                    onPress={() => { haptics.selection(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
                     haptic={false}
                     scaleTo={0.9}
                     hitSlop={12}
@@ -400,14 +403,15 @@ export default function HomeScreen() {
             {groupsSection}
             {archivedCapsules.length > 0 && (
               <View style={styles.archivedSection}>
-                <PressableScale style={styles.archivedHeader} onPress={() => { animateNextLayout(); setShowArchived(v => !v); }}>
+                <PressableScale style={styles.archivedHeader} onPress={() => setShowArchived(v => !v)}>
                   <Ionicons name="archive-outline" size={16} color="#555555" />
                   <Text style={styles.archivedHeaderText}>Archived ({archivedCapsules.length})</Text>
                   <Ionicons name={showArchived ? 'chevron-up' : 'chevron-down'} size={16} color="#555555" />
                 </PressableScale>
-                {showArchived && archivedCapsules.map(c => (
+                {showArchived && archivedCapsules.map((c, i) => (
                   <ArchivedCard
                     key={c.id}
+                    index={i}
                     capsule={c}
                     onPress={() => navigation.navigate('CapsuleDetail', { capsuleId: c.id })}
                     onRestore={() => restoreCapsule(c.id)}
@@ -493,7 +497,7 @@ const styles = StyleSheet.create({
   // Clears the camera button, which rises above the tab bar.
   list: { paddingTop: 12, paddingBottom: 48 },
   tray: { marginBottom: 12 },
-  row: { paddingHorizontal: 16, marginBottom: 10 },
+  row: { paddingHorizontal: 16, marginBottom: ROW_GAP },
   listHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, marginTop: 18, marginBottom: 10,

@@ -199,7 +199,7 @@ Used by Home and the tab bar. Transform/opacity on the native driver only, so JS
 - `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
 - `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
 - `RollingText` rolls text when it changes (countdown digits, sort label).
-- `animateNextLayout()` goes right before a state change that moves or reveals rows.
+- `useReorderSlide(index, step)` slides a list row to its new place. Don't use `LayoutAnimation` near these: it animates every view in the commit and left the sort label stretched or stuck.
 - `ProgressArc` draws Home's rings from two rotating half-rings, because SVG's `strokeDashoffset` can't use the native driver.
 - The hero's per-second clock lives inside its `Countdown`, so a tick re-renders digits, not cards. Page scale and dots follow the scroll position natively.
 - `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.

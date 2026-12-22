@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, StyleProp, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
+import { Animated, StyleProp, StyleSheet, TextStyle, View } from 'react-native';
 import { EASE_OUT, reduceMotion } from '../lib/motion';
 
 /**
@@ -27,7 +27,8 @@ export default function RollingText({ text, style, distance, align = 'left', max
     return () => anim.stop();
   }, [t]);
 
-  const side: ViewStyle = align === 'right' ? { right: 0 } : { left: 0 };
+  // Room to spare, or a longer old value would be cut to the new one's width.
+  const side: TextStyle = align === 'right' ? { right: 0, left: -60, textAlign: 'right' } : { left: 0, right: -60 };
   return (
     <View>
       <Animated.Text

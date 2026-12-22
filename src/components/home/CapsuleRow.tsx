@@ -1,15 +1,18 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
-import { useEntrance } from '../../lib/motion';
+import { useEntrance, useReorderSlide } from '../../lib/motion';
 import PressableScale from '../PressableScale';
 import { rowSubtitle } from '../../lib/homeCapsules';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
 import { Lock, Users } from './HomeIcons';
+
+/** Space HomeScreen leaves under each row. */
+export const ROW_GAP = 10;
 
 function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef }: {
   capsule: HomeCapsule;
@@ -23,6 +26,8 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
 }) {
   const { accentColor } = useTheme();
   const entrance = useEntrance(index + 2, { enabled: enter });
+  const height = useRef(0);
+  const slide = useReorderSlide(index, height.current ? height.current + ROW_GAP : 0);
   const subtitle = rowSubtitle(capsule, now);
   const count = capsule.members.length;
   const label = [
@@ -33,7 +38,12 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
   ].filter(Boolean).join(', ');
 
   return (
-    <Animated.View ref={innerRef} collapsable={false} style={entrance}>
+    <Animated.View
+      ref={innerRef}
+      collapsable={false}
+      onLayout={e => { height.current = e.nativeEvent.layout.height; }}
+      style={{ opacity: entrance.opacity, transform: [{ translateY: slide }, ...entrance.transform] }}
+    >
       <PressableScale
         scaleTo={0.97}
         style={styles.row}

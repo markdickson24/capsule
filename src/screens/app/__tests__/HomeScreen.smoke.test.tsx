@@ -104,3 +104,23 @@ test('the + button fans out a menu, and an item closes it before navigating', as
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('CreateGroup'));
   expect(screen.queryByLabelText('New group')).toBeNull();
 });
+
+test('the sort button reorders the rows and its label follows every tap', async () => {
+  cache.clear();
+  sessionStore.set({ user: { id: mockUserId } } as any);
+  await render(<HomeScreen />, { wrapper: AllProviders });
+  await screen.findByLabelText(/^Wedding, Locked/);
+  // Rows end in "N members"; rings and hero cards don't.
+  const order = () => screen.getAllByLabelText(/, \d+ members?$/).map(n => String(n.props.accessibilityLabel).split(',')[0]);
+
+  const newest = order();
+  await fireEvent.press(screen.getByLabelText('Sorted by newest'));
+  expect(screen.getByText('Soonest')).toBeTruthy();
+  const soonest = order();
+  expect(soonest).toEqual(['Tonight', 'Wedding', 'Big Sur', 'Tahoe']);
+  expect(newest).not.toEqual(soonest);
+
+  await fireEvent.press(screen.getByLabelText('Sorted by soonest'));
+  expect(screen.getByText('Newest')).toBeTruthy();
+  expect(order()).toEqual(newest);
+});
