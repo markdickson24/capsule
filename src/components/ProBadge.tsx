@@ -8,7 +8,11 @@ import { useTheme } from '../context/ThemeContext';
  * render it (based on the subject's subscription_tier / isPro); this component
  * only draws the pill. Not a touchable — decorative status marker.
  */
-export default function ProBadge({ size = 'sm' }: { size?: 'sm' | 'md' }) {
+export default function ProBadge({ size = 'sm', plain = false }: {
+  size?: 'sm' | 'md';
+  /** Profile style: tinted fill only, no icon or border. */
+  plain?: boolean;
+}) {
   const { accentColor } = useTheme();
   const md = size === 'md';
   return (
@@ -17,13 +21,14 @@ export default function ProBadge({ size = 'sm' }: { size?: 'sm' | 'md' }) {
         styles.badge,
         { backgroundColor: `${accentColor}22`, borderColor: `${accentColor}55` },
         md && styles.badgeMd,
+        plain && styles.badgePlain,
       ]}
       accessible
       accessibilityLabel="Capsule Pro"
     >
-      <Ionicons name="sparkles" size={md ? 12 : 10} color={accentColor} />
+      {!plain && <Ionicons name="sparkles" size={md ? 12 : 10} color={accentColor} />}
       <Text
-        style={[styles.text, { color: accentColor }, md && styles.textMd]}
+        style={[styles.text, { color: accentColor }, md && styles.textMd, plain && styles.textPlain]}
         maxFontSizeMultiplier={1.3}
       >
         PRO
@@ -45,4 +50,6 @@ const styles = StyleSheet.create({
   badgeMd: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, gap: 4 },
   text: { fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   textMd: { fontSize: 11 },
+  badgePlain: { borderWidth: 0 },
+  textPlain: { fontSize: 11, fontWeight: '700', letterSpacing: 0 },
 });

@@ -81,7 +81,7 @@ Full strategy/pricing rationale lives in `docs/monetization-strategy.md`. This s
   Because `isPro` resolves from *either* source (see `resolveIsPro` above), a
   comped column alone flips the whole app into its Pro presentation, and every
   purchase entry point in the app is gated on `!isPro`: Settings' "Upgrade to
-  Capsule Pro" button (replaced by "Manage Subscription"), Settings' locked
+  Capsule Pro" button (replaced by "Manage subscription"), Settings' locked
   custom-colour row, `CapsuleDetailScreen`'s post-unlock upsell nudge, and all
   five tier gates (which only fire on a free-tier cap). The reviewer had no
   reachable way to see or buy an IAP. **The pre-submission checklist must

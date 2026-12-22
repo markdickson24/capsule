@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Animated,
   TouchableOpacity, Modal, Pressable, Switch, Platform,
@@ -6,10 +6,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Constants from 'expo-constants';
-import { Ionicons } from '@expo/vector-icons';
+import { FontAwesome6, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import LoadingBrand from '../../components/LoadingBrand';
 import { useTheme } from '../../context/ThemeContext';
+import ScreenHeader from '../../components/ScreenHeader';
+import ConfirmModal from '../../components/ConfirmModal';
+import { ListCard, ListRow } from '../../components/ListCard';
+import {
+  StarIcon, ShieldIcon, MailIcon, DocIcon, LogoutIcon, TrashIcon, RefreshIcon, ChevronRightIcon,
+} from '../../components/OutlineIcons';
+import { clearPushToken } from '../../hooks/usePushNotifications';
+import { onAccent } from '../../lib/accentContrast';
 import { AppStackParamList } from '../../types/navigation';
 import ColorPicker from '../../components/ColorPicker';
 import { useSlideUp } from '../../lib/animations';
@@ -26,12 +34,33 @@ import { reportError } from '../../lib/sentry';
 import ProBadge from '../../components/ProBadge';
 import { DISCORD_URL, INSTAGRAM_URL, TIKTOK_URL } from '../../lib/communityLinks';
 import { openLink } from '../../lib/openLink';
+import type { IconProps } from '../../components/home/HomeIcons';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Settings'>;
 
 // Published contact info, required by App Review's UGC checklist (Guideline 1.2).
 const SUPPORT_EMAIL = 'mark.dickson0824@gmail.com';
 const SUPPORT_URL = `mailto:${SUPPORT_EMAIL}?subject=Capsule%20Support`;
+
+// Takes the 40pt swatches to a 44pt target.
+const SWATCH_HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 };
+
+// The apps' real logos; Figma only has generic glyphs for these rows.
+const brandLogo = (name: 'logo-instagram' | 'logo-tiktok') =>
+  ({ size, color }: IconProps) => <Ionicons name={name} size={size} color={color} />;
+// Ionicons still ships Discord's old logo.
+const DiscordLogo = ({ size = 20, color }: IconProps) => (
+  <FontAwesome6 name="discord" brand size={size * 0.8} color={color} style={{ width: size, textAlign: 'center' }} />
+);
+const InstagramLogo = brandLogo('logo-instagram');
+const TikTokLogo = brandLogo('logo-tiktok');
+
+/** Splits into full rows, so the 10 presets always sit 5 and 5 on any width. */
+function rowsOf<T>(items: T[], perRow: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += perRow) rows.push(items.slice(i, i + perRow));
+  return rows;
+}
 
 function appVersionLabel(): string {
   const v = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '?';
@@ -40,32 +69,22 @@ function appVersionLabel(): string {
 }
 
 export default function SettingsScreen({ navigation }: Props) {
-  const { accentColor, onAccentColor, setAccentColor, accentGradient, setAccentGradient } = useTheme();
+  const { accentColor, setAccentColor, accentGradient, setAccentGradient } = useTheme();
   const { isPro, loading: entitlementsLoading } = useEntitlements();
+  // The custom picker's preview. Nothing is written until "Apply".
   const [pending, setPending] = useState(accentColor);
   // True while a finger is dragging in the custom colour picker; the ScrollView
   // is frozen so the drag moves the colour, not the screen.
   const [pickingColor, setPickingColor] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [showCustom, setShowCustom] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const signingOutRef = useRef(false);
   const contentAnim = useSlideUp(0, 400);
 
-  async function handleSaveColor() {
-    // A gradient is already persisted the moment it's tapped (and sets
-    // pending=g[0]). If the user hasn't since picked a different solid, "Save"
-    // must NOT clear the gradient — just leave. Picking any solid preset/custom
-    // color moves `pending` off accentColor, which re-enables a real solid save
-    // (setAccentColor clears the gradient, as intended for a solid choice).
-    if (accentGradient && pending === accentColor) {
-      navigation.goBack();
-      return;
-    }
-    setSaving(true);
-    await setAccentColor(pending);
-    setSaving(false);
-    navigation.goBack();
-  }
+  const customChanged = pending.toLowerCase() !== accentColor.toLowerCase();
 
   // Present the RevenueCat-hosted paywall. useEntitlements' CustomerInfo
   // listener flips `isPro` automatically on a successful purchase — no refetch.
@@ -80,18 +99,37 @@ export default function SettingsScreen({ navigation }: Props) {
     toast.show(ok ? 'Purchases restored.' : 'No purchases to restore.');
   }
 
+  async function handleSignOut() {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    setSigningOut(true);
+    // Clear the shared-device push token BEFORE signing out —
+    // useAuth's SIGNED_OUT handler runs too late (RLS no longer
+    // authorizes the write once the session is gone). See
+    // usePushNotifications.native.ts's clearPushToken doc.
+    const uid = sessionStore.get()?.user.id;
+    if (uid) await clearPushToken(uid);
+    sessionStore.markIntentionalSignOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      signingOutRef.current = false;
+      setSigningOut(false);
+      setConfirmingSignOut(false);
+      toast.show("Couldn't sign out. Try again.");
+    }
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-        <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-      </TouchableOpacity>
+      <ScreenHeader title="Settings" onBack={() => navigation.goBack()} />
 
-      <ScrollView contentContainerStyle={styles.scroll} scrollEnabled={!pickingColor}>
-        <Animated.View style={[{ gap: 24 }, contentAnim]}>
-          <View>
-            <Text style={styles.title}>Settings</Text>
-          </View>
-
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        scrollEnabled={!pickingColor}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        <Animated.View style={[{ gap: 20 }, contentAnim]}>
           {/* Native-only: react-native-purchases doesn't run on web, and web
               isn't a marketed purchase surface.
 
@@ -100,206 +138,187 @@ export default function SettingsScreen({ navigation }: Props) {
               early would pitch "Upgrade to Capsule Pro" — and open the paywall
               on tap — to someone who already subscribes. */}
           {Platform.OS !== 'web' && !entitlementsLoading && (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Capsule Pro</Text>
-              {isPro ? (
-                <>
-                  <TouchableOpacity
-                    style={styles.row}
-                    activeOpacity={0.75}
-                    onPress={presentCustomerCenter}
-                  >
-                    <Ionicons name="star" size={18} color={accentColor} />
-                    <Text style={styles.rowLabel}>Manage Subscription</Text>
-                    <Ionicons name="chevron-forward" size={16} color="#555555" />
-                  </TouchableOpacity>
-                  <Text style={styles.helper}>
-                    You're on Capsule Pro — thanks for the support. Change plan, restore, or cancel anytime.
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, { backgroundColor: accentColor }]}
-                    onPress={handleUpgrade}
-                  >
-                    <Text style={[styles.primaryBtnText, { color: onAccentColor }]}>Upgrade to Capsule Pro</Text>
-                  </TouchableOpacity>
-                  <Text style={styles.helper}>
-                    Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export.
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.row}
-                    activeOpacity={0.75}
-                    onPress={handleRestore}
-                    disabled={restoring}
-                  >
-                    <Ionicons name="refresh-outline" size={18} color="#AAAAAA" />
-                    <Text style={styles.rowLabel}>Restore Purchases</Text>
-                    {restoring && <LoadingBrand size="small" color="#888888" />}
-                  </TouchableOpacity>
-                </>
+            <View style={styles.proSection}>
+              <ListCard label="Capsule Pro">
+                {isPro ? (
+                  <ListRow icon={StarIcon} label="Manage subscription" onPress={presentCustomerCenter} />
+                ) : (
+                  <>
+                    <ListRow icon={StarIcon} label="Upgrade to Capsule Pro" onPress={handleUpgrade} />
+                    <ListRow
+                      icon={RefreshIcon}
+                      label="Restore purchases"
+                      onPress={handleRestore}
+                      disabled={restoring}
+                      right={restoring ? <LoadingBrand size="small" color="#888888" /> : undefined}
+                    />
+                  </>
+                )}
+              </ListCard>
+              {!isPro && (
+                <Text style={styles.helper}>
+                  Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export.
+                </Text>
               )}
             </View>
           )}
 
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Appearance</Text>
-            <Text style={styles.helper}>Choose your accent color</Text>
+          <ListCard label="Appearance">
+            <View style={styles.appearance}>
+              <Text style={styles.cardTitle}>Accent color</Text>
 
-            {/* Preset swatches — available to everyone. */}
-            <View style={styles.swatchGrid}>
-              {ACCENT_PRESETS.map((hex) => {
-                const selected = !accentGradient && pending.toLowerCase() === hex.toLowerCase();
-                return (
+              {/* Preset swatches — available to everyone, applied on tap. */}
+              <View style={styles.swatchGrid}>
+                {rowsOf(ACCENT_PRESETS, 5).map(row => (
+                  <View key={row[0]} style={styles.swatchRow}>
+                    {row.map((hex) => {
+                      const selected = !accentGradient && accentColor.toLowerCase() === hex.toLowerCase();
+                      return (
+                        <TouchableOpacity
+                          key={hex}
+                          style={[styles.swatch, { backgroundColor: hex }]}
+                          hitSlop={SWATCH_HIT_SLOP}
+                          onPress={() => { setPending(hex); setAccentColor(hex); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Accent color ${hex}`}
+                          accessibilityState={{ selected }}
+                        >
+                          {selected && <View style={styles.swatchRing} pointerEvents="none" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
+
+              {/* Pro: custom picker + gradients. Free: a locked upsell row.
+                  While the tier is unresolved neither is shown — `isPro` is false
+                  for "not Pro" and "couldn't tell" alike, and the locked row
+                  asserts the user doesn't have Pro. The presets above stay
+                  available throughout, so nothing here is ever empty. */}
+              {entitlementsLoading ? null : isPro ? (
+                <>
                   <TouchableOpacity
-                    key={hex}
-                    style={[styles.swatch, { backgroundColor: hex }, selected && styles.swatchSelected]}
-                    onPress={() => { setPending(hex); }}
+                    style={styles.customRow}
+                    activeOpacity={0.7}
+                    onPress={() => setShowCustom(open => !open)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Accent color ${hex}`}
+                    accessibilityLabel="Custom color and gradients"
+                    accessibilityState={{ expanded: showCustom }}
                   >
-                    {selected && <Ionicons name="checkmark" size={16} color="#fff" />}
+                    <Text style={styles.customLabel}>Custom color & gradients</Text>
+                    <View style={showCustom ? styles.chevronOpen : styles.chevronClosed}>
+                      <ChevronRightIcon size={18} color="#888888" />
+                    </View>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Pro: custom picker + gradients. Free: a locked upsell row.
-                While the tier is unresolved neither is shown — `isPro` is false
-                for "not Pro" and "couldn't tell" alike, and the locked row
-                asserts the user doesn't have Pro. The presets above stay
-                available throughout, so nothing here is ever empty. */}
-            {entitlementsLoading ? null : isPro ? (
-              <>
-                <Text style={styles.helper}>Custom color</Text>
-                <ColorPicker
-                  value={pending}
-                  onChange={setPending}
-                  originalValue={accentColor}
-                  onDragStart={() => setPickingColor(true)}
-                  onDragEnd={() => setPickingColor(false)}
-                />
-                <Text style={styles.helper}>Gradient themes</Text>
-                <View style={styles.swatchGrid}>
-                  {ACCENT_GRADIENTS.map((g) => {
-                    const isSel = !!accentGradient && accentGradient[0] === g[0] && accentGradient[1] === g[1];
-                    return (
+                  {showCustom && (
+                    <>
+                      <Text style={styles.helper}>Custom color</Text>
+                      {/* The picker seeds itself once, so remount it whenever the
+                          saved color changes underneath it. */}
+                      <ColorPicker
+                        key={accentColor}
+                        value={accentColor}
+                        onChange={setPending}
+                        originalValue={accentColor}
+                        onDragStart={() => setPickingColor(true)}
+                        onDragEnd={() => setPickingColor(false)}
+                      />
                       <TouchableOpacity
-                        key={g.join('')}
-                        onPress={() => { setAccentGradient(g); setPending(g[0]); }}
+                        style={[styles.applyBtn, { backgroundColor: pending }, !customChanged && styles.dimmed]}
+                        onPress={() => setAccentColor(pending)}
+                        disabled={!customChanged}
                         accessibilityRole="button"
-                        accessibilityLabel={`Gradient theme ${g[0]} to ${g[1]}`}
-                        style={[styles.gradSwatchWrap, isSel && styles.swatchSelected]}
+                        accessibilityLabel="Apply custom color"
+                        accessibilityState={{ disabled: !customChanged }}
                       >
-                        {/* The gradient rounds itself (borderRadius on the gradient view);
-                            clipping it via overflow:hidden on the touchable rendered as an octagon on iOS. */}
-                        <LinearGradient colors={g} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gradSwatch}>
-                          {isSel && <Ionicons name="checkmark" size={16} color="#fff" />}
-                        </LinearGradient>
+                        <Text style={[styles.applyText, { color: onAccent(pending) }]}>Apply</Text>
                       </TouchableOpacity>
-                    );
+                      <Text style={styles.helper}>Gradient themes</Text>
+                      <View style={styles.swatchRow}>
+                        {ACCENT_GRADIENTS.map((g) => {
+                          const selected = !!accentGradient && accentGradient[0] === g[0] && accentGradient[1] === g[1];
+                          return (
+                            <TouchableOpacity
+                              key={g.join('')}
+                              style={styles.swatch}
+                              hitSlop={SWATCH_HIT_SLOP}
+                              onPress={() => { setPending(g[0]); setAccentGradient(g); }}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Gradient theme ${g[0]} to ${g[1]}`}
+                              accessibilityState={{ selected }}
+                            >
+                              {/* The gradient rounds itself (borderRadius on the gradient view);
+                                  clipping it via overflow:hidden on the touchable rendered as an octagon on iOS. */}
+                              <LinearGradient colors={g} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gradSwatch} />
+                              {selected && <View style={styles.swatchRing} pointerEvents="none" />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </>
+                  )}
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={styles.lockedRow}
+                  activeOpacity={0.75}
+                  onPress={() => proGateHit({
+                    currentUserIsHost: true,
+                    title: 'Custom colors & gradients',
+                    ownerMessage: 'Upgrade to Capsule Pro for a custom color picker and gradient themes.',
+                    guestMessage: '',
                   })}
-                </View>
-              </>
-            ) : (
-              <TouchableOpacity
-                style={styles.lockedRow}
-                activeOpacity={0.75}
-                disabled={entitlementsLoading}
-                onPress={() => proGateHit({
-                  currentUserIsHost: true,
-                  title: 'Custom colors & gradients',
-                  ownerMessage: 'Upgrade to Capsule Pro for a custom color picker and gradient themes.',
-                  guestMessage: '',
-                })}
-                accessibilityRole="button"
-                accessibilityLabel="Unlock custom colors and gradients with Capsule Pro"
-              >
-                <Ionicons name="sparkles" size={18} color={accentColor} />
-                <Text style={styles.lockedRowLabel}>Custom color & gradient themes</Text>
-                <ProBadge size="sm" />
-              </TouchableOpacity>
-            )}
+                  accessibilityRole="button"
+                  accessibilityLabel="Unlock custom colors and gradients with Capsule Pro"
+                >
+                  <Ionicons name="sparkles" size={18} color={accentColor} />
+                  <Text style={styles.lockedRowLabel}>Custom color & gradient themes</Text>
+                  <ProBadge size="sm" />
+                </TouchableOpacity>
+              )}
+            </View>
+          </ListCard>
 
-            <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: pending }]}
-              onPress={handleSaveColor}
-              disabled={saving}
-            >
-              {saving
-                ? <LoadingBrand size="small" color="#fff" />
-                : <Text style={styles.primaryBtnText}>Save Color</Text>
-              }
-            </TouchableOpacity>
-          </View>
+          <ListCard label="Privacy">
+            <ListRow icon={ShieldIcon} label="Blocked users" onPress={() => navigation.navigate('BlockedUsers')} />
+          </ListCard>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Community</Text>
-            <Text style={styles.helper}>Join the community, share your capsules, and get the latest.</Text>
-            <SettingsRow
-              icon="logo-discord"
-              label="Join our Discord"
-              onPress={() => openLink(DISCORD_URL)}
-            />
-            <SettingsRow
-              icon="logo-instagram"
-              label="Instagram"
-              onPress={() => openLink(INSTAGRAM_URL)}
-            />
-            <SettingsRow
-              icon="logo-tiktok"
-              label="TikTok"
-              onPress={() => openLink(TIKTOK_URL)}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Privacy</Text>
-            <TouchableOpacity style={styles.row} activeOpacity={0.75} onPress={() => navigation.navigate('BlockedUsers')}>
-              <Ionicons name="shield-outline" size={18} color="#AAAAAA" />
-              <Text style={styles.rowLabel}>Blocked Users</Text>
-              <Ionicons name="chevron-forward" size={16} color="#555555" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Support &amp; Legal</Text>
-            <SettingsRow
-              icon="mail-outline"
-              label="Contact Support"
+          <ListCard label="Support and legal">
+            <ListRow
+              icon={MailIcon}
+              label="Contact support"
               onPress={() => openLink(SUPPORT_URL, `Email us at ${SUPPORT_EMAIL}`)}
             />
-            <SettingsRow
-              icon="document-text-outline"
-              label="Privacy Policy"
-              onPress={() => openLink(PRIVACY_URL)}
-            />
-            <SettingsRow
-              icon="reader-outline"
-              label="Terms of Service"
-              onPress={() => openLink(TERMS_URL)}
-            />
-          </View>
+            <ListRow icon={DocIcon} label="Privacy policy" onPress={() => openLink(PRIVACY_URL)} />
+            <ListRow icon={DocIcon} label="Terms of service" onPress={() => openLink(TERMS_URL)} />
+          </ListCard>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Account</Text>
-            <TouchableOpacity
-              style={styles.destructiveBtn}
-              onPress={() => setShowDelete(true)}
-            >
-              <Ionicons name="trash-outline" size={18} color="#FF3B30" />
-              <Text style={styles.destructiveText}>Delete my account</Text>
-            </TouchableOpacity>
-            <Text style={styles.helper}>
-              Permanently deletes your account and your votes. Capsules and groups you created are handed off
-              to another member if one exists (or removed if you're the only one). This can't be undone.
-            </Text>
-          </View>
+          <ListCard label="Community">
+            <ListRow icon={DiscordLogo} label="Join our Discord" onPress={() => openLink(DISCORD_URL)} />
+            <ListRow icon={InstagramLogo} label="Instagram" onPress={() => openLink(INSTAGRAM_URL)} />
+            <ListRow icon={TikTokLogo} label="TikTok" onPress={() => openLink(TIKTOK_URL)} />
+          </ListCard>
+
+          <ListCard label="Account">
+            <ListRow icon={LogoutIcon} label="Sign out" onPress={() => setConfirmingSignOut(true)} />
+            <ListRow icon={TrashIcon} label="Delete my account" destructive onPress={() => setShowDelete(true)} />
+          </ListCard>
 
           <Text style={styles.versionFooter}>{appVersionLabel()}</Text>
         </Animated.View>
       </ScrollView>
+
+      <ConfirmModal
+        visible={confirmingSignOut}
+        title="Sign out?"
+        message="You'll need to log back in to access your capsules."
+        confirmLabel="Sign out"
+        destructive
+        loading={signingOut}
+        onConfirm={handleSignOut}
+        onCancel={() => { if (!signingOutRef.current) setConfirmingSignOut(false); }}
+      />
 
       <DeleteAccountModal
         visible={showDelete}
@@ -311,22 +330,6 @@ export default function SettingsScreen({ navigation }: Props) {
         }}
       />
     </SafeAreaView>
-  );
-}
-
-function SettingsRow({
-  icon, label, onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity style={styles.row} onPress={onPress} activeOpacity={0.75}>
-      <Ionicons name={icon} size={18} color="#AAAAAA" />
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Ionicons name="open-outline" size={16} color="#555555" />
-    </TouchableOpacity>
   );
 }
 
@@ -444,47 +447,38 @@ function DeleteAccountModal({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
-  backText: { fontSize: 16, fontWeight: '600' },
-  scroll: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 48, gap: 24 },
-  title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
-  section: { gap: 12 },
-  sectionLabel: {
-    fontSize: 12, fontWeight: '700',
-    color: '#888888', textTransform: 'uppercase', letterSpacing: 0.7,
-  },
+  scroll: { paddingTop: 12, paddingHorizontal: 24, paddingBottom: 40 },
+  proSection: { gap: 8 },
   helper: { color: '#888888', fontSize: 13, lineHeight: 18 },
-  primaryBtn: {
-    borderRadius: 14, paddingVertical: 16,
-    alignItems: 'center', marginTop: 6,
+  appearance: { padding: 16, gap: 12 },
+  cardTitle: { fontSize: 16, color: '#FFFFFF' },
+  // Padding (cancelled by the margin) gives the swatches' hitSlop room: a
+  // touch can't extend past the parent's bounds.
+  swatchGrid: { gap: 14 },
+  swatchRow: { flexDirection: 'row', justifyContent: 'space-between', padding: 2, margin: -2 },
+  swatch: { width: 40, height: 40, borderRadius: 20 },
+  // Sits outside the swatch, inside the card's 16pt padding.
+  swatchRing: {
+    position: 'absolute', top: -2, left: -2, right: -2, bottom: -2,
+    borderRadius: 22, borderWidth: 2, borderColor: '#FFFFFF',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14,
-    borderWidth: 1, borderColor: '#2A2A2A',
+  gradSwatch: { flex: 1, borderRadius: 20 },
+  applyBtn: {
+    alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 24,
+    borderRadius: 12, alignItems: 'center', justifyContent: 'center',
   },
-  rowLabel: { flex: 1, color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginVertical: 8 },
-  swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
-  swatchSelected: { borderColor: '#FFFFFF' },
-  gradSwatchWrap: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent' },
-  gradSwatch: { flex: 1, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  lockedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 4 },
+  applyText: { fontSize: 15, fontWeight: '700' },
+  dimmed: { opacity: 0.4 },
+  lockedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  customRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  customLabel: { flex: 1, fontSize: 16, color: '#FFFFFF' },
+  chevronClosed: { transform: [{ rotate: '0deg' }] },
+  chevronOpen: { transform: [{ rotate: '90deg' }] },
   lockedRowLabel: { color: '#FFFFFF', fontSize: 15, flex: 1 },
-  destructiveBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderRadius: 14, paddingVertical: 16,
-    backgroundColor: '#1A1A1A',
-    borderWidth: 1, borderColor: '#3A1A1A',
-  },
-  destructiveText: { color: '#FF3B30', fontSize: 15, fontWeight: '700' },
   versionFooter: {
     color: '#888888',
     fontSize: 12,
     textAlign: 'center',
-    marginTop: 16,
   },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheet: {

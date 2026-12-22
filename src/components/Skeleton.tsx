@@ -156,36 +156,26 @@ export function SkeletonMemberRow({ style }: { style?: ViewStyle }) {
 export function SkeletonProfileCard({ style }: { style?: ViewStyle }) {
   return (
     <View
-      style={[{ paddingHorizontal: 20, paddingTop: 24, gap: 16 }, style]}
+      style={[{ paddingHorizontal: 20, paddingTop: 8, gap: 20 }, style]}
       accessibilityRole="none"
       accessibilityLabel="Loading profile"
     >
-      <View style={{
-        backgroundColor: '#111111', borderRadius: 20, borderWidth: 1,
-        borderColor: '#1E1E1E', overflow: 'hidden',
-      }}>
-        <SkeletonBox height={3} width="100%" borderRadius={0} />
-        <View style={{ alignItems: 'center', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 24 }}>
-          <SkeletonCircle size={106} />
-          <SkeletonBox height={22} width={160} borderRadius={8} style={{ marginTop: 14 }} />
-          <SkeletonBox height={14} width={200} borderRadius={6} style={{ marginTop: 6 }} />
-          <SkeletonBox height={12} width={80} borderRadius={4} style={{ marginTop: 10 }} />
-          <View style={{
-            flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch',
-            marginTop: 20, paddingTop: 20, borderTopWidth: 1, borderTopColor: '#1E1E1E',
-          }}>
-            {[0, 1, 2].map(i => (
-              <View key={i} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
-                <SkeletonCircle size={32} />
-                <SkeletonBox height={18} width={28} borderRadius={6} />
-                <SkeletonBox height={10} width={50} borderRadius={4} />
-              </View>
-            ))}
-          </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <SkeletonCircle size={64} />
+        <View style={{ flex: 1, gap: 8 }}>
+          <SkeletonBox height={22} width={160} borderRadius={8} />
+          <SkeletonBox height={14} width={120} borderRadius={6} />
         </View>
       </View>
-      <SkeletonBox height={64} width="100%" borderRadius={14} />
-      <SkeletonBox height={64} width="100%" borderRadius={14} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <SkeletonBox height={44} borderRadius={14} style={{ flex: 1 }} />
+        <SkeletonBox height={44} borderRadius={14} style={{ flex: 1 }} />
+      </View>
+      <SkeletonBox height={72} borderRadius={16} />
+      <View style={{ gap: 10 }}>
+        <SkeletonBox height={20} width={90} borderRadius={6} />
+        <SkeletonBox height={235} borderRadius={16} />
+      </View>
     </View>
   );
 }

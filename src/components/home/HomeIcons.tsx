@@ -3,9 +3,9 @@ import Svg, { Path } from 'react-native-svg';
 
 // Path data ported verbatim from the Figma SVG exports. `strokeWidth` is in
 // rendered points; the default is the Figma weight at the glyph's native size.
-type IconProps = { size?: number; color?: string; strokeWidth?: number };
+export type IconProps = { size?: number; color?: string; strokeWidth?: number };
 
-function icon(viewBox: number, nativeStroke: number, paths: string[]) {
+export function icon(viewBox: number, nativeStroke: number, paths: string[]) {
   return function Icon({ size = viewBox, color = '#FFFFFF', strokeWidth }: IconProps) {
     const stroke = strokeWidth === undefined ? nativeStroke : (strokeWidth * viewBox) / size;
     return (
