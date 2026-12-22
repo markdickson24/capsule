@@ -78,6 +78,7 @@ src/
     deepLinkRoute.ts        # parseDeepLink() — pure capsule:// router; strips the URL fragment
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
+    homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts

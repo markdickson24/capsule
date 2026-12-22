@@ -1,0 +1,82 @@
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../../context/ThemeContext';
+import { useListItemEntrance } from '../../lib/animations';
+import { rowSubtitle } from '../../lib/homeCapsules';
+import type { HomeCapsule } from '../../lib/homeTypes';
+import AvatarStack from './AvatarStack';
+import { Lock, Users } from './HomeIcons';
+
+function CapsuleRow({ capsule, now, onPress, onLongPress, index, innerRef }: {
+  capsule: HomeCapsule;
+  now: number;
+  onPress: (capsuleId: string) => void;
+  onLongPress: (capsuleId: string) => void;
+  index: number;
+  innerRef?: (node: any) => void;
+}) {
+  const { accentColor } = useTheme();
+  const entrance = useListItemEntrance(index);
+  const subtitle = rowSubtitle(capsule, now);
+  const count = capsule.members.length;
+  const label = [
+    capsule.title,
+    capsule.ownerIsPro ? 'Pro' : null,
+    subtitle,
+    `${count} ${count === 1 ? 'member' : 'members'}`,
+  ].filter(Boolean).join(', ');
+
+  return (
+    <Animated.View ref={innerRef} collapsable={false} style={entrance}>
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => onPress(capsule.id)}
+        onLongPress={() => onLongPress(capsule.id)}
+        delayLongPress={400}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <LinearGradient colors={capsule.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.tile}>
+          {capsule.phase === 'opened' ? <Ionicons name="lock-open-outline" size={20} color="#FFFFFF" />
+            : capsule.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
+            : <Lock size={20} strokeWidth={2.2} />}
+          {capsule.phase === 'opened' && capsule.cover ? (
+            <Image
+              source={{ uri: capsule.cover.url, cacheKey: capsule.cover.cacheKey }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              cachePolicy="disk"
+              recyclingKey={capsule.cover.cacheKey}
+            />
+          ) : null}
+        </LinearGradient>
+        <View style={styles.text}>
+          <View style={styles.titleRow}>
+            <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3}>{capsule.title}</Text>
+            {capsule.ownerIsPro && <Ionicons name="sparkles" size={13} color={accentColor} />}
+          </View>
+          <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{subtitle}</Text>
+        </View>
+        <AvatarStack members={capsule.members} size={24} max={3} />
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+export default React.memo(CapsuleRow);
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 14,
+    backgroundColor: '#1A1A1A', borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A',
+  },
+  tile: { width: 56, height: 56, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1, minWidth: 0, gap: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  title: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  subtitle: { fontSize: 13, fontWeight: '600', color: '#888888' },
+});

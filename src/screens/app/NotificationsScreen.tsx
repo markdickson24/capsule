@@ -281,7 +281,7 @@ export default function NotificationsScreen() {
           toast.show("Couldn't accept the invite — try again.");
         } else {
           void persistRead(notif);
-          cache.invalidate('capsules', 'profile');
+          cache.invalidate('capsules', 'profile', 'home-invites');
         }
       });
   }
@@ -327,6 +327,7 @@ export default function NotificationsScreen() {
           toast.show("Couldn't decline the invite — try again.");
         } else {
           void persistRead(item);
+          cache.invalidate('home-invites');
         }
       });
   }

@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Animated,
-  TouchableOpacity, RefreshControl, Modal, Pressable, AppState,
+  ScrollView, TouchableOpacity, RefreshControl, Modal, Pressable, AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { haptics } from '../../lib/haptics';
@@ -11,167 +11,27 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
-import { Capsule } from '../../types/database';
 import { AppStackParamList } from '../../types/navigation';
-import { useTheme, type HomeLayout } from '../../context/ThemeContext';
+import { useTheme } from '../../context/ThemeContext';
 import { SkeletonCard } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
-import ProBadge from '../../components/ProBadge';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
-import { useListItemEntrance, useFadeIn } from '../../lib/animations';
+import { useFadeIn } from '../../lib/animations';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
 import { consumeTourPending, tourSeen } from '../../lib/tourStorage';
+import { useHomeCapsules, type HomeCapsuleRow } from '../../hooks/useHomeCapsules';
+import { heroList, sortCapsules, trayOrder } from '../../lib/homeCapsules';
+import { joinCapsuleConfirm } from '../../components/JoinCapsuleConfirm';
+import HomeHeader from '../../components/home/HomeHeader';
+import StatusTray from '../../components/home/StatusTray';
+import NextUnlockHero from '../../components/home/NextUnlockHero';
+import CapsuleRow from '../../components/home/CapsuleRow';
+import { useNow } from '../../components/home/useNow';
 
-type CapsuleWithCountdown = Capsule;
-
-function getTimeLeft(target: string) {
-  const diff = new Date(target).getTime() - Date.now();
-  if (diff <= 0) return { totalMs: 0, daysLeft: 0, hoursLeft: 0, minutesLeft: 0, secondsLeft: 0 };
-  const daysLeft = Math.floor(diff / (1000 * 60 * 60 * 24));
-  const hoursLeft = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-  const minutesLeft = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  const secondsLeft = Math.floor((diff % (1000 * 60)) / 1000);
-  return { totalMs: diff, daysLeft, hoursLeft, minutesLeft, secondsLeft };
-}
-
-const ONE_HOUR_MS = 60 * 60 * 1000;
-
-function CountdownBadge({ unlockAt, status, unlockMode, contributionStartAt, compact = false }: { unlockAt: string; status: string; unlockMode?: string; contributionStartAt?: string | null; compact?: boolean }) {
-  const { accentColor } = useTheme();
-  const notStartedYet = !!contributionStartAt && status !== 'unlocked' && new Date(contributionStartAt) > new Date();
-  // Whichever date is the "active" countdown target right now — reusing one
-  // timeLeft/interval pair for both phases (rather than computing the
-  // pre-start countdown fresh at every render) keeps it live-ticking the
-  // same way the unlock countdown already does, and the `targetDate`
-  // dependency below means the moment notStartedYet flips false (start
-  // date passes), the effect re-runs and immediately recomputes for the
-  // unlock date instead — no stale label in between.
-  const targetDate = notStartedYet ? contributionStartAt! : unlockAt;
-  const [timeLeft, setTimeLeft] = useState(() => getTimeLeft(targetDate));
-
-  useEffect(() => {
-    if (status === 'unlocked') return;
-    // Self-rescheduling tick: per-second once under an hour remains (so minutes
-    // and seconds are live), per-minute when further out. Stops at zero — the
-    // Home-level poll (see HomeScreen) refetches so `status` flips to unlocked.
-    let id: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const t = getTimeLeft(targetDate);
-      setTimeLeft(t);
-      if (t.totalMs <= 0) return;
-      id = setTimeout(tick, t.totalMs < ONE_HOUR_MS ? 1000 : 60_000);
-    };
-    tick();
-    return () => clearTimeout(id);
-  }, [targetDate, status]);
-
-  if (notStartedYet) {
-    const { totalMs, daysLeft, hoursLeft, minutesLeft, secondsLeft } = timeLeft;
-    let label: string;
-    if (totalMs <= 0) label = 'Starting…';
-    else if (daysLeft > 0) label = `Starts in ${daysLeft}d`;
-    else if (hoursLeft > 0) label = `Starts in ${hoursLeft}h`;
-    else if (minutesLeft > 0) label = `Starts in ${minutesLeft}m ${secondsLeft}s`;
-    else label = `Starts in ${secondsLeft}s`;
-    return (
-      <View style={styles.togetherBadge}>
-        <Ionicons name="calendar-outline" size={13} color={accentColor} />
-        <Text style={[styles.togetherBadgeText, { color: accentColor }, styles.badgeTextFit]} maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}> {label}</Text>
-      </View>
-    );
-  }
-
-  if (status === 'unlocked') return (
-    <View style={styles.unlockedBadge}>
-      {/* Grid cards already show the open lock top-left — one lock per box. */}
-      {!compact && <Ionicons name="lock-open-outline" size={13} color="#30D158" />}
-      <Text style={[styles.unlockedBadgeText, styles.badgeTextFit]} maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{compact ? 'Unlocked' : ' Unlocked'}</Text>
-    </View>
-  );
-  // `unlock_at` is a placeholder for proximity capsules (never used to
-  // unlock them — see CLAUDE.md), so a countdown to it is a promise the app
-  // will break. `both` keeps the countdown since its date is real.
-  if (unlockMode === 'proximity') {
-    return (
-      <View style={styles.togetherBadge}>
-        <Ionicons name="people-outline" size={13} color={accentColor} />
-        <Text style={[styles.togetherBadgeText, { color: accentColor }, styles.badgeTextFit]} maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}> Unlocks together</Text>
-      </View>
-    );
-  }
-  const { totalMs, daysLeft, hoursLeft, minutesLeft, secondsLeft } = timeLeft;
-  let label: string;
-  if (totalMs <= 0) label = 'Unlocking…';
-  else if (daysLeft > 0) label = `${daysLeft}d ${hoursLeft}h left`;
-  else if (hoursLeft > 0) label = `${hoursLeft}h ${minutesLeft}m left`;
-  else if (minutesLeft > 0) label = `${minutesLeft}m ${secondsLeft}s left`;
-  else label = `${secondsLeft}s left`;
-  return <Text style={[styles.countdownText, { color: accentColor }, styles.badgeTextFit]} maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>;
-}
-
-function CapsuleCard({ capsule, onPress, onLongPress, index, variant = 'list', innerRef }: { capsule: CapsuleWithCountdown; onPress: () => void; onLongPress?: () => void; index: number; variant?: HomeLayout; innerRef?: (node: any) => void }) {
-  const { accentColor } = useTheme();
-  const isLocked = capsule.status !== 'unlocked';
-  const entrance = useListItemEntrance(index);
-  const isGrid = variant === 'grid';
-  // Same computation as CountdownBadge's notStartedYet — kept in sync so the
-  // badge ("Starts in Nd") and this bottom line ("Starts <date>") always
-  // agree, and both flip to unlock-based copy at the same instant.
-  const contributionStartAt = (capsule as any).contribution_start_at as string | null | undefined;
-  const notStartedYet = !!contributionStartAt && capsule.status !== 'unlocked' && new Date(contributionStartAt) > new Date();
-  const ownerIsPro = (capsule as any).owner?.subscription_tier === 'pro';
-  return (
-    <Animated.View ref={innerRef} collapsable={false} style={[entrance, isGrid && styles.gridCell]}>
-      <TouchableOpacity
-        style={[styles.card, isGrid && styles.cardGrid, !isLocked && { borderColor: `${accentColor}40` }]}
-        onPress={onPress}
-        onLongPress={onLongPress}
-        delayLongPress={400}
-      >
-        <View style={styles.cardTop}>
-          <Ionicons
-            name={isLocked ? 'time-outline' : 'lock-open-outline'}
-            size={isGrid ? 20 : 24}
-            color={isLocked ? '#888888' : '#30D158'}
-          />
-          <View style={styles.cardTopRight}>
-            {!isGrid && ownerIsPro && <ProBadge />}
-            <CountdownBadge unlockAt={capsule.unlock_at} status={capsule.status} unlockMode={capsule.unlock_mode} contributionStartAt={contributionStartAt} compact={isGrid} />
-          </View>
-        </View>
-        <Text style={[styles.cardTitle, isGrid && styles.cardTitleGrid]} numberOfLines={isGrid ? 2 : undefined}>{capsule.title}</Text>
-        {!isGrid && capsule.description ? <Text style={styles.cardDesc} numberOfLines={2}>{capsule.description}</Text> : null}
-        {/* On grid cards Pro is just the sparkles icon in the bottom-right corner,
-            leaving the narrow top row to the countdown so "Starts in 12m 34s"
-            stays legible. List cards keep the full PRO badge up top. */}
-        <View style={[styles.cardDateRow, isGrid && styles.cardDateRowGrid]}>
-          <View style={{ flex: 1 }}>
-            {notStartedYet ? (
-              <Text style={styles.cardDate} numberOfLines={isGrid ? 1 : undefined} adjustsFontSizeToFit={isGrid} minimumFontScale={0.85}>
-                Starts {new Date(contributionStartAt!).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-              </Text>
-            ) : isLocked && capsule.unlock_mode === 'proximity' ? (
-              <Text style={styles.cardDate} numberOfLines={isGrid ? 1 : undefined} adjustsFontSizeToFit={isGrid} minimumFontScale={0.85}>Unlocks when you're all together</Text>
-            ) : (
-              <Text style={styles.cardDate} numberOfLines={isGrid ? 1 : undefined} adjustsFontSizeToFit={isGrid} minimumFontScale={0.85}>
-                {isLocked ? 'Unlocks' : 'Unlocked'} {new Date(capsule.unlock_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-              </Text>
-            )}
-          </View>
-          {isGrid && ownerIsPro && (
-            <Ionicons name="sparkles" size={14} color={accentColor} accessibilityLabel="Pro" accessible />
-          )}
-        </View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-function ArchivedCard({ capsule, onPress, onRestore }: { capsule: CapsuleWithCountdown; onPress: () => void; onRestore: () => void }) {
+function ArchivedCard({ capsule, onPress, onRestore }: { capsule: HomeCapsuleRow; onPress: () => void; onRestore: () => void }) {
   return (
     <TouchableOpacity style={styles.archivedCard} onPress={onPress}>
       <View style={styles.archivedCardInner}>
@@ -244,20 +104,21 @@ function GroupsSection({ groups, onCreatePress, onGroupPress }: {
 }
 
 export default function HomeScreen() {
-  const { accentColor, onAccentColor, homeLayout, setHomeLayout } = useTheme();
+  const { accentColor, onAccentColor } = useTheme();
   const { startTour } = useTour();
   const capsuleCardRef = useTourTarget('capsule-card');
   const scanRef = useTourTarget('home-scan');
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [refreshing, setRefreshing] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [sort, setSort] = useState<'newest' | 'soonest'>('newest');
   // Capsules optimistically hidden from the Archived section while their
   // restore RPC is in flight — re-shown (with a toast) if it fails.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
   // Long-press context menu (Open / Edit / Archive) — was previously a
   // hidden, owner-only-with-no-affordance long-press straight to EditCapsule.
   // Any card can open it now; Edit only shows for the owner pre-unlock.
-  const [menuCapsule, setMenuCapsule] = useState<CapsuleWithCountdown | null>(null);
+  const [menuCapsule, setMenuCapsule] = useState<HomeCapsuleRow | null>(null);
   const headerAnim = useFadeIn(0, 250);
 
   const userId = sessionStore.get()?.user?.id ?? null;
@@ -267,35 +128,30 @@ export default function HomeScreen() {
     listMyGroups,
   );
 
-  const { data: allCapsules, loading, refresh } = useCachedFetch<CapsuleWithCountdown[]>(
-    'capsules',
-    async () => {
-      const session = sessionStore.get();
-      if (!session) return [];
+  const { rows: allCapsules, capsules, archived, invites, loading, refresh } = useHomeCapsules();
+  const archivedCapsules = archived.filter(c => !restoringIds.has(c.id));
 
-      // archived_at comes from THIS USER's capsule_members row, not the
-      // capsule — archiving is per-member ("hide from my feed"), so one
-      // member archiving never changes what other members see.
-      const { data, error } = await supabase
-        .from('capsule_members')
-        .select('capsule_id, archived_at, capsules(id, owner_id, title, description, status, unlock_at, unlock_mode, contribution_start_at, owner:users!capsules_owner_id_fkey(subscription_tier))')
-        .eq('user_id', session.user.id)
-        .not('joined_at', 'is', null);
+  // Minute resolution is enough out here; the hero runs its own faster clock
+  // so a last-day countdown doesn't re-render the whole list every second.
+  const now = useNow(60_000);
+  const tray = useMemo(() => trayOrder(capsules, now), [capsules, now]);
+  const heroes = useMemo(() => heroList(capsules, now), [capsules, now]);
+  const sorted = useMemo(() => sortCapsules(capsules, sort), [capsules, sort]);
 
-      if (error || !data) return [];
-
-      return data
-        .map((row: any) => (row.capsules ? { ...row.capsules, archived_at: row.archived_at } : null))
-        .filter(Boolean);
-    },
+  const openCapsule = useCallback(
+    (capsuleId: string) => navigation.navigate('CapsuleDetail', { capsuleId }),
+    [navigation],
   );
-
-  const capsules = (allCapsules ?? []).filter(c => !c.archived_at);
-  // allCapsules is already scoped to joined membership (the query above
-  // filters on joined_at is not null), and archived_at is the user's own
-  // member-row flag — so this section is exactly the capsules this user
-  // personally archived.
-  const archivedCapsules = (allCapsules ?? []).filter(c => c.archived_at && !restoringIds.has(c.id));
+  const openMenu = useCallback((capsuleId: string) => {
+    const row = allCapsules?.find(c => c.id === capsuleId);
+    if (!row) return;
+    haptics.light();
+    setMenuCapsule(row);
+  }, [allCapsules]);
+  const openCreate = () => navigation.navigate('Tabs', { screen: 'Create' });
+  const openCamera = (capsuleId: string) =>
+    navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } });
+  const openScanner = () => navigation.navigate('QRScanner');
 
   // Fire the one-time new-user tour the first time Home loads after onboarding.
   useEffect(() => {
@@ -394,78 +250,55 @@ export default function HomeScreen() {
       });
   }
 
+  const header = <HomeHeader onCreate={openCreate} onScan={openScanner} scanRef={scanRef} />;
+
   if (loading) {
-    if (timedOut) {
-      return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-          <RetryPrompt onRetry={() => { resetTimeout(); refresh(true); }} />
-        </SafeAreaView>
-      );
-    }
     return (
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-        <View style={styles.header}>
-          <View style={{ width: 160, height: 28, borderRadius: 8, backgroundColor: '#1A1A1A' }} />
-        </View>
-        <View style={styles.list}>
-          <SkeletonCard />
-          <SkeletonCard />
-          <SkeletonCard />
-        </View>
+        {timedOut ? (
+          <RetryPrompt onRetry={() => { resetTimeout(); refresh(true); }} />
+        ) : (
+          <>
+            {header}
+            <View style={styles.skeletons}>
+              <SkeletonCard />
+              <SkeletonCard />
+              <SkeletonCard />
+            </View>
+          </>
+        )}
       </SafeAreaView>
     );
   }
 
+  const statusTray = (
+    <StatusTray
+      invites={invites}
+      capsules={tray}
+      now={now}
+      onPressInvite={id => { void joinCapsuleConfirm.request(id); }}
+      onPressCapsule={openCapsule}
+      onLongPressCapsule={openMenu}
+    />
+  );
+  const groupsSection = (
+    <GroupsSection
+      groups={groups ?? null}
+      onCreatePress={() => navigation.navigate('CreateGroup')}
+      onGroupPress={id => navigation.navigate('GroupDetail', { groupId: id })}
+    />
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <Animated.View style={[styles.header, headerAnim]}>
-        <Text style={styles.title}>My Capsules</Text>
-        {capsules.length > 0 && <Text style={styles.count}>{capsules.length} total</Text>}
-        <View style={styles.headerRight}>
-          {capsules.length > 0 && (
-            <View style={styles.layoutToggle}>
-              {(['list', 'grid'] as const).map(opt => {
-                const active = homeLayout === opt;
-                return (
-                  <TouchableOpacity
-                    key={opt}
-                    style={[styles.layoutBtn, active && { backgroundColor: `${accentColor}26` }]}
-                    onPress={() => { haptics.selection(); setHomeLayout(opt); }}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel={opt === 'list' ? 'List view' : 'Grid view'}
-                    accessibilityState={{ selected: active }}
-                  >
-                    <Ionicons
-                      name={opt === 'list' ? 'reorder-four-outline' : 'grid-outline'}
-                      size={18}
-                      color={active ? accentColor : '#666666'}
-                    />
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-          <TouchableOpacity
-            ref={scanRef}
-            onPress={() => navigation.navigate('QRScanner')}
-            hitSlop={8}
-            style={styles.scanBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Scan QR code to join a capsule"
-          >
-            <Ionicons name="qr-code-outline" size={22} color="#666666" />
-          </TouchableOpacity>
-        </View>
-      </Animated.View>
+      <Animated.View style={headerAnim}>{header}</Animated.View>
 
       {capsules.length === 0 && archivedCapsules.length === 0 ? (
-        <View style={styles.emptyOuter}>
-          <GroupsSection
-            groups={groups ?? null}
-            onCreatePress={() => navigation.navigate('CreateGroup')}
-            onGroupPress={id => navigation.navigate('GroupDetail', { groupId: id })}
-          />
+        <ScrollView
+          contentContainerStyle={styles.emptyOuter}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        >
+          {invites.length > 0 && statusTray}
           <View style={styles.empty}>
             <View style={styles.emptyArt}>
               <View style={styles.emptyArtBack}><Ionicons name="camera-outline" size={52} color="#FFFFFF" /></View>
@@ -478,40 +311,62 @@ export default function HomeScreen() {
             </Text>
             <TouchableOpacity
               style={[styles.emptyBtn, { backgroundColor: accentColor }]}
-              onPress={() => navigation.navigate('Tabs', { screen: 'Create' })}
+              onPress={openCreate}
             >
               <Text style={[styles.emptyBtnText, { color: onAccentColor }]}>Create a Capsule</Text>
             </TouchableOpacity>
           </View>
-        </View>
+          {groupsSection}
+        </ScrollView>
       ) : (
         <FlatList
-          key={homeLayout}
-          data={capsules}
-          keyExtractor={(item) => item.id}
-          numColumns={homeLayout === 'grid' ? 2 : 1}
-          columnWrapperStyle={homeLayout === 'grid' ? styles.gridRow : undefined}
+          data={sorted}
+          keyExtractor={item => item.id}
           renderItem={({ item, index }) => (
-            <CapsuleCard
-              capsule={item}
-              index={index}
-              variant={homeLayout}
-              innerRef={index === 0 ? capsuleCardRef : undefined}
-              onPress={() => navigation.navigate('CapsuleDetail', { capsuleId: item.id })}
-              onLongPress={() => { haptics.light(); setMenuCapsule(item); }}
-            />
+            <View style={styles.row}>
+              <CapsuleRow
+                capsule={item}
+                now={now}
+                index={index}
+                innerRef={index === 0 && heroes.length === 0 ? capsuleCardRef : undefined}
+                onPress={openCapsule}
+                onLongPress={openMenu}
+              />
+            </View>
           )}
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
           ListHeaderComponent={
-            <GroupsSection
-              groups={groups ?? null}
-              onCreatePress={() => navigation.navigate('CreateGroup')}
-              onGroupPress={id => navigation.navigate('GroupDetail', { groupId: id })}
-            />
+            <>
+              {(tray.length > 0 || invites.length > 0) && statusTray}
+              <NextUnlockHero
+                capsules={heroes}
+                onPress={openCapsule}
+                onLongPress={openMenu}
+                onAdd={openCamera}
+                onCreate={openCreate}
+                innerRef={heroes.length > 0 ? capsuleCardRef : undefined}
+              />
+              {capsules.length > 0 && (
+                <View style={styles.listHeader}>
+                  <Text style={styles.listTitle}>All capsules</Text>
+                  <TouchableOpacity
+                    onPress={() => { haptics.selection(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sorted by ${sort}`}
+                    accessibilityHint={`Sorts by ${sort === 'newest' ? 'soonest' : 'newest'} instead`}
+                  >
+                    <Text style={styles.sortLabel}>{sort === 'newest' ? 'Newest' : 'Soonest'}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </>
           }
           ListFooterComponent={
-            archivedCapsules.length > 0 ? (
+            <>
+            {groupsSection}
+            {archivedCapsules.length > 0 && (
               <View style={styles.archivedSection}>
                 <TouchableOpacity style={styles.archivedHeader} onPress={() => setShowArchived(v => !v)}>
                   <Ionicons name="archive-outline" size={16} color="#555555" />
@@ -527,7 +382,8 @@ export default function HomeScreen() {
                   />
                 ))}
               </View>
-            ) : null
+            )}
+            </>
           }
         />
       )}
@@ -583,14 +439,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  header: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
-  scanBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
-  count: { fontSize: 14, color: '#888888' },
-  layoutToggle: { flexDirection: 'row', gap: 2, backgroundColor: '#1A1A1A', borderRadius: 10, padding: 3 },
-  layoutBtn: { padding: 6, borderRadius: 8 },
-  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, paddingHorizontal: 40 },
+  empty: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 16, paddingHorizontal: 40, paddingVertical: 32 },
   emptyArt: { flexDirection: 'row', marginBottom: 8 },
   emptyArtBack: { transform: [{ rotate: '-12deg' }, { translateX: 18 }, { translateY: 8 }], opacity: 0.5 },
   emptyArtMid: { transform: [{ rotate: '6deg' }], opacity: 0.7, zIndex: 1 },
@@ -599,46 +448,21 @@ const styles = StyleSheet.create({
   emptySubtext: { fontSize: 15, color: '#888888', textAlign: 'center', lineHeight: 22 },
   emptyBtn: { marginTop: 8, backgroundColor: '#FF6B35', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32 },
   emptyBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
-  list: { paddingHorizontal: 16, paddingBottom: 32, gap: 12 },
-  card: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 16,
-    padding: 20,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
+  skeletons: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
+  // Clears the camera button, which rises above the tab bar.
+  list: { paddingTop: 12, paddingBottom: 48 },
+  row: { paddingHorizontal: 16, marginBottom: 10 },
+  listHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 16, marginTop: 18, marginBottom: 10,
   },
-  cardGrid: { flex: 1, padding: 14, gap: 6, minHeight: 116 },
-  gridCell: { flex: 1 },
-  gridRow: { gap: 12 },
-  cardTitleGrid: { fontSize: 15 },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  // flexShrink + minWidth 0 let the badge cluster give way on a half-width grid
-  // card; the countdown/badge text then fits itself (numberOfLines 1 +
-  // adjustsFontSizeToFit) instead of running past the card edge.
-  cardTopRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 1, minWidth: 0 },
-  countdownText: { fontSize: 13, fontWeight: '700', color: '#FF6B35' },
-  unlockedBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 },
-  badgeTextFit: { flexShrink: 1, minWidth: 0 },
-  unlockedBadgeText: { fontSize: 13, fontWeight: '700', color: '#30D158' },
-  togetherBadge: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 },
-  togetherBadgeText: { fontSize: 13, fontWeight: '700' },
-  cardTitle: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
-  cardDesc: { fontSize: 14, color: '#888888', lineHeight: 20 },
-  cardDate: { fontSize: 12, color: '#888888' },
-  cardDateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  // Grid cards in a row share a height; pinning the date line to the bottom keeps
-  // it level across them whether the title takes one line or two.
-  cardDateRowGrid: { marginTop: 'auto' },
-  emptyOuter: { flex: 1 },
-  // Rendered as the list's ListHeaderComponent, which already sits inside
-  // styles.list's 16pt padding. Bleed back out to the screen edge so the header
-  // can align with the 24pt page title and the cards/prompt with the 16pt
-  // capsule cards (and the horizontal group strip scrolls edge to edge).
-  groupsSection: { marginBottom: 8, marginHorizontal: -16 },
+  listTitle: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
+  sortLabel: { fontSize: 14, fontWeight: '600', color: '#888888' },
+  emptyOuter: { flexGrow: 1, paddingTop: 12, paddingBottom: 48 },
+  groupsSection: { marginTop: 14, marginBottom: 8 },
   groupsHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 24, marginBottom: 10,
+    paddingHorizontal: 16, marginBottom: 10,
   },
   groupsTitle: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
   groupsAddBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -661,7 +485,7 @@ const styles = StyleSheet.create({
   groupCardBadge: { alignSelf: 'flex-start', borderRadius: 6, paddingVertical: 2, paddingHorizontal: 6 },
   groupCardBadgeText: { fontSize: 11, fontWeight: '700' },
   groupCardCount: { fontSize: 11, color: '#888888' },
-  archivedSection: { marginTop: 8, marginHorizontal: 0 },
+  archivedSection: { marginTop: 8, marginHorizontal: 16 },
   archivedHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     paddingVertical: 12, paddingHorizontal: 4,
