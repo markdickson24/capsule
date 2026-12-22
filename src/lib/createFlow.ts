@@ -195,7 +195,7 @@ function daysBetween(from: Date, to: Date): number {
 export function opensLine(d: CreateDraft, now: Date): { title: string; sub: string } {
   if (d.unlockMode === 'proximity') return { title: TOGETHER, sub: 'Opens once everyone is in the same place' };
   const title = `${WEEKDAYS[d.unlockAt.getDay()]}, ${dayAndTime(d.unlockAt, now)}`;
-  if (d.unlockMode === 'both') return { title, sub: 'Then once everyone is in the same place' };
+  if (d.unlockMode === 'both') return { title, sub: 'Then once you’re all together' };
   const match = suggestionAt(d, allSuggestions(d.occasion, d.eventDay, now));
   if (match) return { title, sub: match.caption };
   const days = daysBetween(now, d.unlockAt);

@@ -104,7 +104,7 @@ assert.equal(opensLine({ ...wed, unlockAt: at(2026, 12, 23, 15) }, now).sub, 'To
 assert.equal(opensLine({ ...wed, unlockAt: at(2027, 12, 26, 19) }, now).title, 'Sunday, Dec 26, 2027 · 7:00 PM');
 assert.deepEqual(opensLine({ ...wed, unlockMode: 'proximity' }, now),
   { title: 'When you’re together', sub: 'Opens once everyone is in the same place' });
-assert.equal(opensLine({ ...wed, unlockMode: 'both' }, now).sub, 'Then once everyone is in the same place');
+assert.equal(opensLine({ ...wed, unlockMode: 'both' }, now).sub, 'Then once you’re all together');
 
 // Short form for the sealed card; it reads the real clock for the year.
 const year = new Date().getFullYear();

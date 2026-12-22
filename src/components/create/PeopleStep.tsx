@@ -50,7 +50,7 @@ function subtitle(d: CreateDraft): string {
   // Without surprise mode only the owner gets to look early.
   if (!d.surprise) return `${add} Only you can peek before it opens.`;
   if (d.unlockMode === 'proximity') return `${add} Nobody sees a thing until you're all together.`;
-  if (d.unlockMode === 'both') return `${add} Nobody sees a thing before ${day(d.unlockAt)}, when you're all together.`;
+  if (d.unlockMode === 'both') return `${add} Nobody sees a thing before ${day(d.unlockAt)}, and only once you're all together.`;
   return `${add} Nobody sees a thing before ${day(d.unlockAt)}.`;
 }
 
