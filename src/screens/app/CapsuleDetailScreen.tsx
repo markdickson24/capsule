@@ -9,6 +9,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
@@ -26,7 +27,7 @@ import { presentPaywall } from '../../lib/purchases';
 import { pickerErrorMessage, isICloudPickerError } from '../../lib/mediaErrors';
 import { exportCapsule, isExportSupported, ExportItem } from '../../lib/exportCapsule';
 import { mergeCapsuleUpdate } from '../../lib/mergeCapsuleUpdate';
-import { fetchAwardsData } from '../../lib/awardsData';
+import { capsuleQuery } from '../../lib/capsuleFetch';
 import { paletteFor } from '../../lib/homeCapsules';
 import { heroButtonsTop, heroHeight, heroStatsTop } from '../../lib/capsuleHero';
 import { chipText, createFlipQueue, dayAndTime, FlipQueue, gridHeading, mainAction, visibleTiles } from '../../lib/capsuleScreen';
@@ -127,6 +128,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   // Dismissal persists per capsule. Native-only and Pro-gated below.
   const { isPro, loading: entitlementsLoading } = useEntitlements();
   const [proNudgeDismissed, setProNudgeDismissed] = useState(true); // hidden until the async read resolves
+  const proNudgeAtStart = useRef<boolean | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState({ done: 0, total: 0 });
   // Set true by the export modal's Cancel; exportCapsule polls it per file boundary.
@@ -216,9 +218,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     return () => clearTimeout(id);
   }, [navigation, fromCard]);
   const closingRef = useRef(false);
+  const lookRef = useRef<CapsuleLook | null>(cardLook);
   function goBack() {
     if (closingRef.current) return;
-    closingRef.current = !!fromCard && capsuleMorph.close(capsuleId, () => navigation.goBack());
+    closingRef.current = !!fromCard && capsuleMorph.close(capsuleId, lookRef.current, () => navigation.goBack());
     // The native screen needs the new animation before it's removed.
     if (closingRef.current) navigation.setOptions({ animation: 'none' });
     else navigation.goBack();
@@ -244,19 +247,16 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
   // The locked screen's "awards" number; once opened the awards hook has it.
   async function refreshAwardsCount() {
-    const data = await fetchAwardsData(capsuleId, sessionStore.get()?.user.id).catch(() => null);
+    const data = await capsuleQuery('awards', capsuleId).catch(() => null);
     if (data) setLockedAwards(data.categories.filter(c => c.status === 'live' || c.is_default).length);
   }
 
   // Load the per-capsule Pro-nudge dismissal flag. Starts hidden (true) and
   // only reveals the nudge if this capsule hasn't been dismissed before.
-  useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem(`cap_pro_nudge_dismissed:${capsuleId}`)
-      .then(v => { if (active) setProNudgeDismissed(v === '1'); })
-      .catch(() => { if (active) setProNudgeDismissed(false); });
-    return () => { active = false; };
-  }, [capsuleId]);
+  async function readProNudge() {
+    const v = await AsyncStorage.getItem(`cap_pro_nudge_dismissed:${capsuleId}`).catch(() => null);
+    setProNudgeDismissed(v === '1');
+  }
 
   function dismissProNudge() {
     setProNudgeDismissed(true);
@@ -314,9 +314,9 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
   }
 
-  async function fetchPhotos(force = false) {
-    supabase
-      .rpc('my_capsule_media_count', { p_capsule_id: capsuleId })
+  /** `onRows` runs once the number of items is known, before their URLs are signed. */
+  async function fetchPhotos(force = false, onRows?: () => void) {
+    capsuleQuery('mine', capsuleId, force)
       .then(({ data, error }) => {
         if (typeof data === 'number') setMyCount(data);
         else if (error) reportError(error, { where: 'CapsuleDetail.myMediaCount', extra: { capsuleId } });
@@ -329,12 +329,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     // local cache.invalidate.
     const mediaCacheKey = `media:${capsuleId}`;
     let mediaData = force ? null : cache.get<any[]>(mediaCacheKey, MEDIA_CACHE_TTL);
+    // Alongside the rows, not after them: a locked capsule always needs it.
+    const total = mediaData?.length ? null : capsuleQuery('count', capsuleId, force);
     if (!mediaData) {
-      const { data } = await supabase
-        .from('media')
-        .select('id, storage_key, alt_storage_key, thumbnail_key, uploader_id, uploaded_at, media_type, caption')
-        .eq('capsule_id', capsuleId)
-        .order('uploaded_at', { ascending: false });
+      const { data } = await capsuleQuery('media', capsuleId, force);
       mediaData = data ?? [];
       cache.set(mediaCacheKey, mediaData);
     }
@@ -345,12 +343,13 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       setMediaCount(mediaData.length);
     } else {
       // Zero rows is ambiguous: genuinely empty, or RLS is hiding them
-      // (locked surprise-mode capsule, owner included). The RPC is the only
-      // way to tell them apart, so it's only worth calling in this case.
-      supabase
-        .rpc('capsule_media_count', { p_capsule_id: capsuleId })
-        .then(({ data }) => { if (typeof data === 'number') setMediaCount(data); });
+      // (locked surprise-mode capsule, owner included). Waited for, so the
+      // screen never says "Nothing sealed yet" first.
+      const count = await total;
+      if (typeof count?.data === 'number') setMediaCount(count.data);
     }
+
+    onRows?.();
 
     // Hide media uploaded by users this person has blocked.
     const visibleMedia = mediaData.filter((m: any) => !blockStore.has(m.uploader_id));
@@ -490,13 +489,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
     // fetchPhotos() only needs capsuleId, so it runs in the same wave instead
     // of being awaited afterward.
-    const [capsuleRes, membersRes] = await Promise.all([
-      supabase.from('capsules').select('id, owner_id, title, description, status, unlock_at, unlocked_at, unlock_mode, owner_preview_locked, contribution_lock_at, contribution_start_at, created_at, archived_at, occasion, cover_key, superlative_voting_closes_at, superlative_voting_finalized_at, live_activity_enabled, owner:users!capsules_owner_id_fkey(subscription_tier)').eq('id', capsuleId).single(),
-      supabase
-        .from('capsule_members')
-        .select('user_id, role, joined_at, archived_at, checkin_at, live_activity_override, users(display_name, avatar_url)')
-        .eq('capsule_id', capsuleId),
-      fetchPhotos(),
+    const [[capsuleRes, membersRes]] = await Promise.all([
+      capsuleQuery('core', capsuleId),
+      // The rest of it fills the grid in place.
+      new Promise<void>((resolve, reject) => { fetchPhotos(false, resolve).then(resolve, reject); }),
     ]);
 
     if (capsuleRes.error) {
@@ -520,10 +516,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     if (cached) {
       if (cached.capsule) { setCapsule(cached.capsule); prevStatusRef.current = cached.capsule.status; }
       if (cached.members) setMembers(cached.members as MemberRow[]);
-      setLoading(false);
+      readProNudge().then(() => setLoading(false));
       load();
     } else {
-      load().finally(() => setLoading(false));
+      Promise.all([load(), readProNudge()]).finally(() => setLoading(false));
     }
     refreshAwardsCount();
   }, [capsuleId]);
@@ -921,7 +917,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   }
 
   const phase = awards.phase;
-  const action = mainAction({ opened, canUpload, notStarted: notStartedYet, role: myRole, phase });
+  const action = mainAction({ opened, canUpload, notStarted: notStartedYet, role: myRole, phase, noAwards: awards.empty });
 
   function onMain() {
     if (action.kind === 'add') setShowAdd(true);
@@ -964,6 +960,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const look: CapsuleLook | null = capsule || cardLook
     ? { colors: paletteFor(capsuleId).hero, icon: opened ? 'opened' : 'lock', cover }
     : null;
+  lookRef.current = look;
   const lockedLook = capsule ? !opened : !!cardLook && cardLook.icon !== 'opened';
 
   const heroLayer = (
@@ -990,7 +987,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       accessibilityRole="button"
       accessibilityLabel="Back"
     >
-      <ChevronLeft size={20} color="#FFFFFF" />
+      <ChevronLeft size={20} color="#FFFFFF" strokeWidth={2} />
     </PressableScale>
   );
 
@@ -1031,8 +1028,11 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const showInviteNudge = !!justCreated && !inviteNudgeDismissed && members.length === 1;
   // !entitlementsLoading: don't pitch Pro to someone whose tier we haven't
   // resolved. !revealed: nothing may move during the reveal.
-  const showProNudge = Platform.OS !== 'web' && isOwner && !entitlementsLoading && !isPro && opened
+  const proNudgeDue = Platform.OS !== 'web' && isOwner && !entitlementsLoading && !isPro && opened
     && !proNudgeDismissed && !revealed;
+  // Settled as the screen first appears: turning up later would push the photos down.
+  proNudgeAtStart.current ??= proNudgeDue;
+  const showProNudge = proNudgeDue && proNudgeAtStart.current;
   const uploadTiles = canSeePhotos ? uploadTasks : uploadTasks.filter(t => t.status === 'failed');
 
   const people: Person[] = members.map(m => ({
@@ -1092,7 +1092,6 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
             />
           </View>
         </View>
-      </Enter>
 
       {!opened && capsule.unlock_mode !== 'time' && (
         <View style={styles.extra}>
@@ -1219,6 +1218,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
           ) : null}
         </View>
       </View>
+      </Enter>
     </View>
   );
 
@@ -1260,6 +1260,16 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         )}
       />
 
+      {/* Keeps the clock and buttons readable once bright photos are under them. */}
+      <Animated.View
+        style={[styles.topFade, { height: insets.top + 56, opacity: scrollY.interpolate({
+          inputRange: [heroHeight(insets.top) * 0.4, heroHeight(insets.top) * 0.8], outputRange: [0, 1], extrapolate: 'clamp',
+        }) }]}
+        pointerEvents="none"
+      >
+        <LinearGradient colors={['rgba(10,10,10,0.8)', 'rgba(10,10,10,0)']} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+
       {backButton}
       {showMore && (
         <PressableScale
@@ -1269,7 +1279,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
           accessibilityRole="button"
           accessibilityLabel="More options"
         >
-          <More size={20} color="#FFFFFF" />
+          <More size={20} color="#FFFFFF" strokeWidth={2} />
         </PressableScale>
       )}
 
@@ -1429,6 +1439,7 @@ function Nudge({ icon, title, sub, button, accent, onAccent, onPress, onDismiss,
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
   heroLayer: { position: 'absolute', top: 0, left: 0, right: 0 },
+  topFade: { position: 'absolute', top: 0, left: 0, right: 0 },
   topButton: {
     position: 'absolute', width: 44, height: 44, borderRadius: 22,
     backgroundColor: 'rgba(10,10,10,0.6)', alignItems: 'center', justifyContent: 'center',

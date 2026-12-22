@@ -15,15 +15,19 @@ export function mainAction(a: {
   notStarted: boolean;
   role: string | null;
   phase: AwardsPhaseName;
+  /** Voting is open but nobody has suggested anything. */
+  noAwards?: boolean;
 }): MainAction {
   const add: MainAction = { kind: 'add', label: 'Add photos', disabled: false, icon: 'camera' };
+  const suggest: MainAction = { kind: 'suggest', label: 'Suggest an award', disabled: false, icon: 'trophy' };
   if (a.opened) {
+    if (a.phase === 'voting' && a.noAwards) return suggest;
     if (a.phase === 'voting') return { kind: 'vote', label: 'Vote on awards', disabled: false, icon: 'trophy' };
     if (a.phase === 'counting') return { kind: 'counting', label: 'Counting votes', disabled: true, icon: 'trophy' };
     if (a.phase === 'winners') return { kind: 'winners', label: 'See winners', disabled: false, icon: 'trophy' };
     // No awards at all: adding stays the main thing while the capsule takes
     // uploads, otherwise the button is the way into suggesting one.
-    return a.canUpload ? add : { kind: 'suggest', label: 'Suggest an award', disabled: false, icon: 'trophy' };
+    return a.canUpload ? add : suggest;
   }
   if (a.canUpload) return add;
   if (a.notStarted) return { kind: 'notStarted', label: 'Not started yet', disabled: true, icon: 'lock' };

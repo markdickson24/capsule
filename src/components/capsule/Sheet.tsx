@@ -3,6 +3,7 @@ import { Animated, Modal, PanResponder, Platform, Pressable, StyleSheet, Text, u
 import { SafeAreaProvider, useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { EASE_OUT, reduceMotion, springTo } from '../../lib/motion';
 import PressableScale from '../PressableScale';
+import ToastHost from '../ToastHost';
 import { Close } from './CapsuleIcons';
 
 /**
@@ -98,6 +99,8 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
             {children}
           </Body>
         </View>
+        {/* The app's own toasts are behind this Modal. */}
+        {visible && <ToastHost />}
         {overlay}
       </SafeAreaProvider>
     </Modal>

@@ -14,7 +14,7 @@ import { proGateHit } from '../../lib/proGate';
 import { toast } from '../../lib/toast';
 import { reportError } from '../../lib/sentry';
 import { takenSpots } from '../../lib/capsulePeople';
-import { Avatar } from '../../screens/app/ProfileScreen';
+import { Avatar } from './AwardsParts';
 import PressableScale from '../PressableScale';
 import Sheet, { SheetClose } from './Sheet';
 import { SheetDivider } from './SheetRow';
@@ -263,7 +263,7 @@ function Body({
               <React.Fragment key={u.id}>
                 {i > 0 && <SheetDivider />}
                 <View style={styles.row}>
-                  <Avatar url={u.avatar_url} name={u.display_name} size={44} />
+                  <Avatar member={{ id: u.id, name: u.display_name, avatarUrl: u.avatar_url }} size={44} fontSize={18} />
                   <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{u.display_name}</Text>
                   <PressableScale
                     style={[styles.invite, { backgroundColor: accentColor }]}

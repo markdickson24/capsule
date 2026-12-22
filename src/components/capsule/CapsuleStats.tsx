@@ -19,7 +19,7 @@ function Stat({ name, value, onPress, chevron, innerRef }: {
     <>
       <View style={styles.number}>
         <RollingText text={value === null ? '–' : String(value)} style={styles.value} distance={16} maxFontSizeMultiplier={1.3} />
-        {chevron ? <ChevronRight size={16} color="#FFFFFF" /> : null}
+        {chevron ? <ChevronRight size={16} color="#FFFFFF" strokeWidth={2} /> : null}
       </View>
       <Text style={styles.label} maxFontSizeMultiplier={1.3}>{label}</Text>
     </>

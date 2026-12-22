@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Person, ROLE_LABEL, peopleSummary, sortPeople, spotsLine } from '../../lib/capsulePeople';
-import { Avatar } from '../../screens/app/ProfileScreen';
+import { Avatar } from './AwardsParts';
 import PressableScale from '../PressableScale';
 import ProBadge from '../ProBadge';
 import Sheet from './Sheet';
@@ -53,7 +53,7 @@ export default function PeopleSheet({ visible, onClose, people, limit, isOwner, 
             accessibilityLabel={`${item.name}, ${item.joined ? ROLE_LABEL[item.role] : 'Invited'}${item.checkedIn ? ', checked in' : ''}`}
           >
             <View style={!item.joined && styles.dimmed}>
-              <Avatar url={item.avatarUrl} name={item.name} size={44} />
+              <Avatar member={item} size={44} fontSize={18} />
             </View>
             <View style={styles.text}>
               <View style={styles.nameRow}>

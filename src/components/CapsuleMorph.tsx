@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HERO_FADE, HERO_LOCKED_FADE, heroHeight } from '../lib/capsuleHero';
+import { prefetchCapsule } from '../lib/capsuleFetch';
 import { paletteFor } from '../lib/homeCapsules';
 import { EASE_OUT, reduceMotion, SPRING } from '../lib/motion';
 import { clipTracks, onScreen, pictureStart, Rect, STOPS } from '../lib/morphMath';
@@ -39,7 +40,7 @@ type Run = { origin: Origin; from: Rect | null; closing: boolean; swap: () => vo
 /** Into the opening, when the page behind the picture is opaque. */
 const COVERED_MS = 270;
 /** Into the opening, when the spring has all but arrived. */
-const SETTLED_MS = 450;
+const SETTLED_MS = 390;
 
 /** 0 = Home in place, 1 = stepped back. */
 const backdrop = new Animated.Value(0);
@@ -51,7 +52,7 @@ export const backdropStyle = {
 type Host = {
   play: (origin: Origin, swap: () => void) => void;
   remember: (origin: Origin) => void;
-  reverse: (capsuleId: string, swap: () => void) => boolean;
+  reverse: (capsuleId: string, look: CapsuleLook | null, swap: () => void) => boolean;
   arrived: () => void;
   look: (capsuleId: string) => CapsuleLook | null;
 };
@@ -74,6 +75,7 @@ function landing(origin: Origin): CapsuleLook {
 export const capsuleMorph = {
   /** Calls `navigate` when the screen should be pushed; `true` = without its own animation. */
   open(capsuleId: string, origin: MorphOrigin, navigate: (fromCard: boolean) => void) {
+    prefetchCapsule(capsuleId);
     const from = host ? measure(origin.node) : null;
     if (!host || !from) { navigate(false); return; }
     const full = { ...origin, capsuleId, from };
@@ -81,9 +83,12 @@ export const capsuleMorph = {
     if (reduceMotion()) { host.remember(full); navigate(true); return; }
     host.play(full, () => navigate(true));
   },
-  /** False when this capsule wasn't the last one opened from a card. */
-  close(capsuleId: string, goBack: () => void): boolean {
-    return !!host?.reverse(capsuleId, goBack);
+  /**
+   * `look` is what the screen shows now: its photo can load, change or unlock
+   * after the card was tapped. False when this capsule wasn't the last one opened from a card.
+   */
+  close(capsuleId: string, look: CapsuleLook | null, goBack: () => void): boolean {
+    return !!host?.reverse(capsuleId, look, goBack);
   },
   /** The capsule screen is laid out: uncover it. */
   arrived() { host?.arrived(); },
@@ -113,9 +118,10 @@ export function CapsuleMorphHost() {
         start({ origin, from: origin.from, closing: false, swap });
       },
       remember: origin => { last.current = origin; },
-      reverse: (capsuleId, swap) => {
-        const origin = last.current;
-        if (running.current || origin?.capsuleId !== capsuleId) return false;
+      reverse: (capsuleId, look, swap) => {
+        const opened = last.current;
+        if (running.current || opened?.capsuleId !== capsuleId) return false;
+        const origin = look ? { ...opened, cover: look.cover, icon: look.icon === 'opened' ? look.icon : opened.icon } : opened;
         // Once the caller has turned the screen's own animation off.
         if (reduceMotion()) { setTimeout(swap, 30); return true; }
         const now = measure(origin.node);

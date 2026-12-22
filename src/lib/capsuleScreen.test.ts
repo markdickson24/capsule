@@ -14,6 +14,8 @@ assert.equal(mainAction({ ...base, role: 'viewer' }).kind, 'viewOnly');
 assert.equal(mainAction(base).label, 'Uploads closed');
 // Opened: the awards button follows the voting phase even if uploads are still allowed.
 assert.equal(mainAction({ ...base, opened: true, canUpload: true, phase: 'voting' }).label, 'Vote on awards');
+// Voting open on an empty list: there is nothing to vote on yet.
+assert.equal(mainAction({ ...base, opened: true, canUpload: true, phase: 'voting', noAwards: true }).label, 'Suggest an award');
 assert.equal(mainAction({ ...base, opened: true, phase: 'counting' }).disabled, true);
 assert.equal(mainAction({ ...base, opened: true, phase: 'winners' }).label, 'See winners');
 // Opened with no awards: add while allowed, otherwise suggest one.

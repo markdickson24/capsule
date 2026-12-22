@@ -83,6 +83,8 @@ export default function CapsuleMenuSheet({
             thumbColor="#FFFFFF"
             ios_backgroundColor="#2A2A2A"
             accessibilityLabel="Lock screen countdown"
+            // iOS's switch otherwise pins itself to the top of the row.
+            style={{ alignSelf: 'center' }}
           />
         )}
       />

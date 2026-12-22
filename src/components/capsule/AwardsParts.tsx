@@ -5,7 +5,7 @@ import { icon } from '../home/HomeIcons';
 import PressableScale from '../PressableScale';
 import LoadingBrand from '../LoadingBrand';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
-import { paletteFor } from '../../lib/homeCapsules';
+import { colorFor } from '../home/AvatarStack';
 import { Trophy } from './CapsuleIcons';
 import type { AwardsMember, AwardsPhoto } from './AwardsSheet';
 
@@ -19,7 +19,7 @@ export function Avatar({ member, size, fontSize, style }: {
   return (
     <View style={[
       styles.center,
-      { width: size, height: size, borderRadius: size / 2, backgroundColor: member ? paletteFor(member.id).hero[0] : '#2A2A2A' },
+      { width: size, height: size, borderRadius: size / 2, backgroundColor: member ? colorFor(member.id) : '#2A2A2A' },
       style,
     ]}>
       {uri ? (

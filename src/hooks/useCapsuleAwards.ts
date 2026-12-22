@@ -229,6 +229,8 @@ export function useCapsuleAwards({ capsuleId, opened, closesAt, finalizedAt, mem
     threshold,
     /** Live awards, or null while unknown. */
     awardsCount: opened && data ? live.length : null,
+    /** Loaded, and nobody has suggested anything. */
+    empty: !!data && categories.length === 0,
     loading: loading || (phase === 'winners' && !!finalizedAt && !settled && !failed && winners.length === 0),
     loadFailed: (!data && failed) || (loading && timedOut),
     busyIds,

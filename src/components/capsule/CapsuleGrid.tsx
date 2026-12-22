@@ -55,7 +55,7 @@ const Tile = React.memo(function Tile({
         transform: [{ scaleX: t.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.02, 0.02] }) }],
       }]}
     >
-      <Lock size={large ? 30 : 18} color="#555555" />
+      <Lock size={large ? 30 : 18} color="#555555" strokeWidth={large ? 3.33 : 2} />
     </Animated.View>
   );
   const frame = { left: x, top: y, width: size, height: size };

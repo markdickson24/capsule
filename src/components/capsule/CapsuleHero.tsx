@@ -24,9 +24,11 @@ export function HeroBackdrop({ look, width, height, locked, revealing }: {
   revealing: boolean;
 }) {
   const t = useLeave(revealing);
+  // A card's picture is already there; one that loads later fades in.
+  const hadCover = useRef(!!look.cover).current;
   return (
     <View>
-      <HeroImage look={look} width={width} height={height} transition={revealing ? 600 : 0} />
+      <HeroImage look={look} width={width} height={height} transition={revealing ? 600 : hadCover ? 0 : 250} />
       {(locked || revealing) && (
         <Animated.View
           style={[styles.lockedFade, revealing && { opacity: t.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
@@ -90,11 +92,10 @@ export function HeroTitle({ opened, revealing, chip, title, countdown, countdown
         >
           <View ref={countdownRef} collapsable={false} style={styles.lockedInner}>
             <View style={styles.chip}>
-              <Lock size={13} color="#FFFFFF" />
+              <Lock size={13} color="#FFFFFF" strokeWidth={2} />
               <Text style={styles.chipText} maxFontSizeMultiplier={1.3}>{lockedChip.current}</Text>
             </View>
-            {/* Hidden, not removed, while it leaves: the opened title takes over without the chip jumping. */}
-            <Text style={[styles.lockedTitle, revealing && styles.gone]} numberOfLines={4} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
+            <Text style={styles.lockedTitle} numberOfLines={4} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
             {countdown}
           </View>
         </Animated.View>
@@ -127,7 +128,6 @@ const styles = StyleSheet.create({
   openedChip: { backgroundColor: '#30D158' },
   openedChipText: { color: '#0A0A0A' },
   lockedTitle: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
-  gone: { opacity: 0 },
   opened: { position: 'absolute', left: 16, right: 16, bottom: 0, alignItems: 'center', gap: 8 },
   openedTitle: { fontSize: 32, fontWeight: '900', color: '#FFFFFF', textAlign: 'center' },
 });

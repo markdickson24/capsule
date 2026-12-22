@@ -52,7 +52,7 @@ export default function CapsuleActions({ action, second, onMain, onInvite, onSec
         accessibilityState={{ disabled: action.disabled }}
       >
         <Swap id={action.label}>
-          <Icon size={20} color="#0A0A0A" />
+          <Icon size={20} color="#0A0A0A" strokeWidth={2} />
           <Text style={styles.mainText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{action.label}</Text>
         </Swap>
       </PressableScale>
@@ -64,7 +64,7 @@ export default function CapsuleActions({ action, second, onMain, onInvite, onSec
         accessibilityRole="button"
         accessibilityLabel="Invite people"
       >
-        <UserPlus size={20} color="#FFFFFF" />
+        <UserPlus size={20} color="#FFFFFF" strokeWidth={2} />
       </PressableScale>
       <PressableScale
         ref={secondRef}
@@ -75,7 +75,7 @@ export default function CapsuleActions({ action, second, onMain, onInvite, onSec
         accessibilityLabel={second === 'qr' ? 'Show QR code' : 'Share'}
       >
         <Swap id={second}>
-          <Second size={20} color="#FFFFFF" />
+          <Second size={20} color="#FFFFFF" strokeWidth={2} />
         </Swap>
       </PressableScale>
     </View>
