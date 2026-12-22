@@ -205,7 +205,22 @@ Used by Home and the tab bar. Transform/opacity on the native driver only, so JS
 - `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.
 - A selected tab's underline always takes its space (scaled to 0 when unselected), so icons don't jump.
 
+### Opening a capsule (`src/components/CapsuleMorph.tsx`)
+
+Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps back and dims, one opaque surface grows out of the card, and the card's cover glides to the top of the capsule screen. The Back button reverses it.
+
+- `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` pushes the real screen, unanimated (`fromCard` param), only once the surface covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` from its cover's `onLayout` to be uncovered; a timeout covers a missed call.
+- `CapsuleCover` is drawn by both the layer and the screen. The layer lands on a computed position, so `COVER_SIZE`, `COVER_GAP` and `TOP_BAR_HEIGHT` must keep matching the screen's layout, and the loading and loaded screens must put the cover in the same place.
+- Once open, the screen sets its `animation` back to `'default'`: any other value makes iOS's swipe-back stop following the finger.
+- Capsules opened from elsewhere (Alerts, Groups, Profile, links), and everything under Reduce Motion, use the normal push.
+- `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them.
+
+### Switching tabs (`src/navigation/TabScene.tsx`)
+
+New Capsule rises a little; the other tabs move a little from their side. Camera is instant. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
+
 **Screen transitions** configured in `AppNavigator.tsx`:
+- CapsuleDetail: `CapsuleMorph` from Home, default otherwise
 - Tabs/Onboarding: `animation: 'fade'`
 - Settings: `animation: 'slide_from_bottom'`
 - Preview: `animation: 'none'` (instant camera preview)

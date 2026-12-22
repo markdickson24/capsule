@@ -32,6 +32,9 @@ modules/
                            # where unavailable. JS entry: modules/expo-video-stitcher/index.ts
 src/
   components/
+    CapsuleMorph.tsx        # Card on Home grows into the capsule screen, and back
+    CapsuleCover.tsx        # The capsule's cover, shared by CapsuleMorph and the screen
+    Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     AwardsSection.tsx        # Superlatives UI inside CapsuleDetail — voting open / tallying / finalized cards
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -86,6 +89,7 @@ src/
     purchases.ts             # TS-resolution fallback (re-exports the web stub), same split as usePushNotifications
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
+    TabScene.tsx            # Settles a tab into place when selected
     AuthNavigator.tsx       # Welcome → Login → SignUp
   screens/
     auth/  WelcomeScreen, LoginScreen, SignUpScreen

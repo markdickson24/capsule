@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import InfoTooltip from '../../components/InfoTooltip';
 import LoadingBrand from '../../components/LoadingBrand';
 import {
-  View, Text, StyleSheet, TextInput, Animated,
+  View, Text, StyleSheet, TextInput,
   TouchableOpacity, ScrollView, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,7 +20,6 @@ import VotingWindowPicker from '../../components/VotingWindowPicker';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { uploadQueue } from '../../lib/uploadQueue';
-import { useSlideUp, useFadeIn } from '../../lib/animations';
 import { getGroup, getGroupMembers, updateGroup } from '../../lib/groups';
 import { OCCASIONS, OccasionKey, pickDefaults } from '../../lib/awardPool';
 import SealedMoment from '../../components/SealedMoment';
@@ -414,9 +413,6 @@ export default function CreateScreen() {
     }
   }
 
-  const headerAnim = useFadeIn(0, 300);
-  const formAnim = useSlideUp(80, 350);
-
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <SealedMoment
@@ -440,12 +436,12 @@ export default function CreateScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        <Animated.View style={headerAnim}>
+        <View>
           <Text style={styles.title}>New Capsule</Text>
           <Text style={styles.subtitle}>Lock your memories until the moment is right</Text>
-        </Animated.View>
+        </View>
 
-        <Animated.View style={[{ gap: 24 }, formAnim]} onLayout={recordWrapperY('form')}>
+        <View style={{ gap: 24 }} onLayout={recordWrapperY('form')}>
         {groupId && (
           <View style={[styles.pendingBanner, styles.pendingBannerTop, { borderColor: `${accentColor}40`, backgroundColor: `${accentColor}10` }]}>
             <Ionicons name="people-outline" size={18} color={accentColor} style={{ marginTop: 1 }} />
@@ -681,7 +677,7 @@ export default function CreateScreen() {
             </View>
           )}
         </TouchableOpacity>
-        </Animated.View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

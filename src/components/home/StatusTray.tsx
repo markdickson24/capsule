@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Animated, View, Text, FlatList, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
 import { useEntrance } from '../../lib/motion';
 import { useTheme } from '../../context/ThemeContext';
 import { ringProgress, ringStatus } from '../../lib/homeCapsules';
@@ -33,23 +34,28 @@ function RingItem({ index, enter, title, status, statusColor, label, onPress, on
   status: string;
   statusColor: string;
   label: string;
-  onPress: () => void;
+  /** Gets the round face, which the capsule's screen grows out of. */
+  onPress: (face: View | null) => void;
   onLongPress?: () => void;
   children: React.ReactNode;
 }) {
+  const face = useRef<View>(null);
   const entrance = useEntrance(index, { y: 0, scale: 0.5, enabled: enter });
   return (
     <Animated.View style={entrance}>
     <PressableScale
       style={styles.item}
       scaleTo={0.9}
-      onPress={onPress}
+      onPress={() => onPress(face.current)}
       onLongPress={onLongPress}
       delayLongPress={400}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={styles.ring}>{children}</View>
+      <View style={styles.ring}>
+        {children}
+        <View ref={face} collapsable={false} pointerEvents="none" style={styles.faceArea} />
+      </View>
       <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{title}</Text>
       <Text style={[styles.status, { color: statusColor }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{status}</Text>
     </PressableScale>
@@ -64,7 +70,7 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
   capsules: HomeCapsule[];
   now: number;
   onPressInvite: (capsuleId: string) => void;
-  onPressCapsule: (capsuleId: string) => void;
+  onPressCapsule: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPressCapsule: (capsuleId: string) => void;
 }) {
   const { accentColor } = useTheme();
@@ -109,7 +115,10 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
         status={label}
         statusColor={statusColor}
         label={`${c.title}, ${label}`}
-        onPress={() => onPressCapsule(c.id)}
+        onPress={face => onPressCapsule(c.id, {
+          node: face, radius: SIZE / 2, round: true, colors: c.palette.tile, cover: c.cover,
+          icon: c.phase === 'opened' ? 'opened' : c.phase === 'together' ? 'together' : 'lock',
+        })}
         onLongPress={() => onLongPressCapsule(c.id)}
       >
         {c.phase === 'opened' ? <Ring color="#30D158" />
@@ -159,6 +168,7 @@ const styles = StyleSheet.create({
   item: { width: SIZE, alignItems: 'center', gap: 6 },
   ring: { width: SIZE, height: SIZE },
   face: { position: 'absolute', top: 6, left: 6, width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  faceArea: { position: 'absolute', top: 6, left: 6, width: 64, height: 64 },
   cover: { position: 'absolute', top: 0, left: 0, width: 64, height: 64, borderRadius: 32 },
   inviteGlyph: { position: 'absolute', top: 27, left: 27 },
   dot: { position: 'absolute', top: 2, left: 58, width: 16, height: 16, borderRadius: 8, backgroundColor: '#FF3B30', borderWidth: 3, borderColor: '#0A0A0A' },

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, View, Text, Pressable, FlatList, StyleSheet, useWindowDimensions,
   NativeScrollEvent, NativeSyntheticEvent,
@@ -9,6 +9,7 @@ import { heroDateLine, heroUnits } from '../../lib/homeCapsules';
 import { haptics } from '../../lib/haptics';
 import { useEntrance, usePressScale } from '../../lib/motion';
 import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
 import RollingText from '../RollingText';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
@@ -105,17 +106,23 @@ function chipLabel(count: number | null) {
 const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongPress, onAdd, innerRef }: {
   capsule: HomeCapsule;
   width: number;
-  onPress: (capsuleId: string) => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPress: (capsuleId: string) => void;
   onAdd: (capsuleId: string) => void;
   innerRef?: (node: any) => void;
 }) {
   const { fontScale } = useWindowDimensions();
   const press = usePressScale(0.97);
+  const card = useRef<any>(null);
+  const setCard = useCallback((node: any) => { card.current = node; innerRef?.(node); }, [innerRef]);
   // Aligned to the target, so the card flips to "Unlocking…" on time.
   const now = useNow(60_000, capsule.targetAt ? new Date(capsule.targetAt).getTime() : undefined);
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
+  const open = () => onPress(capsule.id, {
+    node: card.current, radius: 26, colors: capsule.palette.tile, tileColors: capsule.palette.hero,
+    icon: together ? 'together' : 'lock',
+  });
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
@@ -130,13 +137,13 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   const label = [capsule.title, chip, countdownLabel, dateLine].filter(Boolean).join(', ');
 
   return (
-    <Animated.View ref={innerRef} collapsable={false} style={[styles.card, { transform: [{ scale: press.scale }] }]}>
+    <Animated.View ref={setCard} collapsable={false} style={[styles.card, { transform: [{ scale: press.scale }] }]}>
       <Backdrop colors={capsule.palette.hero} />
       {/* A sibling under the content, not its parent, so VoiceOver can reach
           both this and the pill. */}
       <Pressable
         style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.pressed]}
-        onPress={() => { haptics.light(); onPress(capsule.id); }}
+        onPress={() => { haptics.light(); open(); }}
         onLongPress={() => onLongPress(capsule.id)}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
@@ -176,7 +183,7 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
         <PressableScale
           style={styles.pill}
           scaleTo={0.9}
-          onPress={() => (capsule.canAdd ? onAdd : onPress)(capsule.id)}
+          onPress={() => (capsule.canAdd ? onAdd(capsule.id) : open())}
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={capsule.canAdd ? `Add photos to ${capsule.title}` : `Open ${capsule.title}`}
@@ -224,7 +231,7 @@ function pageStyle(scrollX: Animated.Value, i: number, width: number) {
 /** Full-bleed: render with no horizontal padding around it. */
 export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, onCreate, innerRef }: {
   capsules: HomeCapsule[];
-  onPress: (capsuleId: string) => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPress: (capsuleId: string) => void;
   onAdd: (capsuleId: string) => void;
   onCreate: () => void;

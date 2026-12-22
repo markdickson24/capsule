@@ -21,6 +21,7 @@ import { cache } from '../../lib/cache';
 import { useEntrance } from '../../lib/motion';
 import PressableScale from '../../components/PressableScale';
 import RollingText from '../../components/RollingText';
+import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import CreateMenu from '../../components/home/CreateMenu';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
@@ -161,7 +162,8 @@ export default function HomeScreen() {
   const sorted = useMemo(() => sortCapsules(capsules, sort), [capsules, sort]);
 
   const openCapsule = useCallback(
-    (capsuleId: string) => navigation.navigate('CapsuleDetail', { capsuleId }),
+    (capsuleId: string, origin: MorphOrigin) =>
+      capsuleMorph.open(capsuleId, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId, fromCard })),
     [navigation],
   );
   const openMenu = useCallback((capsuleId: string) => {

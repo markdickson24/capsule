@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useEntrance, useReorderSlide } from '../../lib/motion';
 import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
 import { rowSubtitle } from '../../lib/homeCapsules';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
@@ -17,7 +18,7 @@ export const ROW_GAP = 10;
 function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef }: {
   capsule: HomeCapsule;
   now: number;
-  onPress: (capsuleId: string) => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPress: (capsuleId: string) => void;
   index: number;
   /** Spring in on mount; false for rows mounted by scrolling. */
@@ -27,6 +28,9 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
   const { accentColor } = useTheme();
   const entrance = useEntrance(index + 2, { enabled: enter });
   const height = useRef(0);
+  const card = useRef<any>(null);
+  const tile = useRef<View>(null);
+  const icon = capsule.phase === 'opened' ? 'opened' : capsule.phase === 'together' ? 'together' : 'lock';
   const slide = useReorderSlide(index, height.current ? height.current + ROW_GAP : 0);
   const subtitle = rowSubtitle(capsule, now);
   const count = capsule.members.length;
@@ -46,13 +50,18 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
     >
       <PressableScale
         scaleTo={0.97}
+        ref={card}
         style={styles.row}
-        onPress={() => onPress(capsule.id)}
+        onPress={() => onPress(capsule.id, {
+          node: card.current, radius: 16, tileNode: tile.current,
+          colors: capsule.palette.tile, icon, cover: capsule.cover,
+        })}
         onLongPress={() => onLongPress(capsule.id)}
         delayLongPress={400}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
+        <View ref={tile} collapsable={false}>
         <LinearGradient colors={capsule.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.tile}>
           {capsule.phase === 'opened' ? <Ionicons name="lock-open-outline" size={20} color="#FFFFFF" />
             : capsule.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
@@ -68,6 +77,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
             />
           ) : null}
         </LinearGradient>
+        </View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
             <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3}>{capsule.title}</Text>

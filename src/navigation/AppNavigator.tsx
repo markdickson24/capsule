@@ -15,7 +15,9 @@ import { useTheme } from '../context/ThemeContext';
 import { useTour, measureNode } from '../context/TourContext';
 import AccentSurface from '../components/AccentSurface';
 import PressableScale from '../components/PressableScale';
+import { backdropStyle, CapsuleMorphHost } from '../components/CapsuleMorph';
 import { springTo } from '../lib/motion';
+import TabScene, { TabTrail } from './TabScene';
 import HomeScreen from '../screens/app/HomeScreen';
 import CreateScreen from '../screens/app/CreateScreen';
 import CameraScreen from '../screens/app/CameraScreen';
@@ -263,10 +265,24 @@ const styles = StyleSheet.create({
 });
 
 function TabNavigator() {
+  const trail = React.useRef<TabTrail>({ current: 0, previous: 0 }).current;
   return (
+    // Steps back while a capsule opens over it.
+    <Animated.View style={backdropStyle}>
     <Tab.Navigator
       tabBar={props => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
+      screenLayout={({ route, navigation, children }) => {
+        // Camera opens instantly: a moving preview costs shots.
+        if (route.name === 'Camera') return children;
+        const { routes, index } = navigation.getState();
+        const own = routes.findIndex(r => r.key === route.key);
+        return (
+          <TabScene focused={own === index} index={own} rises={route.name === 'Create'} trail={trail}>
+            {children}
+          </TabScene>
+        );
+      }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Create" component={CreateScreen} />
@@ -274,6 +290,7 @@ function TabNavigator() {
       <Tab.Screen name="Notifications" component={NotificationsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
+    </Animated.View>
   );
 }
 
@@ -346,10 +363,16 @@ export default function AppNavigator() {
   if (initialRoute === null) return <LoadingBrandScreen />;
 
   return (
+    <>
     <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ gestureEnabled: false, animation: 'fade' }} />
       <Stack.Screen name="Tabs" component={TabNavigator} options={{ animation: 'fade' }} />
-      <Stack.Screen name="CapsuleDetail" component={CapsuleDetailScreen} />
+      <Stack.Screen
+        name="CapsuleDetail"
+        component={CapsuleDetailScreen}
+        // CapsuleMorph moves instead. The screen goes back to 'default' once it's open.
+        options={({ route }) => (route.params?.fromCard ? { animation: 'none' } : {})}
+      />
       <Stack.Screen name="PublicProfile" component={PublicProfileScreen} />
       <Stack.Screen
         name="Preview"
@@ -368,5 +391,7 @@ export default function AppNavigator() {
       <Stack.Screen name="CreateGroup" component={CreateGroupScreen} options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="CreateCapsule" component={CreateScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
+    <CapsuleMorphHost />
+    </>
   );
 }
