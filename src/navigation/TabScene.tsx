@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import { reduceMotion, springTo } from '../lib/motion';
+import { EASE_OUT, reduceMotion } from '../lib/motion';
 
 /** Which tab we're on and which we came from. One per tab navigator. */
 export type TabTrail = { current: number; previous: number };
@@ -24,15 +24,23 @@ export default function TabScene({ focused, index, rises, trail, children }: {
     trail.current = index;
   }
 
+  // Starts in the commit that shows the screen, and at full speed. A passive
+  // effect or a spring's slow start leaves it sitting off to one side first.
+  useLayoutEffect(() => {
+    if (focused) Animated.timing(t, { toValue: 1, duration: 260, easing: EASE_OUT, useNativeDriver: true }).start();
+  }, [focused]);
+  // Reset for next time. On focus it would show the finished screen first, and
+  // right on blur the screen can still be showing, so it would jump sideways.
   useEffect(() => {
-    if (focused) springTo(t, 1, 'settle');
-    // Reset while hidden: doing it on focus would show the finished screen first.
-    else if (!reduceMotion()) t.setValue(0);
+    if (focused || reduceMotion()) return;
+    const id = setTimeout(() => t.setValue(0), 250);
+    return () => clearTimeout(id);
   }, [focused]);
 
   const offset = t.interpolate({
     inputRange: [0, 1],
-    outputRange: [rises ? 48 : trail.previous < index ? 28 : -28, 0],
+    // Within the 16pt screen margin, so no content is cut off at the edge.
+    outputRange: [rises ? 28 : trail.previous < index ? 14 : -14, 0],
   });
   return (
     <View style={styles.fill}>

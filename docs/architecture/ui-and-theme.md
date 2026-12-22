@@ -218,7 +218,7 @@ Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps
 
 ### Switching tabs (`src/navigation/TabScene.tsx`)
 
-New Capsule rises a little; the other tabs move a little from their side. Camera is instant. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
+New Capsule rises a little; the other tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
 
 **Screen transitions** configured in `AppNavigator.tsx`:
 - CapsuleDetail: `CapsuleMorph` from Home, default otherwise
