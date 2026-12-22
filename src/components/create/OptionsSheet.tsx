@@ -7,7 +7,7 @@ import Sheet from '../capsule/Sheet';
 import { ChevronRight, Lock, Trophy } from '../capsule/CapsuleIcons';
 import { Clock } from './CreateIcons';
 import { useTheme } from '../../context/ThemeContext';
-import { shortOpens } from '../../lib/createFlow';
+import { firstDeadline, shortOpens } from '../../lib/createFlow';
 import type { CreateDraft, FieldErrors, PatchDraft } from './types';
 
 type Panel = 'start' | 'close' | 'opens' | 'voting';
@@ -89,7 +89,7 @@ export default function OptionsSheet({ visible, onClose, draft, patch, errors, l
             label="Uploads Deadline"
             optional
             value={draft.closeAt}
-            onChange={closeAt => patch({ closeAt })}
+            onChange={closeAt => patch({ closeAt: closeAt && !draft.closeAt ? firstDeadline(draft, closeAt, new Date()) : closeAt })}
             contextLabel="No one can add photos after this date"
             tooltip={{
               title: 'Uploads Deadline',
@@ -175,7 +175,7 @@ function Step({ label, value, accent, onPress }: { label: string; value: string;
       accessibilityState={{ disabled: !onPress }}
     >
       <View style={[styles.dot, accent ? { backgroundColor: accent, borderColor: accent } : null]} />
-      <Text style={styles.stepLabel} maxFontSizeMultiplier={1.3}>{label}</Text>
+      <Text style={styles.stepLabel} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{label}</Text>
       <View style={[styles.valuePill, accent ? { backgroundColor: `${accent}2E` } : null]}>
         <Text style={[styles.valuePillText, accent ? { color: accent } : null]} maxFontSizeMultiplier={1.3}>{value}</Text>
         {onPress ? <ChevronRight size={14} color={accent ?? '#888888'} strokeWidth={2} /> : null}
@@ -208,6 +208,7 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
       thumbColor="#FFFFFF"
       ios_backgroundColor="#2A2A2A"
       accessibilityLabel={label}
+      style={styles.switch}
     />
   );
 }
@@ -228,16 +229,18 @@ const styles = StyleSheet.create({
   stepLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   stepTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   valuePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, backgroundColor: '#2A2A2A',
+    flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, backgroundColor: '#3A3A3A',
     paddingLeft: 10, paddingRight: 8, paddingVertical: 5,
   },
   valuePillText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
-  stepDivider: { height: 1, marginRight: 54, backgroundColor: '#2A2A2A' },
+  stepDivider: { height: 1, marginRight: 54, backgroundColor: '#333333' },
 
-  setting: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  // React Native's own style pins it to the top.
+  switch: { alignSelf: 'center' },
+  setting: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 12 },
   settingIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   settingText: { flex: 1, gap: 2 },
-  settingDivider: { height: 1, marginRight: 62, backgroundColor: '#2A2A2A' },
+  settingDivider: { height: 1, marginRight: 62, backgroundColor: '#333333' },
   sub: { fontSize: 13, fontWeight: '500', color: '#888888' },
   value: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   valueText: { fontSize: 15, fontWeight: '600', color: '#888888' },

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   MOMENTS, eventQuestion, suggestDates, initialDraft, withMoment, withEventDay, validateDraft,
-  isDirty, opensLine, shortOpens, optionsSummary, inviteLimit,
+  isDirty, opensLine, shortOpens, optionsSummary, inviteLimit, firstDeadline,
 } from './createFlow';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
@@ -133,6 +133,18 @@ assert.equal(inviteLimit(10), 9);
   assert.deepEqual(untouched.unlockAt, new Date(2027, 10, 1, 9, 0));
   const kept = withEventDay({ ...base, occasion: 'baby', unlockAt: picked, unlockPicked: true }, new Date(2026, 10, 1), now);
   assert.deepEqual(kept.unlockAt, picked);
+}
+
+// Switching the deadline on: the picker offers a month out, past a wedding that opens in five days
+{
+  const t0 = at(2026, 12, 22, 15);
+  const month = at(2027, 1, 22, 15);
+  assert.equal(firstDeadline({ ...wed, unlockAt: at(2026, 12, 27, 9) }, month, t0).getTime(), at(2026, 12, 26, 9).getTime());
+  // Opens tonight: a day before is already gone, so half way
+  assert.equal(firstDeadline({ ...wed, unlockAt: at(2026, 12, 22, 19) }, month, t0).getTime(), at(2026, 12, 22, 17).getTime());
+  // Opens in a year, or whenever they're together: the picker's default stands
+  assert.equal(firstDeadline({ ...wed, unlockAt: at(2027, 12, 22, 9) }, month, t0), month);
+  assert.equal(firstDeadline({ ...wed, unlockMode: 'proximity', unlockAt: at(2026, 12, 27, 9) }, month, t0), month);
 }
 
 console.log('createFlow: all assertions passed');

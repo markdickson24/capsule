@@ -81,6 +81,7 @@ export default function TimeRow({ value, open, onToggle, onChange }: {
         <DateTimePicker
           value={value}
           mode="time"
+          style={styles.wheel}
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           themeVariant="dark"
           onChange={(event, date) => {
@@ -111,5 +112,6 @@ const styles = StyleSheet.create({
   chipCompact: { paddingVertical: 6, paddingHorizontal: 10 },
   value: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   compactText: { fontSize: 15 },
+  wheel: { alignSelf: 'center' },
   web: { paddingHorizontal: 8, paddingBottom: 8 },
 });

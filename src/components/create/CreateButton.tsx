@@ -49,13 +49,14 @@ export function RollingLabel({ text, color, style }: { text: string; color: stri
   useEffect(() => {
     shown.current = text;
     const anim = Animated.timing(t, { toValue: 1, duration: 340, easing: EASE_OUT, useNativeDriver: true });
-    anim.start();
-    return () => anim.stop();
+    const frame = requestAnimationFrame(() => anim.start());
+    return () => { cancelAnimationFrame(frame); anim.stop(); };
   }, [t]);
 
   return (
     <View style={styles.labelBox}>
       <Animated.Text
+        key={`in ${text}`}
         style={[styles.label, style, {
           color,
           opacity: t,
@@ -68,6 +69,7 @@ export function RollingLabel({ text, color, style }: { text: string; color: stri
       </Animated.Text>
       {from !== null && (
         <Animated.Text
+          key={`out ${from}`}
           style={[styles.label, style, styles.leaving, {
             color,
             opacity: t.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),

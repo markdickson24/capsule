@@ -204,7 +204,21 @@ export function opensLine(d: CreateDraft, now: Date): { title: string; sub: stri
 
 export function shortOpens(d: CreateDraft): string {
   if (d.unlockMode === 'proximity') return TOGETHER;
-  return `${WEEKDAYS[d.unlockAt.getDay()].slice(0, 3)}, ${dayAndTime(d.unlockAt, new Date())}`;
+  const now = new Date();
+  const when = dayAndTime(d.unlockAt, now);
+  // With a year there's no room for the weekday too.
+  if (d.unlockAt.getFullYear() !== now.getFullYear()) return when;
+  return `${WEEKDAYS[d.unlockAt.getDay()].slice(0, 3)}, ${when}`;
+}
+
+/**
+ * Where a deadline starts when it's switched on: the picker's own default, or,
+ * when that is past the opening, a day before it (half way there if that's sooner).
+ */
+export function firstDeadline(d: CreateDraft, fallback: Date, now: Date): Date {
+  if (d.unlockMode === 'proximity' || fallback < d.unlockAt) return fallback;
+  const left = d.unlockAt.getTime() - now.getTime();
+  return new Date(d.unlockAt.getTime() - Math.min(86_400_000, left / 2));
 }
 
 export function optionsSummary(d: CreateDraft, liveSupported: boolean): string {

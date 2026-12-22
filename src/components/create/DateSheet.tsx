@@ -271,7 +271,7 @@ const styles = StyleSheet.create({
   close: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
   content: { flexShrink: 1, gap: 12 },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  body: { gap: 7 },
+  body: { gap: 9 },
   bodyRoomy: { gap: 12 },
   card: { backgroundColor: '#242424', borderRadius: 14 },
   suggested: { gap: 8 },

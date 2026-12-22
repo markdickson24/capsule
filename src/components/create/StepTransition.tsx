@@ -48,6 +48,7 @@ export default function StepTransition({ step, render, cardNode, previewNode, re
   visited.add(step);
   const shown = useRef(step);
   const running = useRef<Animated.CompositeAnimation | null>(null);
+  const frame = useRef(0);
   const stage = useRef<View>(null);
   const runs = useRef(0);
   const [morph, setMorph] = useState<Morph | null>(null);
@@ -57,6 +58,7 @@ export default function StepTransition({ step, render, cardNode, previewNode, re
     if (from === step) return;
     shown.current = step;
     const interrupted = running.current !== null;
+    cancelAnimationFrame(frame.current);
     running.current?.stop();
     running.current = null;
 
@@ -85,7 +87,7 @@ export default function StepTransition({ step, render, cardNode, previewNode, re
       const card = interrupted ? null : measure(cardNode());
       const preview = interrupted ? null : measure(previewNode());
       const area = interrupted ? null : measure(stage.current);
-      parts = [fade(out.opacity, 0, 140), fade(into.opacity, 1, 220, 90)];
+      parts = [fade(out.opacity, 0, 140), fade(into.opacity, 1, 220, 130)];
       if (card && preview && area) {
         const local = (r: Rect): Rect => ({ ...r, x: r.x - area.x, y: r.y - area.y });
         const a = local(card);
@@ -102,15 +104,16 @@ export default function StepTransition({ step, render, cardNode, previewNode, re
 
     const all = Animated.parallel(parts);
     running.current = all;
-    all.start(({ finished }) => {
+    // Next frame: started now, it runs ahead of the views this render adds.
+    frame.current = requestAnimationFrame(() => all.start(({ finished }) => {
       if (!finished || running.current !== all) return;
       running.current = null;
       // At rest nothing is offset, so the next change measures true.
       for (const s of STEPS) { panes[s].x.setValue(0); panes[s].y.setValue(0); }
-    });
+    }));
   }, [step]);
 
-  useEffect(() => () => running.current?.stop(), []);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); running.current?.stop(); }, []);
 
   return (
     <View ref={stage} collapsable={false} style={styles.stage}>
@@ -159,10 +162,10 @@ function MorphCopy({ morph, card, preview, onDone }: {
       toValue: forward ? 1 : 0, ...SPRING.morph,
       restDisplacementThreshold: 0.002, restSpeedThreshold: 0.05, useNativeDriver: true,
     });
-    anim.start(({ finished }) => { if (finished) done(); });
+    const frame = requestAnimationFrame(() => anim.start(({ finished }) => { if (finished) done(); }));
     // Never leave the copy up over the real card.
     const timer = setTimeout(done, 1200);
-    return () => { live = false; anim.stop(); clearTimeout(timer); };
+    return () => { live = false; cancelAnimationFrame(frame); anim.stop(); clearTimeout(timer); };
   }, []);
 
   const frames = [morph.card, morph.preview];
@@ -221,10 +224,10 @@ function MorphCopy({ morph, card, preview, onDone }: {
       {/* Gone by the end: its tighter corners would show past the preview's. */}
       <Animated.View style={[StyleSheet.absoluteFill, { opacity: during([0.7, 1], [1, 0]) }]}>
         {clipped(CARD.radius, CARD.color, layer(morph.card, 1, (
-          <Animated.View style={{ flex: 1, opacity: during([0, 0.35], [1, 0]) }}>{card}</Animated.View>
+          <Animated.View style={{ flex: 1, opacity: during([0, 0.2], [1, 0]) }}>{card}</Animated.View>
         )))}
       </Animated.View>
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: during([0.1, 0.7], [0, 1]) }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: during([0.16, 0.6], [0, 1]) }]}>
         {clipped(PREVIEW.radius, PREVIEW.color,
           layer(morph.preview, along([morph.card.width / morph.preview.width, 1]), preview))}
       </Animated.View>

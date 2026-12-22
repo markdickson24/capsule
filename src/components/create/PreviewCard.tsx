@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   slotText: { flexShrink: 1, gap: 2 },
   slotTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   slotSub: { fontSize: 12, fontWeight: '500', color: '#888888' },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 27, marginTop: 7 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 27, marginTop: 12 },
 
   label: { fontSize: 13, fontWeight: '600' },
   titleGap: { marginTop: 2 },
@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
   },
   noteEmptyState: { color: '#FFFFFF' },
   countGap: { marginTop: 16 },
-  countGapEmpty: { marginTop: 12 },
+  countGapEmpty: { marginTop: 18 },
   chipGap: { marginTop: 8 },
 
   countdown: { minHeight: 63, justifyContent: 'center' },
