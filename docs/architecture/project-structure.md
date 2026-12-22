@@ -79,6 +79,8 @@ src/
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
+    profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts
@@ -91,7 +93,7 @@ src/
     app/   HomeScreen, CreateScreen, CapsuleDetailScreen, CameraScreen,
            PreviewScreen, NotificationsScreen, ProfileScreen, PublicProfileScreen,
            ResetPasswordScreen, EditCapsuleScreen, ManageMembersScreen, SettingsScreen,
-           OnboardingScreen
+           EditProfileScreen, OnboardingScreen
   types/
     navigation.ts           # AuthStackParamList, AppTabParamList, AppStackParamList (includes Onboarding)
     database.ts             # Capsule, User, etc. row types — keep in sync with the DB

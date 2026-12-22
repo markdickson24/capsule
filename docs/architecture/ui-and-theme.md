@@ -49,7 +49,7 @@ Two call-site rules. **Conditionally-accent surfaces** (mode chips, selected cap
 
 When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lighter stop** (`onAccentForGradient`) — text has to stay readable at the accent's lightest point, and `accentColor` only tracks the *first* stop, so the solid path alone would under-report how light the surface actually gets.
 
-**Accent gradients (Pro cosmetic).** `accentGradient: [string, string] | null` (from `users.accent_gradient`, parsed via `parseGradient`/`serializeGradient` in `src/lib/accentPresets.ts`) — null means solid, the default for everyone. `setAccentGradient(g)` also writes `accent_color = g[0]` in the same update so the app-wide solid token stays coherent for every screen that only reads `accentColor`; picking a plain solid via `setAccentColor` clears `accentGradient` back to null. **`src/lib/accentPresets.ts`** is the source of the palette: `ACCENT_PRESETS` (10 solids, free for everyone) and `ACCENT_GRADIENTS` (6 two-color pairs, Pro-only). `SettingsScreen`'s Appearance section shows the preset swatches to everyone; the custom `<ColorPicker>` and the gradient swatches are gated behind `isPro` (a locked row + `proGateHit` for non-Pro, same pattern as the other tier gates — see "Monetization"). **Grandfathered, never reset:** there's no migration or trigger that touches an existing `accent_color`/`accent_gradient`, so a user who set a custom color before this shipped (or a downgraded former-Pro user) keeps it. **`src/components/AccentSurface.tsx`** is a drop-in replacement for an accent-colored `View`: renders a `LinearGradient` when `accentGradient` is set, else the solid `accentColor` `View`. Used on exactly **two** surfaces — `ProfileScreen`'s hero glow bar and the camera tab button (`AppNavigator`'s `CustomTabBar`); everywhere else in the app still reads solid `accentColor` directly, by design (a gradient on every accent-colored element would be visual noise, not a coherent theme). In `SettingsScreen`, Pro users still *preview* their gradient directly on the gradient swatches themselves — the "Save Color" button intentionally previews the solid `pending` color, since gradient swatches persist immediately on tap (no pending-gradient state).
+**Accent gradients (Pro cosmetic).** `accentGradient: [string, string] | null` (from `users.accent_gradient`, parsed via `parseGradient`/`serializeGradient` in `src/lib/accentPresets.ts`) — null means solid, the default for everyone. `setAccentGradient(g)` also writes `accent_color = g[0]` in the same update so the app-wide solid token stays coherent for every screen that only reads `accentColor`; picking a plain solid via `setAccentColor` clears `accentGradient` back to null. **`src/lib/accentPresets.ts`** is the source of the palette: `ACCENT_PRESETS` (10 solids, free for everyone) and `ACCENT_GRADIENTS` (6 two-color pairs, Pro-only). `SettingsScreen`'s Appearance section shows the preset swatches to everyone; the custom `<ColorPicker>` and the gradient swatches are gated behind `isPro` (a locked row + `proGateHit` for non-Pro, same pattern as the other tier gates — see "Monetization"). **Grandfathered, never reset:** there's no migration or trigger that touches an existing `accent_color`/`accent_gradient`, so a user who set a custom color before this shipped (or a downgraded former-Pro user) keeps it. **`src/components/AccentSurface.tsx`** is a drop-in replacement for an accent-colored `View`: renders a `LinearGradient` when `accentGradient` is set, else the solid `accentColor` `View`. Used on the camera tab button (`AppNavigator`'s `CustomTabBar`); everywhere else in the app still reads solid `accentColor` directly, by design (a gradient on every accent-colored element would be visual noise, not a coherent theme).
 
 **No flash of default orange on launch.** `accentColor`/`homeLayout` used to start at their hardcoded defaults and only update once the Supabase fetch resolved inside a `useEffect` (which runs after first paint) — so every launch briefly rendered the wrong color. Fixed with a persistent per-user cache (`cap_theme_v1:<userId>`), mirroring `sessionStore.ts`'s `readWebSessionSync` pattern:
 - **Web:** a synchronous `localStorage` read feeds the `accentColor`/`homeLayout` `useState` lazy initializers directly — since `sessionStore.get()` is already synchronously populated at module load on web, this seeds the real cached color before the very first render, so there's no flash at all.
@@ -119,22 +119,28 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 ## Settings Screen (`SettingsScreen`)
 
-**Appearance is tier-aware.** The preset swatch grid (`ACCENT_PRESETS`) is always shown. The shared `<ColorPicker>` (`src/components/ColorPicker.tsx`) and the gradient swatch grid (`ACCENT_GRADIENTS`) only render for `isPro`; a non-Pro user sees a single locked "Custom color & gradient themes" row (`disabled` while `entitlementsLoading`) that calls `proGateHit` instead. Tracks a `pending` color (local state) so the user can preview/cancel before committing — picking a gradient calls `setAccentGradient` directly (not staged in `pending`, since a gradient isn't a single hex). Save writes to `users.accent_color` via `ThemeContext.setAccentColor` and navigates back; the original color is passed as `originalValue` to `<ColorPicker>` to show a small "before" swatch. See "Theme System" for the gradient data model.
+`ScreenHeader` plus `ListCard`/`ListRow` groups (`src/components/ListCard.tsx`), in order: Capsule Pro, Appearance, Privacy, Support and legal, Community, Account, version footer. Figma: `DGGOeDNB57FYCVdkS1Fen9`, frame `6:159`.
 
-**Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: an "Upgrade to Capsule Pro" button (`presentPaywall()`) + a "Restore Purchases" row (`restorePurchases()`, toasts the result). Pro: a "Manage Subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
+**Appearance is tier-aware.** The preset swatches (`ACCENT_PRESETS`) are always shown and apply on tap (`setAccentColor`); nothing is written without a tap, and a saved color that isn't a preset selects none. Pro users also get a collapsed "Custom color & gradients" row that expands to the shared `<ColorPicker>` (previewed locally, written only by **Apply**) and the gradient swatches (`setAccentGradient` on tap). Free users see one locked row that calls `proGateHit`. Neither shows while entitlements load.
 
-**Community section** — three `SettingsRow`s (`Linking.openURL`) to the Discord invite, Instagram, and TikTok, using `logo-discord`/`logo-instagram`/`logo-tiktok` Ionicons. The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
+**Sign out** lives here, behind `ConfirmModal`. The order is fixed: `clearPushToken(uid)` → `markIntentionalSignOut()` → `supabase.auth.signOut()` (`SettingsScreen.signOut.test.tsx`).
+
+**Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: "Upgrade to Capsule Pro" (`presentPaywall()`) and "Restore purchases" rows (`restorePurchases()`, toasts the result). Pro: a "Manage subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
+
+**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok. The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
 
 ---
 
 ## Profile Screen (`ProfileScreen.tsx`)
 
-Hero card design with accent-colored glow:
-- 3px accent glow bar at top of card, avatar ring with accent border
-- Stats row: Capsules, Unlocked, Friends — counts fetched from `capsule_members` with joins
-- Action rows: Edit Profile (opens inline modal), Appearance (navigates to Settings)
-- Sign out as a text link at bottom
-- Uses `useCachedFetch<ProfileData>('profile', ...)` — skeleton shown on first load only
+Your own profile as a photo timeline. Figma: `DGGOeDNB57FYCVdkS1Fen9`, frame `6:8`. Pieces in `src/components/profile/`, data in `src/hooks/useProfileTimeline.ts`, every rule in `src/lib/profileTimeline.ts` (Tier 0 tested).
+- **Header:** avatar, name, plain PRO badge, bio, gear → Settings; "Edit profile" and "N friends" buttons. Blocked people are left out of the count and faces. A failed friends query shows "Friends", never 0.
+- **Sealed card:** the soonest dated locked capsule you haven't archived, counting to `unlock_at` even before contributions start. With only proximity capsules locked it shows no date, because their `unlock_at` is a placeholder. The count is `capsule_media_count` (videos included).
+- **Timeline:** one section per opened capsule, archived ones included, newest `unlocked_at` first, 10 capsules per page. The month heads its first section, with the year when it isn't this year. Media rows are requested only for `unlocked` capsules.
+- **`users.show_sealed_countdown` / `show_memories_timeline`** hide those sections on your own profile only. `PublicProfileScreen` shows neither.
+- The `profile` cache entry holds the row and friends, tagged with the user id; other screens invalidate it.
+
+**`EditProfileScreen`** (route `EditProfile`, frame `6:107`) edits name, photo, bio and the two switches, all written by Save. `usePreventRemove` asks before discarding changes and blocks leaving mid-save. Form rules: `src/lib/profileForm.ts`; upload: `src/lib/uploadAvatar.ts`.
 
 ---
 
@@ -194,7 +200,6 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 **Screen transitions** configured in `AppNavigator.tsx`:
 - Tabs/Onboarding: `animation: 'fade'`
-- Settings: `animation: 'slide_from_bottom'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`
 
@@ -206,7 +211,7 @@ Shimmer-animated loading placeholders for screens that use `useCachedFetch`.
 
 - `SkeletonBox` — base component with configurable width, height, borderRadius; uses `Animated.loop` with `interpolate` for shimmer
 - `SkeletonCard` — capsule card placeholder for HomeScreen
-- `SkeletonProfileCard` — hero card placeholder matching ProfileScreen layout (glow bar, avatar circle, name/bio/stats, action rows)
+- `SkeletonProfileCard` — placeholder matching the ProfileScreen layout (identity row, buttons, sealed card, timeline)
 - All use dark theme colors (`#1A1A1A` base, `#2A2A2A` shimmer highlight)
 
 ---

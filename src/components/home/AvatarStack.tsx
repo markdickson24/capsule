@@ -12,14 +12,14 @@ function colorFor(id: string) {
   return COLORS[Math.abs(hash) % COLORS.length];
 }
 
-function Avatar({ member, size }: { member: HomeMember; size: 24 | 30 }) {
+function Avatar({ member, size, ringColor }: { member: HomeMember; size: 24 | 30; ringColor?: string }) {
   // Remember which URL failed, so a new one gets another try.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const url = transformAvatarUrl(member.avatarUrl, size);
   // Array.from keeps a leading emoji's surrogate pair together.
   const initial = (Array.from(member.name.trim())[0] ?? '?').toUpperCase();
   return (
-    <View style={[styles.circle, { width: size, height: size, borderRadius: size / 2, backgroundColor: colorFor(member.id) }]}>
+    <View style={[styles.circle, { width: size, height: size, borderRadius: size / 2, backgroundColor: colorFor(member.id) }, !!ringColor && { borderColor: ringColor }]}>
       <Text style={[styles.initial, { fontSize: size === 30 ? 13 : 10 }]} allowFontScaling={false}>{initial}</Text>
       {url && url !== failedUrl ? (
         <Image
@@ -34,11 +34,13 @@ function Avatar({ member, size }: { member: HomeMember; size: 24 | 30 }) {
   );
 }
 
-export default function AvatarStack({ members, total, size, max }: {
+export default function AvatarStack({ members, total, size, max, ringColor }: {
   members: HomeMember[];
   total?: number;
   size: 24 | 30;
   max: number;
+  /** Ring around each avatar; match the surface behind the stack. */
+  ringColor?: string;
 }) {
   const count = total ?? members.length;
   const shown = members.slice(0, max);
@@ -48,11 +50,11 @@ export default function AvatarStack({ members, total, size, max }: {
     <View style={styles.row} accessible accessibilityLabel={`${count} ${count === 1 ? 'member' : 'members'}`}>
       {shown.map((m, i) => (
         <View key={m.id} style={i > 0 && styles.overlap}>
-          <Avatar member={m} size={size} />
+          <Avatar member={m} size={size} ringColor={ringColor} />
         </View>
       ))}
       {overflow > 0 && (
-        <View style={[styles.circle, styles.overflow, shown.length > 0 && styles.overlap, { height: size, minWidth: size, borderRadius: size / 2 }]}>
+        <View style={[styles.circle, styles.overflow, shown.length > 0 && styles.overlap, { height: size, minWidth: size, borderRadius: size / 2 }, !!ringColor && { borderColor: ringColor }]}>
           <Text style={[styles.overflowText, { fontSize: size === 30 ? 13 : 10 }]} allowFontScaling={false}>+{overflow}</Text>
         </View>
       )}

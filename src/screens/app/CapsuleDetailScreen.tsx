@@ -293,9 +293,9 @@ function InviteModal({
   }, []);
 
   useEffect(() => {
-    listFriends().then(fs =>
-      setFriends(fs.filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id)))
-    );
+    listFriends()
+      .then(fs => setFriends(fs.filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id))))
+      .catch(err => reportError(err, { where: 'InviteModal.listFriends' }));
   }, []);
 
   // Friends not yet invited this session.
