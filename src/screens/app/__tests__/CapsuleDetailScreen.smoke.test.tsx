@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, fireEvent, waitFor, screen } from '@testing-library/react-native';
+import { render, fireEvent, waitFor, screen, act } from '@testing-library/react-native';
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
@@ -85,6 +85,9 @@ const TABLE_ROWS: Record<string, any[]> = {
 // than closing over TABLE_ROWS directly.
 const mockTableRows = TABLE_ROWS;
 
+// The screen's realtime handler for its own capsules row.
+const mockRealtime: { capsule?: (payload: any) => void } = {};
+
 jest.mock('../../../lib/supabase', () => {
   function mockBuilder(table: string) {
     let single = false;
@@ -115,7 +118,9 @@ jest.mock('../../../lib/supabase', () => {
   return {
     supabase: {
       from: mockBuilder,
-      rpc: jest.fn(() => Promise.resolve({ data: null, error: null })),
+      rpc: jest.fn((name: string) =>
+        Promise.resolve({ data: name === 'capsule_media_count' ? 3 : null, error: null }),
+      ),
       storage: {
         from: () => ({
           createSignedUrls: jest.fn((keys: string[]) =>
@@ -127,8 +132,11 @@ jest.mock('../../../lib/supabase', () => {
           remove: jest.fn(() => Promise.resolve({ data: null, error: null })),
         }),
       },
-      channel: jest.fn(() => ({
-        on: jest.fn().mockReturnThis(),
+      channel: jest.fn((name: string) => ({
+        on: jest.fn(function (this: unknown, _type: string, _filter: unknown, handler: (p: any) => void) {
+          if (name.startsWith('capsule-')) mockRealtime.capsule = handler;
+          return this;
+        }),
         subscribe: jest.fn().mockReturnThis(),
       })),
       removeChannel: jest.fn(),
@@ -181,5 +189,69 @@ describe('CapsuleDetailScreen (Tier 1 harness smoke test)', () => {
     // Pressing a thumbnail opens the full-screen MediaViewerModal — a real,
     // observable state change driven by the screen's own onPress handler.
     await waitFor(() => expect(screen.getByTestId('media-viewer')).toBeVisible());
+  });
+
+  // Surprise mode hides every media row, even from the owner: the grid is built
+  // from the count alone and nothing in it can be opened.
+  it('shows a locked capsule as locked tiles with the source choice behind "Add photos"', async () => {
+    const media = mockTableRows.media;
+    const capsule = mockTableRows.capsules[0];
+    mockTableRows.media = [];
+    mockTableRows.capsules = [{
+      ...capsule, status: 'active', owner_preview_locked: true, unlock_at: '2099-01-01T00:00:00.000Z',
+    }];
+    try {
+      await render(
+        <AllProviders>
+          <CapsuleDetailScreen
+            route={{ key: 'CapsuleDetail', name: 'CapsuleDetail', params: { capsuleId: 'c-locked' } } as any}
+            navigation={makeNavigation()}
+          />
+        </AllProviders>,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('locked-tile-2')).toBeTruthy());
+      expect(screen.getByText('Locked · surprise mode')).toBeTruthy();
+      expect(screen.getByText('3 sealed so far')).toBeTruthy();
+      expect(screen.queryByTestId('capsule-thumb-0')).toBeNull();
+      expect(screen.getByLabelText('Show QR code')).toBeTruthy();
+
+      await fireEvent.press(screen.getByLabelText('Add photos'));
+      await waitFor(() => expect(screen.getByText('Camera Roll')).toBeTruthy());
+      expect(screen.getByText('Open Camera')).toBeTruthy();
+    } finally {
+      mockTableRows.media = media;
+      mockTableRows.capsules = [capsule];
+    }
+  });
+
+  it('turns the locked tiles into photos when the capsule unlocks while open', async () => {
+    const media = mockTableRows.media;
+    const capsule = mockTableRows.capsules[0];
+    const locked = { ...capsule, status: 'active', owner_preview_locked: true, unlock_at: '2099-01-01T00:00:00.000Z' };
+    mockTableRows.media = [];
+    mockTableRows.capsules = [locked];
+    try {
+      await render(
+        <AllProviders>
+          <CapsuleDetailScreen
+            route={{ key: 'CapsuleDetail', name: 'CapsuleDetail', params: { capsuleId: 'c-reveal' } } as any}
+            navigation={makeNavigation()}
+          />
+        </AllProviders>,
+      );
+      await waitFor(() => expect(screen.getByTestId('locked-tile-2')).toBeTruthy());
+
+      mockTableRows.media = media;
+      await act(async () => { mockRealtime.capsule!({ new: { ...locked, status: 'unlocked' } }); });
+
+      await waitFor(() => expect(screen.getByTestId('capsule-thumb-1')).toBeTruthy());
+      expect(screen.getByText('All memories')).toBeTruthy();
+      expect(screen.getByText(/^Opened /)).toBeTruthy();
+      expect(screen.queryByText("It's time!")).toBeNull();
+    } finally {
+      mockTableRows.media = media;
+      mockTableRows.capsules = [capsule];
+    }
   });
 });

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Animated,
-  ScrollView, RefreshControl, Modal, Pressable, AppState,
+  ScrollView, RefreshControl, Modal, Pressable, AppState, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { haptics } from '../../lib/haptics';
@@ -27,7 +27,7 @@ import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
 import { consumeTourPending, tourSeen } from '../../lib/tourStorage';
 import { useHomeCapsules, type HomeCapsuleRow } from '../../hooks/useHomeCapsules';
-import { heroList, sortCapsules, trayOrder } from '../../lib/homeCapsules';
+import { heroList, paletteFor, sortCapsules, trayOrder } from '../../lib/homeCapsules';
 import { joinCapsuleConfirm } from '../../components/JoinCapsuleConfirm';
 import HomeHeader from '../../components/home/HomeHeader';
 import StatusTray from '../../components/home/StatusTray';
@@ -35,11 +35,19 @@ import NextUnlockHero from '../../components/home/NextUnlockHero';
 import CapsuleRow, { ROW_GAP } from '../../components/home/CapsuleRow';
 import { useNow } from '../../components/home/useNow';
 
-function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCapsuleRow; index: number; onPress: () => void; onRestore: () => void }) {
+function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCapsuleRow; index: number; onPress: (origin: MorphOrigin) => void; onRestore: () => void }) {
   const entrance = useEntrance(index);
+  const card = useRef<any>(null);
   return (
     <Animated.View style={entrance}>
-    <PressableScale style={styles.archivedCard} onPress={onPress}>
+    <PressableScale
+      ref={card}
+      style={styles.archivedCard}
+      onPress={() => onPress({
+        node: card.current, radius: 12, colors: paletteFor(capsule.id).tile,
+        icon: capsule.status === 'unlocked' ? 'opened' : capsule.unlock_mode === 'proximity' ? 'together' : 'lock',
+      })}
+    >
       <View style={styles.archivedCardInner}>
         <Ionicons name="archive-outline" size={18} color="#555555" />
         <View style={styles.archivedCardText}>
@@ -138,6 +146,14 @@ export default function HomeScreen() {
   const [menuCapsule, setMenuCapsule] = useState<HomeCapsuleRow | null>(null);
   // Separate from menuCapsule, so the sheet keeps its content while it fades out.
   const [menuOpen, setMenuOpen] = useState(false);
+  // The card the menu was opened on, and what to do once the menu is gone.
+  const menuOrigin = useRef<MorphOrigin | null>(null);
+  const afterMenu = useRef<(() => void) | null>(null);
+  const runAfterMenu = () => {
+    const run = afterMenu.current;
+    afterMenu.current = null;
+    run?.();
+  };
   const closeMenu = () => setMenuOpen(false);
   const [createOpen, setCreateOpen] = useState(false);
   // Only the first screenful springs in. Rows mounted later, by scrolling, must
@@ -151,7 +167,7 @@ export default function HomeScreen() {
     listMyGroups,
   );
 
-  const { rows: allCapsules, capsules, archived, invites, loading, refresh } = useHomeCapsules();
+  const { rows: allCapsules, capsules, archived, invites, ownerCovers, loading, refresh } = useHomeCapsules();
   const archivedCapsules = archived.filter(c => !restoringIds.has(c.id));
 
   // Minute resolution is enough out here; the hero runs its own faster clock
@@ -166,10 +182,11 @@ export default function HomeScreen() {
       capsuleMorph.open(capsuleId, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId, fromCard })),
     [navigation],
   );
-  const openMenu = useCallback((capsuleId: string) => {
+  const openMenu = useCallback((capsuleId: string, origin: MorphOrigin) => {
     const row = allCapsules?.find(c => c.id === capsuleId);
     if (!row) return;
     haptics.light();
+    menuOrigin.current = origin;
     setMenuCapsule(row);
     setMenuOpen(true);
   }, [allCapsules]);
@@ -415,7 +432,10 @@ export default function HomeScreen() {
                     key={c.id}
                     index={i}
                     capsule={c}
-                    onPress={() => navigation.navigate('CapsuleDetail', { capsuleId: c.id })}
+                    onPress={origin => openCapsule(c.id, {
+                      ...origin,
+                      cover: ownerCovers[c.cover_key ?? ''],
+                    })}
                     onRestore={() => restoreCapsule(c.id)}
                   />
                 ))}
@@ -426,7 +446,7 @@ export default function HomeScreen() {
         />
       )}
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={closeMenu}>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={closeMenu} onDismiss={runAfterMenu}>
         <Pressable style={styles.menuBackdrop} onPress={closeMenu}>
           <MenuSheet>
             {menuCapsule && (
@@ -436,8 +456,15 @@ export default function HomeScreen() {
                   style={styles.menuItem}
                   onPress={() => {
                     const id = menuCapsule.id;
+                    const origin = menuOrigin.current;
                     closeMenu();
-                    navigation.navigate('CapsuleDetail', { capsuleId: id });
+                    // The opening plays on the screen itself, so the Modal has
+                    // to be gone. onDismiss is iOS only; the timer covers the rest.
+                    afterMenu.current = () => {
+                      if (origin) openCapsule(id, origin);
+                      else navigation.navigate('CapsuleDetail', { capsuleId: id });
+                    };
+                    setTimeout(runAfterMenu, Platform.OS === 'ios' ? 600 : 200);
                   }}
                 >
                   <Ionicons name="open-outline" size={20} color="#FFFFFF" />

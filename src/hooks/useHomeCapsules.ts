@@ -5,6 +5,7 @@ import { sessionStore } from '../lib/sessionStore';
 import { cache } from '../lib/cache';
 import { blockStore } from '../lib/blocks';
 import { reportError } from '../lib/sentry';
+import { signCovers } from '../lib/capsuleCover';
 import { useCachedFetch } from './useCachedFetch';
 import {
   toHomeCapsule, heroList, trayOrder, inviteFrom,
@@ -33,7 +34,7 @@ async function fetchRows(): Promise<HomeRow[]> {
   // is per-member ("hide from my feed").
   const { data, error } = await supabase
     .from('capsule_members')
-    .select('capsule_id, archived_at, role, capsules(id, owner_id, title, description, status, unlock_at, unlock_mode, contribution_start_at, contribution_lock_at, created_at, unlocked_at, owner_preview_locked, owner:users!capsules_owner_id_fkey(subscription_tier), capsule_members(joined_at, user:users!capsule_members_user_id_fkey(id, display_name, avatar_url)))')
+    .select('capsule_id, archived_at, role, capsules(id, owner_id, title, description, status, unlock_at, unlock_mode, contribution_start_at, contribution_lock_at, created_at, unlocked_at, owner_preview_locked, cover_key, owner:users!capsules_owner_id_fkey(subscription_tier), capsule_members(joined_at, user:users!capsule_members_user_id_fkey(id, display_name, avatar_url)))')
     .eq('user_id', userId)
     .not('joined_at', 'is', null);
 
@@ -125,6 +126,8 @@ export function useHomeCapsules(): {
   capsules: HomeCapsuleFull[];
   archived: HomeRow[];
   invites: HomeInvite[];
+  /** Signed owner covers by storage key, archived capsules' included. */
+  ownerCovers: Record<string, NonNullable<HomeCapsule['cover']>>;
   loading: boolean;
   refresh: (force?: boolean) => Promise<void>;
 } {
@@ -137,6 +140,8 @@ export function useHomeCapsules(): {
   const [covers, setCovers] = useState<Covers>(
     () => cache.get<CoverCache>(COVERS_KEY, COVER_TTL)?.covers ?? {},
   );
+  // Keyed by storage key, so a removed or replaced cover drops out by itself.
+  const [ownerCovers, setOwnerCovers] = useState<Covers>({});
   const [tick, setTick] = useState(0);         // a start / close date passed
   const [coverEpoch, setCoverEpoch] = useState(0); // focus or block-list change
   const [blockEpoch, setBlockEpoch] = useState(0);
@@ -164,8 +169,12 @@ export function useHomeCapsules(): {
     const now = Date.now();
     return (rows ?? [])
       .filter(r => !r.archived_at)
-      .map(r => toHomeCapsule(r, { mediaCount: counts[r.id] ?? null, cover: covers[r.id] ?? null }, now));
-  }, [rows, counts, covers, tick]);
+      .map(r => toHomeCapsule(r, {
+        mediaCount: counts[r.id] ?? null,
+        cover: covers[r.id] ?? null,
+        ownerCover: r.cover_key && !blockStore.has(r.owner_id) ? ownerCovers[r.cover_key] ?? null : null,
+      }, now));
+  }, [rows, counts, covers, ownerCovers, tick, blockEpoch]);
 
   const archived = useMemo(() => (rows ?? []).filter(r => r.archived_at), [rows]);
 
@@ -222,12 +231,27 @@ export function useHomeCapsules(): {
       .catch(e => reportError(e, { where: 'useHomeCapsules.covers' }));
   }, [rows, coverIds, coverEpoch]);
 
+  // Archived ones too: their screen opens with the same cover.
+  const coverKeys = (rows ?? []).flatMap(r => (r.cover_key ? [r.cover_key] : [])).sort().join(',');
+  useEffect(() => {
+    if (!coverKeys) return;
+    const userId = currentUserId();
+    let live = true;
+    // signCovers reuses URLs that are still good.
+    signCovers(coverKeys.split(','))
+      .then(signed => {
+        if (live && currentUserId() === userId) setOwnerCovers(Object.fromEntries(signed));
+      })
+      .catch(e => reportError(e, { where: 'useHomeCapsules.ownerCovers' }));
+    return () => { live = false; };
+  }, [rows, coverKeys, coverEpoch]);
+
   const refresh = useCallback(async (force?: boolean) => {
     cache.invalidate(COVERS_KEY); // re-pick and re-sign once the new rows land
     await Promise.all([refreshRows(force), refreshInvites(force)]);
   }, [refreshRows, refreshInvites]);
 
-  return { rows, capsules, archived, invites, loading, refresh };
+  return { rows, capsules, archived, invites, ownerCovers, loading, refresh };
 }
 
 /** A raw joined capsule, as returned in `rows` / `archived`. */

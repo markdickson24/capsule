@@ -4,8 +4,8 @@ import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
 
-// Regression test for: tapping a thumbnail inside MediaGalleryModal ("See all
-// N") never presented the full-screen viewer on iOS. RN presents a Modal from
+// Regression test for: tapping a thumbnail inside MediaGalleryModal (reached
+// from the grid heading's "Newest") never presented the full-screen viewer on iOS. RN presents a Modal from
 // the view controller that owns its host view, so a viewer rendered as a
 // SIBLING of the gallery presents from the screen's controller — already
 // presenting the gallery (refused), or, if the gallery is closed in the same
@@ -51,7 +51,6 @@ const MEMBER_ROWS = [
   },
 ];
 
-// >3 items so the "See all N" gallery entry point renders.
 const MEDIA_ROWS = [1, 2, 3, 4].map((n) => ({
   id: `m${n}`,
   storage_key: `c1/m${n}.jpg`,
@@ -158,8 +157,9 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
       </AllProviders>,
     );
 
-    const seeAllBtn = await waitFor(() => screen.getByText('See all 4'));
-    await fireEvent.press(seeAllBtn);
+    // Wait for the photos, then open the gallery from the heading.
+    await waitFor(() => screen.getByTestId('capsule-thumb-0'));
+    await fireEvent.press(screen.getByLabelText('See all photos'));
 
     const galleryThumb0 = await waitFor(() => screen.getByTestId('gallery-thumb-0'));
     await fireEvent.press(galleryThumb0);

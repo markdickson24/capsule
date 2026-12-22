@@ -4,6 +4,7 @@ import {
   NativeScrollEvent, NativeSyntheticEvent,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { heroDateLine, heroUnits } from '../../lib/homeCapsules';
 import { haptics } from '../../lib/haptics';
@@ -40,7 +41,7 @@ function Glow() {
   );
 }
 
-function Backdrop({ colors }: { colors: readonly [string, string, string] }) {
+function Backdrop({ colors, cover }: { colors: readonly [string, string, string]; cover?: HomeCapsule['cover'] }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {/* ~152deg in CSS terms, on a 361×340 card. */}
@@ -51,8 +52,25 @@ function Backdrop({ colors }: { colors: readonly [string, string, string] }) {
         end={{ x: 0.81, y: 1.11 }}
         style={StyleSheet.absoluteFill}
       />
-      <Glow />
-      <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+      {cover ? (
+        <>
+          <Image
+            source={{ uri: cover.url, cacheKey: cover.cacheKey }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={220}
+            recyclingKey={cover.cacheKey}
+          />
+          {/* Darker all over than on the gradient: white text sits on a photo. */}
+          <LinearGradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.75)']} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
+        </>
+      ) : (
+        <>
+          <Glow />
+          <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+        </>
+      )}
     </View>
   );
 }
@@ -107,7 +125,7 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   capsule: HomeCapsule;
   width: number;
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
-  onLongPress: (capsuleId: string) => void;
+  onLongPress: (capsuleId: string, origin: MorphOrigin) => void;
   onAdd: (capsuleId: string) => void;
   innerRef?: (node: any) => void;
 }) {
@@ -119,10 +137,11 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   const now = useNow(60_000, capsule.targetAt ? new Date(capsule.targetAt).getTime() : undefined);
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
-  const open = () => onPress(capsule.id, {
-    node: card.current, radius: 26, colors: capsule.palette.tile, cardColors: capsule.palette.hero,
-    icon: together ? 'together' : 'lock',
+  const origin = (): MorphOrigin => ({
+    node: card.current, radius: 26, colors: capsule.palette.hero, cover: capsule.cover,
+    icon: together ? 'together' : 'lock', scrim: true,
   });
+  const open = () => onPress(capsule.id, origin());
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
@@ -138,13 +157,13 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
 
   return (
     <Animated.View ref={setCard} collapsable={false} style={[styles.card, { transform: [{ scale: press.scale }] }]}>
-      <Backdrop colors={capsule.palette.hero} />
+      <Backdrop colors={capsule.palette.hero} cover={capsule.cover} />
       {/* A sibling under the content, not its parent, so VoiceOver can reach
           both this and the pill. */}
       <Pressable
         style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.pressed]}
         onPress={() => { haptics.light(); open(); }}
-        onLongPress={() => onLongPress(capsule.id)}
+        onLongPress={() => onLongPress(capsule.id, origin())}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         delayLongPress={400}
@@ -232,7 +251,7 @@ function pageStyle(scrollX: Animated.Value, i: number, width: number) {
 export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, onCreate, innerRef }: {
   capsules: HomeCapsule[];
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
-  onLongPress: (capsuleId: string) => void;
+  onLongPress: (capsuleId: string, origin: MorphOrigin) => void;
   onAdd: (capsuleId: string) => void;
   onCreate: () => void;
   innerRef?: (node: any) => void;

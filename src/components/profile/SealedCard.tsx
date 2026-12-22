@@ -1,27 +1,49 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useRef } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { useTheme } from '../../context/ThemeContext';
 import { LockIcon } from '../OutlineIcons';
 import { useNow } from '../home/useNow';
 import { sealedCard, SealedChoice } from '../../lib/profileTimeline';
+import { paletteFor } from '../../lib/homeCapsules';
+import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
 
-export default function SealedCard({ choice, count, onPress }: {
+export default function SealedCard({ choice, count, cover, onPress }: {
   choice: SealedChoice;
   count: number | null;
-  onPress: (capsuleId: string) => void;
+  /** The owner's cover, once signed. */
+  cover?: { url: string; cacheKey: string } | null;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
 }) {
+  const row = useRef<any>(null);
+  const tile = useRef<View>(null);
   const { accentColor } = useTheme();
   const now = useNow(60_000, choice.kind === 'dated' ? new Date(choice.targetAt).getTime() : undefined);
   const card = sealedCard(choice, count, now);
   return (
-    <TouchableOpacity
+    <PressableScale
+      ref={row}
       style={styles.card}
-      onPress={() => onPress(choice.id)}
+      scaleTo={0.97}
+      // With a cover the screen grows out of its tile, without one out of the card.
+      onPress={() => onPress(choice.id, {
+        node: cover ? tile.current : row.current, radius: cover ? 12 : 16,
+        colors: paletteFor(choice.id).tile, cover,
+        icon: choice.kind === 'together' ? 'together' : 'lock',
+        glyph: cover ? 22 : undefined, scrim: true,
+      })}
       accessibilityRole="button"
       accessibilityLabel={[card.title, card.subtitle, card.countdown, card.caption].filter(Boolean).join(', ')}
     >
-      <View style={[styles.tile, { backgroundColor: `${accentColor}26` }]}>
-        <LockIcon size={22} color={accentColor} />
+      <View ref={tile} collapsable={false} style={[styles.tile, { backgroundColor: `${accentColor}26` }]}>
+        {cover ? (
+          <>
+            <Image source={{ uri: cover.url, cacheKey: cover.cacheKey }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
+            <View style={styles.scrim} />
+          </>
+        ) : null}
+        <LockIcon size={22} color={cover ? '#FFFFFF' : accentColor} />
       </View>
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>{card.title}</Text>
@@ -33,7 +55,7 @@ export default function SealedCard({ choice, count, onPress }: {
           {card.caption ? <Text style={styles.caption}>{card.caption}</Text> : null}
         </View>
       ) : null}
-    </TouchableOpacity>
+    </PressableScale>
   );
 }
 
@@ -42,7 +64,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#1A1A1A',
     borderRadius: 16, padding: 14, paddingRight: 16,
   },
-  tile: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tile: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
   text: { flex: 1, gap: 3 },
   title: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   subtitle: { fontSize: 13, color: '#888888' },

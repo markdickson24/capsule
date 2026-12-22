@@ -1,7 +1,11 @@
 import { supabase } from './supabase';
 import { cache } from './cache';
 import { SuperlativeStatus, SuperlativeTargetType } from '../types/database';
-import type { CurrentVote } from '../components/VoteSheet';
+
+export type CurrentVote = {
+  target_user_id: string | null;
+  target_media_id: string | null;
+};
 
 export type WinnerRow = {
   category_id: string;
@@ -25,14 +29,10 @@ export type CategoryUI = CategoryRow & {
   my_vote: CurrentVote | null;
 };
 
-// Pure fetch + shape + cache-write, extracted out of AwardsSection so it can
-// also be called as a fire-and-forget prefetch from CapsuleDetailScreen's
-// mount effect (starting at t0, in parallel with the parent's own load(),
-// instead of only after AwardsSection itself finally mounts — see the
-// "Awards always takes longer" fix). Returns null on a query error (and does
-// NOT write cache, matching the original error-path behavior); returns the
-// real shape — including a legitimate zero-categories result, which still
-// writes cache — on success.
+// Fetch + shape + cache-write, shared by useCapsuleAwards and the capsule
+// screen's prefetch at mount (so awards don't wait behind its own load).
+// Returns null on a query error without writing the cache; a legitimate
+// zero-categories result is written.
 export async function fetchAwardsData(
   capsuleId: string,
   userId: string | undefined,

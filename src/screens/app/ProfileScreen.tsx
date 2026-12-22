@@ -13,6 +13,7 @@ import IdentityRow from '../../components/profile/IdentityRow';
 import ProfileActions from '../../components/profile/ProfileActions';
 import SealedCard from '../../components/profile/SealedCard';
 import TimelineSectionView from '../../components/profile/TimelineSectionView';
+import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import { useProfileHeader, useProfileTimeline, useBlockedIds } from '../../hooks/useProfileTimeline';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { useEntitlements } from '../../hooks/useEntitlements';
@@ -51,8 +52,8 @@ export default function ProfileScreen() {
 
   const snapshot = timeline.snapshot;
   const sections = useMemo(
-    () => (snapshot ? buildSections(snapshot.opened, snapshot.media, blocked, Date.now()) : []),
-    [snapshot, blocked],
+    () => (snapshot ? buildSections(snapshot.opened, snapshot.media, blocked, Date.now(), timeline.covers) : []),
+    [snapshot, blocked, timeline.covers],
   );
 
   const loading = (!header.data && !header.failed) || (!snapshot && !timeline.failed);
@@ -90,7 +91,8 @@ export default function ProfileScreen() {
 
   const { profile, friends } = header.data;
   const showTimeline = profile.show_memories_timeline;
-  const openCapsule = (capsuleId: string) => navigation.navigate('CapsuleDetail', { capsuleId });
+  const openCapsule = (capsuleId: string, origin: MorphOrigin) =>
+    capsuleMorph.open(capsuleId, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId, fromCard }));
 
   async function onRefresh() {
     setRefreshing(true);
@@ -124,7 +126,12 @@ export default function ProfileScreen() {
               onFriends={() => navigation.navigate('Friends')}
             />
             {profile.show_sealed_countdown && snapshot?.sealed ? (
-              <SealedCard choice={snapshot.sealed} count={snapshot.sealedCount} onPress={openCapsule} />
+              <SealedCard
+                choice={snapshot.sealed}
+                count={snapshot.sealedCount}
+                cover={timeline.covers[snapshot.sealed.coverKey ?? '']}
+                onPress={openCapsule}
+              />
             ) : null}
           </View>
         }

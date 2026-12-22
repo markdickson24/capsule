@@ -30,7 +30,10 @@ export type HomeCapsule = {
   /** Contributions are open right now. */
   canAdd: boolean;
   ownerIsPro: boolean;
-  /** Signed thumbnail URL + stable cache key; opened capsules only. */
+  /**
+   * Signed URL + stable cache key: the owner's cover, else (opened only) the
+   * newest thumbnail.
+   */
   cover: { url: string; cacheKey: string } | null;
   /** null = not loaded. Locked capsules only, from capsule_media_count. */
   mediaCount: number | null;
