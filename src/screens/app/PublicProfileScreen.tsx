@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import PressableScale from '../../components/PressableScale';
+import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
+import { useCoverUrls } from '../../hooks/useCoverUrls';
+import { paletteFor } from '../../lib/homeCapsules';
 import LoadingBrand from '../../components/LoadingBrand';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
+  Animated, View, Text, StyleSheet, TouchableOpacity,
   ScrollView, Modal, Pressable, Platform,
 } from 'react-native';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
@@ -30,8 +34,40 @@ import {
 type Props = NativeStackScreenProps<AppStackParamList, 'PublicProfile'>;
 
 type Profile = { id: string; display_name: string; bio: string | null; avatar_url: string | null; subscription_tier?: string };
-type MutualCapsule = { capsule_id: string; capsules: { id: string; title: string; status: string } };
+type MutualCapsule = { capsule_id: string; capsules: { id: string; title: string; status: string; cover_key: string | null } };
 type OwnedCapsule = { id: string; title: string };
+
+function MutualRow({ capsule, cover, onPress }: {
+  capsule: MutualCapsule;
+  cover: MorphOrigin['cover'];
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
+}) {
+  const row = useRef<any>(null);
+  const shown = useRef(new Animated.Value(1)).current;
+  const id = capsule.capsule_id;
+  const content = (
+    <>
+      <Text style={styles.capsuleName}>{capsule.capsules?.title ?? 'Capsule'}</Text>
+      <Text style={styles.capsuleStatus}>{capsule.capsules?.status ?? ''}</Text>
+    </>
+  );
+  return (
+    <PressableScale
+      ref={row}
+      shown={shown}
+      style={styles.capsuleRow}
+      scaleTo={0.98}
+      onPress={() => onPress(id, {
+        node: row.current, radius: 12, colors: paletteFor(id).tile, cover,
+        icon: capsule.capsules?.status === 'unlocked' ? 'opened' : 'lock', pushed: true, shown,
+        veil: <View style={[StyleSheet.absoluteFill, styles.container]} />,
+        face: <View style={[StyleSheet.absoluteFill, styles.capsuleRow]}>{content}</View>,
+      })}
+    >
+      {content}
+    </PressableScale>
+  );
+}
 
 function InviteToCapsuleModal({
   userId,
@@ -158,6 +194,7 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
   const blockedIds = useBlockedUsers();
   const isBlocked = blockedIds.has(userId);
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
+  const covers = useCoverUrls(mutualCapsules.map(m => m.capsules?.cover_key));
 
   useEffect(() => {
     getFriendStatus(userId).then(setFriendStatus);
@@ -213,7 +250,7 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
       supabase.from('users').select('id, display_name, bio, avatar_url, subscription_tier').eq('id', userId).single(),
       supabase
         .from('capsule_members')
-        .select('capsule_id, capsules(id, title, status)')
+        .select('capsule_id, capsules(id, title, status, cover_key)')
         .eq('user_id', userId)
         .not('joined_at', 'is', null),
     ]);
@@ -346,14 +383,13 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Mutual Capsules</Text>
             {mutualCapsules.map(m => (
-              <TouchableOpacity
+              <MutualRow
                 key={m.capsule_id}
-                style={styles.capsuleRow}
-                onPress={() => navigation.navigate('CapsuleDetail', { capsuleId: m.capsule_id })}
-              >
-                <Text style={styles.capsuleName}>{m.capsules?.title ?? 'Capsule'}</Text>
-                <Text style={styles.capsuleStatus}>{m.capsules?.status ?? ''}</Text>
-              </TouchableOpacity>
+                capsule={m}
+                cover={covers[m.capsules?.cover_key ?? '']}
+                onPress={(capsuleId, origin) =>
+                  capsuleMorph.open(capsuleId, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId, fromCard }))}
+              />
             ))}
           </View>
         )}

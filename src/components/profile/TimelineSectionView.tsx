@@ -1,8 +1,11 @@
-import React, { memo } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { memo, useRef } from 'react';
+import { Animated, View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import type { Tile, TimelineSection } from '../../lib/profileTimeline';
+import { paletteFor } from '../../lib/homeCapsules';
+import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
 
 function MosaicTile({ tile, style }: { tile: Tile; style: object }) {
   return (
@@ -11,7 +14,7 @@ function MosaicTile({ tile, style }: { tile: Tile; style: object }) {
         source={{ uri: tile.url, cacheKey: tile.key }}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
-        cachePolicy="disk"
+        cachePolicy="memory-disk"
         recyclingKey={tile.key}
       />
       {tile.isVideo && (
@@ -45,15 +48,22 @@ function Mosaic({ tiles, layout }: Pick<TimelineSection, 'tiles' | 'layout'>) {
 
 function TimelineSectionView({ section, onPress }: {
   section: TimelineSection;
-  onPress: (capsuleId: string) => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
 }) {
+  const mosaic = useRef<View>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const { title, count, heading } = section;
   const memories = count === null ? null : `${count} ${count === 1 ? 'memory' : 'memories'}`;
   return (
-    <TouchableOpacity
+    <PressableScale
       style={styles.section}
-      activeOpacity={0.8}
-      onPress={() => onPress(section.id)}
+      scaleTo={0.98}
+      // The capsule's screen grows out of the mosaic, showing its first picture.
+      onPress={() => onPress(section.id, {
+        node: mosaic.current, radius: 16, colors: paletteFor(section.id).tile, icon: 'opened',
+        cover: { url: section.tiles[0].url, cacheKey: section.tiles[0].key },
+        shown, face: <Mosaic tiles={section.tiles} layout={section.layout} />,
+      })}
       accessibilityRole="button"
       accessibilityLabel={[heading, title, memories].filter(Boolean).join(', ')}
     >
@@ -64,8 +74,10 @@ function TimelineSectionView({ section, onPress }: {
           {count === null ? null : <Text style={styles.metaText}> · {count}</Text>}
         </View>
       </View>
-      <Mosaic tiles={section.tiles} layout={section.layout} />
-    </TouchableOpacity>
+      <Animated.View ref={mosaic} collapsable={false} style={{ opacity: shown }}>
+        <Mosaic tiles={section.tiles} layout={section.layout} />
+      </Animated.View>
+    </PressableScale>
   );
 }
 

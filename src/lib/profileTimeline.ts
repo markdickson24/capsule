@@ -20,13 +20,20 @@ export type ProfileCapsuleRow = {
   created_at: string;
   unlocked_at: string | null;
   archived_at: string | null;
+  owner_id?: string;
+  cover_key?: string | null;
 };
 
-export type OpenedCapsule = { id: string; title: string; openedAt: string };
+/** The owner's cover and who chose it, where there is one. */
+type Cover = { coverKey?: string; ownerId?: string };
+const coverOf = (r: ProfileCapsuleRow): Cover =>
+  r.cover_key ? { coverKey: r.cover_key, ownerId: r.owner_id } : {};
+
+export type OpenedCapsule = { id: string; title: string; openedAt: string; coverKey?: string; ownerId?: string };
 
 export type SealedChoice =
-  | { kind: 'dated'; id: string; title: string; targetAt: string }
-  | { kind: 'together'; id: string; title: string };
+  | { kind: 'dated'; id: string; title: string; targetAt: string; coverKey?: string; ownerId?: string }
+  | { kind: 'together'; id: string; title: string; coverKey?: string; ownerId?: string };
 
 export type SealedCardModel = {
   title: string;
@@ -72,7 +79,7 @@ function openedAt(row: ProfileCapsuleRow): string {
 export function openedCapsules(rows: ProfileCapsuleRow[]): OpenedCapsule[] {
   return rows
     .filter(r => r.status === 'unlocked')
-    .map(r => ({ id: r.id, title: r.title, openedAt: openedAt(r) }))
+    .map(r => ({ id: r.id, title: r.title, openedAt: openedAt(r), ...coverOf(r) }))
     .sort((a, b) => ((ms(b.openedAt) || 0) - (ms(a.openedAt) || 0)) || a.id.localeCompare(b.id));
 }
 
@@ -84,7 +91,7 @@ export function chooseSealed(rows: ProfileCapsuleRow[], now: number): SealedChoi
       // contribution_start_at is dropped: this card always counts to the unlock, not the start.
       {
         ...r, contribution_start_at: null, contribution_lock_at: null, owner_id: '', description: null,
-        owner_preview_locked: false, role: 'viewer', owner: null, capsule_members: [],
+        owner_preview_locked: false, role: 'viewer', owner: null, capsule_members: [], cover_key: null,
       },
       { mediaCount: null, cover: null },
       now,
@@ -93,12 +100,13 @@ export function chooseSealed(rows: ProfileCapsuleRow[], now: number): SealedChoi
   const dated = locked
     .filter(c => c.phase === 'countdown' && !Number.isNaN(ms(c.targetAt)))
     .sort((a, b) => (ms(a.targetAt) - ms(b.targetAt)) || a.id.localeCompare(b.id))[0];
-  if (dated) return { kind: 'dated', id: dated.id, title: dated.title, targetAt: dated.targetAt! };
+  const cover = (id: string) => coverOf(rows.find(r => r.id === id)!);
+  if (dated) return { kind: 'dated', id: dated.id, title: dated.title, targetAt: dated.targetAt!, ...cover(dated.id) };
 
   const together = locked
     .filter(c => c.phase === 'together')
     .sort((a, b) => (ms(b.createdAt) - ms(a.createdAt)) || a.id.localeCompare(b.id))[0];
-  return together ? { kind: 'together', id: together.id, title: together.title } : null;
+  return together ? { kind: 'together', id: together.id, title: together.title, ...cover(together.id) } : null;
 }
 
 /** `count` is null when unknown. */
@@ -143,6 +151,8 @@ export function buildSections(
   media: Record<string, SectionMedia>,
   blocked: ReadonlySet<string>,
   now: number,
+  /** Signed owner covers by storage key. */
+  covers: Record<string, { url: string; cacheKey: string }> = {},
 ): TimelineSection[] {
   const thisYear = new Date(now).getFullYear();
   const out: TimelineSection[] = [];
@@ -152,6 +162,12 @@ export function buildSections(
     const loaded = media[c.id];
     const tiles = loaded?.tiles.filter(t => !(t.uploaderId && blocked.has(t.uploaderId))).slice(0, TILE_MAX);
     if (!tiles?.length) continue;
+    // The owner's cover leads the mosaic. It takes a photo's place, so a
+    // section never changes shape when the cover finishes loading.
+    const cover = c.coverKey ? covers[c.coverKey] : undefined;
+    if (cover) {
+      tiles[0] = { id: `cover:${c.id}`, key: cover.cacheKey, url: cover.url, isVideo: false, uploaderId: c.ownerId ?? null };
+    }
     const d = new Date(c.openedAt);
     const year = d.getFullYear();
     const month = `${year}-${d.getMonth()}`;

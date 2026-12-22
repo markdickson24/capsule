@@ -27,6 +27,8 @@ export type HomeRow = {
   created_at: string;
   unlocked_at: string | null;
   owner_preview_locked: boolean;
+  /** The owner's chosen cover, in storage. */
+  cover_key: string | null;
   archived_at: string | null;
   role: string;
   owner: { subscription_tier: string | null } | null;
@@ -85,7 +87,8 @@ function joinedMembers(row: HomeRow): HomeMember[] {
 
 export function toHomeCapsule(
   row: HomeRow,
-  extras: { mediaCount: number | null; cover: HomeCapsule['cover'] },
+  /** `cover` is the newest photo, `ownerCover` the signed `cover_key`. */
+  extras: { mediaCount: number | null; cover: HomeCapsule['cover']; ownerCover?: HomeCapsule['cover'] },
   now: number,
 ): HomeCapsuleFull {
   const opened = row.status === 'unlocked';
@@ -109,7 +112,8 @@ export function toHomeCapsule(
     // (20260716120000_capsule_start_date.sql): owner/contributor, inside the window.
     canAdd: !opened && !startsLater && !(lockMs <= now) && (row.role === 'owner' || row.role === 'contributor'),
     ownerIsPro: row.owner?.subscription_tier === 'pro',
-    cover: opened ? extras.cover : null,
+    // A locked capsule never gets a member's photo, only the owner's cover.
+    cover: extras.ownerCover ?? (opened ? extras.cover : null),
     mediaCount: opened ? null : extras.mediaCount,
     // A proximity unlock_at is a placeholder, so it is never shown as the open date.
     openedAt: opened ? row.unlocked_at ?? (row.unlock_mode === 'proximity' ? null : row.unlock_at) : null,

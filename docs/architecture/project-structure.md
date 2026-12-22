@@ -32,10 +32,11 @@ modules/
                            # where unavailable. JS entry: modules/expo-video-stitcher/index.ts
 src/
   components/
-    CapsuleMorph.tsx        # Card on Home grows into the capsule screen, and back
-    CapsuleCover.tsx        # The capsule's cover, shared by CapsuleMorph and the screen
+    CapsuleMorph.tsx        # A capsule card grows into the capsule screen, and back
+    capsule/                 # The capsule screen's parts: CapsuleHero + HeroImage (full-bleed top), CapsuleStats,
+                             # CapsuleActions, CapsuleGrid, CapsuleCountdown, CheckInCard, MediaViewer, MediaGallery,
+                             # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
-    AwardsSection.tsx        # Superlatives UI inside CapsuleDetail — voting open / tallying / finalized cards
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
     DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
@@ -47,13 +48,13 @@ src/
                              # shown by CreateScreen.handleCreate on every successful create; auto-dismisses ~1.8s or on
                              # tap, then onDone navigates to CapsuleDetail. Mirrors Onboarding step 5's one-time ceremony.
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
-    SuggestCategoryModal.tsx # Bottom sheet for proposing a superlative category (label + target type)
-    VoteSheet.tsx            # Bottom sheet for casting / changing a vote (person picker or media grid)
     VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
     ThemeContext.tsx         # accentColor per-user, loads from Supabase on auth
   hooks/
     useAuth.ts              # Session listener, returns { session, loading }
+    useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
+    useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
     useLoadingTimeout.ts    # { timedOut, reset } after Nms of loading — powers the retry-button pattern
     useDeepLinks.ts         # Handles capsule://join/<id> and capsule://reset-password
@@ -67,7 +68,11 @@ src/
     useEntitlements.ts       # Reactive { isPro } from RevenueCat OR users.subscription_tier — UI-only, not the real gate. See "Monetization"
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
-    motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home + tab bar)
+    motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
+    capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
+    capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
+    capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
+                            # Pure layout, wording and state decisions for the capsule screen
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
     avatarUrl.ts             # transformAvatarUrl() — pass-through (render API disabled, see Image Transforms)
     thumbSize.ts             # GRID_THUMB_PX + thumbResize() — sizing for upload-time grid thumbnails (see Image Transforms)

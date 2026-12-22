@@ -19,6 +19,7 @@ const MAX_AWARDS = 4;
 //     state: it fetches the capsule's current `is_default` categories on
 //     mount, then every shuffle/swap/remove calls the set_default_superlatives
 //     RPC (which does a full-replace) and updates local state on success.
+//     Drawn inside a titled sheet, so it has no title, border or collapsing.
 type PreviewProps = {
   mode: 'preview';
   occasion: OccasionKey;
@@ -46,13 +47,11 @@ export default function DefaultAwardsCard(props: Props) {
   // are fine to leave alone, so the default state costs the owner nothing.
   // Not persisted; every visit starts collapsed, like those two.
   //
-  // EXCEPT when there are no awards. Collapsing hides "Shuffle all", which is
-  // the only way to get any — and an empty card is precisely when the owner
-  // needs to act. Capsules seeded outside CreateScreen (the facade0* demo/
-  // reviewer fixtures, and anything created before default awards shipped)
-  // land here, so it is not a theoretical state. Manage mode re-evaluates
-  // this once the fetch resolves, since awards is empty until then.
-  const [open, setOpen] = useState(isPreview ? props.awards.length === 0 : false);
+  // EXCEPT when there are no awards: collapsing hides "Shuffle all", which is
+  // the only way to get any. Manage mode is always open: its sheet was opened
+  // to see exactly this.
+  const [expanded, setExpanded] = useState(isPreview && props.awards.length === 0);
+  const open = !isPreview || expanded;
   const [loading, setLoading] = useState(!isPreview);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -68,9 +67,6 @@ export default function DefaultAwardsCard(props: Props) {
       .order('created_at', { ascending: true });
     const loaded = (data ?? []) as PresetAward[];
     setManageAwards(loaded);
-    // Only fires on mount / capsule change (loadManage's own deps), so this
-    // can't re-open a card the owner deliberately collapsed.
-    if (loaded.length === 0) setOpen(true);
     setLoading(false);
   }, [isPreview, capsuleId]);
 
@@ -98,16 +94,13 @@ export default function DefaultAwardsCard(props: Props) {
     if (rpcError) {
       setManageAwards(prev);
       setError('Could not update awards. Try again.');
-      // Also toast: the inline error lives in the collapsed-away body, so a
-      // user who collapses the card mid-save would otherwise just see the
-      // summary silently revert with no explanation.
       toast.error('Could not update awards. Try again.');
     }
   }
 
   function toggleOpen() {
     haptics.selection();
-    setOpen(o => !o);
+    setExpanded(o => !o);
   }
 
   function shuffleAll() {
@@ -129,14 +122,14 @@ export default function DefaultAwardsCard(props: Props) {
 
   if (loading) {
     return (
-      <View style={styles.card}>
+      <View style={styles.loading}>
         <LoadingBrand size="small" color={accentColor} />
       </View>
     );
   }
 
   return (
-    <View style={styles.card}>
+    <View style={isPreview ? styles.card : styles.bare}>
       {/* Whole header row is the toggle. "Shuffle all" is a nested touchable
           (inner responder wins, so it never toggles the card) and only exists
           while open — a blind tap on it would silently replace every award. */}
@@ -144,15 +137,13 @@ export default function DefaultAwardsCard(props: Props) {
         style={styles.header}
         onPress={toggleOpen}
         activeOpacity={0.7}
+        disabled={!isPreview}
+        accessible={isPreview}
         accessibilityRole="button"
-        accessibilityLabel={
-          open
-            ? `Collapse ${isPreview ? 'suggested' : 'default'} awards`
-            : `Expand ${isPreview ? 'suggested' : 'default'} awards. ${summarizeAwards(awards)}`
-        }
+        accessibilityLabel={open ? 'Collapse suggested awards' : `Expand suggested awards. ${summarizeAwards(awards)}`}
       >
         <View style={styles.headerText}>
-          <Text style={styles.title}>{isPreview ? 'Suggested awards' : 'Default awards'}</Text>
+          {isPreview && <Text style={styles.title}>Suggested awards</Text>}
           {open ? (
             <Text style={styles.subtitle}>
               {isPreview
@@ -168,17 +159,15 @@ export default function DefaultAwardsCard(props: Props) {
             style={[styles.shuffleBtn, { borderColor: accentColor }, saving && styles.disabled]}
             onPress={shuffleAll}
             disabled={saving}
+            accessibilityRole="button"
           >
             <Ionicons name="shuffle-outline" size={14} color={accentColor} />
             <Text style={[styles.shuffleText, { color: accentColor }]}>Shuffle all</Text>
           </TouchableOpacity>
         )}
-        <Ionicons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={18}
-          color="#888888"
-          style={styles.chevron}
-        />
+        {isPreview && (
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color="#888888" style={styles.chevron} />
+        )}
       </TouchableOpacity>
 
       {open && (
@@ -235,6 +224,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
     gap: 12,
   },
+  bare: { gap: 12, paddingBottom: 8 },
+  // About as tall as four awards, so the sheet barely moves when they arrive.
+  loading: { height: 230, alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   headerText: { flex: 1 },
   title: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },

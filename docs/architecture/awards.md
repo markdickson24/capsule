@@ -41,19 +41,21 @@ select net.http_post(... send-superlative-pushes ...);
 The HTTP call uses the same Vault secret (`cron_unlock_capsules_secret`) as the unlock cron. `CRON_SECRET` is a project-wide Edge Function secret (see "Unlock Cron" → Auth), so both functions read it automatically once it's set anywhere in the project — no separate per-function setup.
 
 ### Client integration
-- `<AwardsSection>` lives in `CapsuleDetailScreen` under the media grid, only on unlocked capsules. It branches on `voting_closes_at` / `voting_finalized_at`:
-  - **voting open** — pending cards with upvote button + progress bar to threshold, live cards with Vote / Change pill
-  - **voting closed, pre-finalize** — `"Tallying votes…"` placeholder
-  - **finalized** — staggered `WinnerCard` reveals (avatar for person, thumbnail for media; tied co-winners side by side). A winning **media** thumbnail is tappable — `AwardsSection`'s optional `onOpenMedia(mediaId)` prop (threaded to `WinnerEntry`) is wired by `CapsuleDetailScreen` to `setActiveMediaIndex`, opening the same full-screen `MediaViewerModal` as the grid. Only active once the item has loaded; the vote-picker grid is unaffected (tap there still casts a vote).
+- `useCapsuleAwards` (`src/hooks/`) holds the data, realtime and every write, and is mounted by `CapsuleDetailScreen` so its `phase` can drive the screen's main button. `AwardsSheet` (`src/components/capsule/`, with `AwardsVote`, `AwardsSuggest`, `AwardsWinners`, `AwardsParts`) only draws it: a full-height sheet whose vote and suggest pages slide over the list inside the one Modal.
+- The phase comes from `awardsPhase()` (`src/lib/awardsPhase.ts`, unit-tested):
+  - **voting** — main button "Vote on awards", or "Suggest an award" when nothing is open to vote on. The sheet lists live awards (Vote / Change) and suggestions with an upvote pill.
+  - **counting** (closed, not finalized) — main button "Counting votes", not tappable. The awards count still opens a short sheet that says the same.
+  - **winners** — main button "See winners". Tapping a winning photo opens the media viewer inside the sheet's `overlay`, because iOS won't present a second Modal.
 - Realtime subscription on `superlative_categories` (filtered to capsule) drives upvote / auto-promote updates. A second subscription on `superlative_winners` INSERTs drives the finalize → reveal transition.
-- The parent's existing realtime channel on `capsules` UPDATEs catches `superlative_voting_finalized_at` flipping and re-renders the section with the new props.
+- The screen's own realtime channel on `capsules` UPDATEs catches `superlative_voting_finalized_at` flipping and passes the new value to the hook.
 
 ### Gotchas
 - The voter's own vote IS readable client-side (so "Your vote: X" works). Anonymity is about *other* voters — tallies for them route through the time-gated RPC or the winners table.
 - `finalize_capsule_superlatives()` is idempotent: `if v_finalized_at is not null then return`. The cron can hit a capsule multiple times safely.
-- When tying capsules' realtime to the section, the parent's `capsule` state must be passed as props (`votingClosesAt`, `votingFinalizedAt`) — the section can't subscribe to capsule changes itself because that's the parent's responsibility.
+- The hook takes `closesAt` and `finalizedAt` from the screen's `capsule` state; it doesn't subscribe to `capsules` itself.
 - The auto-promote trigger checks `status = 'pending'` before flipping, so concurrent upvotes can't promote twice.
-- **`isClosed` self-advances live at the `votingClosesAt` boundary.** It derives from a `nowTick` state (not a bare `Date.now()` read at render time), and a one-shot `setTimeout` (capped at ~23 days to dodge `setTimeout`'s 32-bit signed-int overflow, since the voting window can be up to 720h) bumps `nowTick` right when the window closes — so a user sitting on the screen sees "voting open" flip to "Tallying…" without needing some other event (realtime message, refocus, manual refresh) to trigger a re-render first.
+- **The phase advances live when voting closes.** A one-shot timer (capped below `setTimeout`'s 32-bit limit, since the window can be 720h) re-evaluates it at `closesAt`, so someone sitting on the screen sees "Vote on awards" become "Counting votes" without a refetch.
+- Cached "no winners" is not shown as "No votes were cast" until a fetch that began after finalization has answered (`settled`).
 
 ### Default Awards
 
@@ -67,7 +69,8 @@ A second, parallel path to `live` alongside the suggest→upvote flow above: eve
   - `mode="preview"` (`CreateScreen`) — fully controlled; the parent owns the `awards` array (seeded via `pickDefaults(occasion)`, re-seeded whenever the occasion chip changes) and passes `onChange`. Nothing is persisted until the capsule itself is created.
   - `mode="manage"` (`CapsuleDetailScreen`, pre-unlock only) — owns its own state: fetches the capsule's current `is_default` rows on mount, and every shuffle/swap/remove calls `set_default_superlatives` directly (optimistic update, rolls back on error).
   - Both modes render the same 4 award chips with per-slot swap (↻) and remove (×) controls plus a "Shuffle all" button.
-  - **Collapsed by default** — the card is a disclosure, following the same convention as `CreateScreen`'s "More options" and `CreateGroupScreen`'s "Schedule details" (pre-seeded values that are fine to leave alone, so the closed state costs the owner nothing). The whole header row is the toggle; collapsed it shows a one-line summary from **`summarizeAwards`** (`src/lib/awardSummary.ts`, unit-tested — `"4 awards · Label, Label…"`, ellipsized by `numberOfLines={1}` rather than pre-truncated), expanded it shows the subtitle + chips. Open state is **not** persisted (every visit starts collapsed), matching those two screens. "Shuffle all" is a nested touchable that only renders while open — a blind tap on it silently replaces every award. Because the inline `error` line lives in the collapsed-away body, a failed `set_default_superlatives` also toasts (per the "any user-initiated mutation that fails must toast" rule) — otherwise the summary just silently reverts.
+  - **Preview is collapsed by default**, like `CreateScreen`'s "More options": the seeded awards are fine to leave alone. Closed, it shows a one-line summary from **`summarizeAwards`** (`src/lib/awardSummary.ts`, unit-tested). It starts open when there are no awards, since "Shuffle all" is the only way to get any. "Shuffle all" renders only while open, because it silently replaces every award.
+  - **Manage is always open** and has no title or border of its own; the sheet around it has both.
 - **`CreateScreen.handleCreate`** calls the RPC once, right after the owner `capsule_members` insert succeeds (non-fatal on error — the capsule is already usable, and the owner can still seed defaults from the capsule page).
-- **`CapsuleDetailScreen`** renders `<DefaultAwardsCard mode="manage">` only when `isOwner && isLocked` — this is the owner's only chance to review/regenerate the defaults, since `<AwardsSection>` itself is unlocked-only and the RPC refuses changes post-unlock. Once unlocked, default awards are indistinguishable from member-suggested ones in `AwardsSection` — they're just ordinary `live` categories that happen to have `is_default = true`.
-- **`fetchAwardsData`** (`src/lib/awardsData.ts`) selects `is_default` alongside the other category columns so it's available to any future UI that wants to badge defaults differently, though `AwardsSection` doesn't currently render on it.
+- **`CapsuleDetailScreen`** opens `<DefaultAwardsCard mode="manage">` in a sheet, from ••• → Default awards or the awards count, only for the owner while locked: the RPC refuses changes after unlock. Once unlocked, default awards look the same as member-suggested ones; they're ordinary `live` categories with `is_default = true`.
+- **`fetchAwardsData`** (`src/lib/awardsData.ts`) selects `is_default` alongside the other category columns so it's available to any future UI that wants to badge defaults differently, though the awards sheet doesn't use it.

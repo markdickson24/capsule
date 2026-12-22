@@ -8,6 +8,7 @@ import { cache } from '../lib/cache';
 import { blockStore } from '../lib/blocks';
 import { listFriends, FriendProfile } from '../lib/friends';
 import { reportError } from '../lib/sentry';
+import { signCovers } from '../lib/capsuleCover';
 import { toast } from '../lib/toast';
 import {
   openedCapsules, chooseSealed, pickTiles, buildSections, isStale,
@@ -120,7 +121,7 @@ type Snapshot = {
 async function fetchRows(userId: string): Promise<ProfileCapsuleRow[]> {
   const { data, error } = await supabase
     .from('capsule_members')
-    .select('archived_at, capsules(id, title, status, unlock_at, unlock_mode, contribution_start_at, created_at, unlocked_at)')
+    .select('archived_at, capsules(id, owner_id, cover_key, title, status, unlock_at, unlock_mode, contribution_start_at, created_at, unlocked_at)')
     .eq('user_id', userId)
     .not('joined_at', 'is', null);
   if (error) throw error;
@@ -309,8 +310,22 @@ export function useProfileTimeline() {
 
   const current = snapshot && snapshot.userId === currentUserId() ? snapshot : null;
 
+  // Owner covers are signed after the list is up, and again with each reload.
+  const [covers, setCovers] = useState<Record<string, { url: string; cacheKey: string }>>({});
+  useEffect(() => {
+    if (!snapshot) return;
+    const keys = [...snapshot.opened.slice(0, snapshot.loaded), ...(snapshot.sealed ? [snapshot.sealed] : [])]
+      .flatMap(c => (c.coverKey && !blockStore.has(c.ownerId ?? '') ? [c.coverKey] : []));
+    let live = true;
+    (keys.length ? signCovers(keys) : Promise.resolve(new Map()))
+      .then(signed => { if (live) setCovers(Object.fromEntries(signed)); })
+      .catch(e => reportError(e, { where: 'useProfileTimeline.covers' }));
+    return () => { live = false; };
+  }, [snapshot]);
+
   return {
     snapshot: current,
+    covers,
     failed,
     hasMore: !!current && current.loaded < current.opened.length,
     loadingMore,

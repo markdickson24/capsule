@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import TabSafeArea from '../../components/TabSafeArea';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
@@ -13,6 +13,7 @@ import IdentityRow from '../../components/profile/IdentityRow';
 import ProfileActions from '../../components/profile/ProfileActions';
 import SealedCard from '../../components/profile/SealedCard';
 import TimelineSectionView from '../../components/profile/TimelineSectionView';
+import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import { useProfileHeader, useProfileTimeline, useBlockedIds } from '../../hooks/useProfileTimeline';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { useEntitlements } from '../../hooks/useEntitlements';
@@ -51,8 +52,8 @@ export default function ProfileScreen() {
 
   const snapshot = timeline.snapshot;
   const sections = useMemo(
-    () => (snapshot ? buildSections(snapshot.opened, snapshot.media, blocked, Date.now()) : []),
-    [snapshot, blocked],
+    () => (snapshot ? buildSections(snapshot.opened, snapshot.media, blocked, Date.now(), timeline.covers) : []),
+    [snapshot, blocked, timeline.covers],
   );
 
   const loading = (!header.data && !header.failed) || (!snapshot && !timeline.failed);
@@ -72,25 +73,26 @@ export default function ProfileScreen() {
 
   if (header.failed || (loading && timedOut)) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <TabSafeArea style={styles.container}>
         <RetryPrompt
           message={header.failed ? "Couldn't load your profile" : undefined}
           onRetry={retryAll}
         />
-      </SafeAreaView>
+      </TabSafeArea>
     );
   }
   if (loading || !header.data) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <TabSafeArea style={styles.container}>
         <SkeletonProfileCard />
-      </SafeAreaView>
+      </TabSafeArea>
     );
   }
 
   const { profile, friends } = header.data;
   const showTimeline = profile.show_memories_timeline;
-  const openCapsule = (capsuleId: string) => navigation.navigate('CapsuleDetail', { capsuleId });
+  const openCapsule = (capsuleId: string, origin: MorphOrigin) =>
+    capsuleMorph.open(capsuleId, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId, fromCard }));
 
   async function onRefresh() {
     setRefreshing(true);
@@ -99,7 +101,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <TabSafeArea style={styles.container}>
       <FlatList
         data={showTimeline ? sections : []}
         keyExtractor={s => s.id}
@@ -124,7 +126,12 @@ export default function ProfileScreen() {
               onFriends={() => navigation.navigate('Friends')}
             />
             {profile.show_sealed_countdown && snapshot?.sealed ? (
-              <SealedCard choice={snapshot.sealed} count={snapshot.sealedCount} onPress={openCapsule} />
+              <SealedCard
+                choice={snapshot.sealed}
+                count={snapshot.sealedCount}
+                cover={timeline.covers[snapshot.sealed.coverKey ?? '']}
+                onPress={openCapsule}
+              />
             ) : null}
           </View>
         }
@@ -143,7 +150,7 @@ export default function ProfileScreen() {
           ) : null
         }
       />
-    </SafeAreaView>
+    </TabSafeArea>
   );
 }
 

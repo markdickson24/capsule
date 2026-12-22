@@ -15,7 +15,7 @@ const row = (over: Partial<HomeRow> = {}): HomeRow => ({
   id: 'c1', owner_id: 'u1', title: 'Trip', description: null, status: 'active',
   unlock_at: at(12 * D), unlock_mode: 'time', contribution_start_at: null,
   contribution_lock_at: null, created_at: at(-4 * D), unlocked_at: null,
-  owner_preview_locked: false, archived_at: null, role: 'owner', owner: null,
+  owner_preview_locked: false, cover_key: null, archived_at: null, role: 'owner', owner: null,
   capsule_members: [], ...over,
 });
 const cap = (over: Partial<HomeRow> = {}) => toHomeCapsule(row(over), none, NOW);
@@ -65,6 +65,14 @@ assert.equal(toHomeCapsule(row(), extras, NOW).mediaCount, 86);
 assert.equal(toHomeCapsule(row(), extras, NOW).cover, null);
 assert.equal(toHomeCapsule(row({ status: 'unlocked' }), extras, NOW).cover?.cacheKey, 'k');
 assert.equal(toHomeCapsule(row({ status: 'unlocked' }), extras, NOW).mediaCount, null);
+
+// The owner's cover shows while locked, and beats the first photo once opened.
+const ownerCover = { url: 'https://o', cacheKey: 'c1/cover/a.jpg' };
+assert.equal(toHomeCapsule(row(), { ...extras, ownerCover }, NOW).cover, ownerCover);
+assert.equal(toHomeCapsule(row({ status: 'unlocked' }), { ...extras, ownerCover }, NOW).cover, ownerCover);
+// Not signed yet (or signing failed): locked falls back to colours, opened to the photo.
+assert.equal(toHomeCapsule(row(), { ...extras, ownerCover: null }, NOW).cover, null);
+assert.equal(toHomeCapsule(row({ status: 'unlocked' }), { ...extras, ownerCover: null }, NOW).cover?.cacheKey, 'k');
 
 // Countdown maths clamps past and invalid targets to zero.
 assert.deepEqual(timeParts(at(D + 2 * H + 3 * M + 4 * S), NOW), { totalMs: D + 2 * H + 3 * M + 4 * S, days: 1, hours: 2, minutes: 3, seconds: 4 });

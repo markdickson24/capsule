@@ -4,6 +4,7 @@ import {
   NativeScrollEvent, NativeSyntheticEvent,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { heroDateLine, heroUnits } from '../../lib/homeCapsules';
 import { haptics } from '../../lib/haptics';
@@ -40,7 +41,12 @@ function Glow() {
   );
 }
 
-function Backdrop({ colors }: { colors: readonly [string, string, string] }) {
+/** Darker all over than on the gradient: white text sits on a photo. */
+function CoverScrim() {
+  return <LinearGradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.75)']} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />;
+}
+
+function Backdrop({ colors, cover }: { colors: readonly [string, string, string]; cover?: HomeCapsule['cover'] }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {/* ~152deg in CSS terms, on a 361×340 card. */}
@@ -51,8 +57,24 @@ function Backdrop({ colors }: { colors: readonly [string, string, string] }) {
         end={{ x: 0.81, y: 1.11 }}
         style={StyleSheet.absoluteFill}
       />
-      <Glow />
-      <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+      {cover ? (
+        <>
+          <Image
+            source={{ uri: cover.url, cacheKey: cover.cacheKey }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={220}
+            recyclingKey={cover.cacheKey}
+          />
+          <CoverScrim />
+        </>
+      ) : (
+        <>
+          <Glow />
+          <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+        </>
+      )}
     </View>
   );
 }
@@ -107,22 +129,26 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   capsule: HomeCapsule;
   width: number;
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
-  onLongPress: (capsuleId: string) => void;
+  onLongPress: (capsuleId: string, origin: MorphOrigin) => void;
   onAdd: (capsuleId: string) => void;
   innerRef?: (node: any) => void;
 }) {
   const { fontScale } = useWindowDimensions();
   const press = usePressScale(0.97);
+  const shown = useRef(new Animated.Value(1)).current;
   const card = useRef<any>(null);
   const setCard = useCallback((node: any) => { card.current = node; innerRef?.(node); }, [innerRef]);
   // Aligned to the target, so the card flips to "Unlocking…" on time.
   const now = useNow(60_000, capsule.targetAt ? new Date(capsule.targetAt).getTime() : undefined);
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
-  const open = () => onPress(capsule.id, {
-    node: card.current, radius: 26, colors: capsule.palette.tile, cardColors: capsule.palette.hero,
-    icon: together ? 'together' : 'lock',
+  const origin = (): MorphOrigin => ({
+    node: card.current, radius: 26, colors: capsule.palette.hero, cover: capsule.cover,
+    icon: together ? 'together' : 'lock', shown,
+    veil: capsule.cover ? <CoverScrim /> : <Backdrop colors={capsule.palette.hero} />,
+    face: content,
   });
+  const open = () => onPress(capsule.id, origin());
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
@@ -136,62 +162,68 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
     : `${upcoming ? 'Starts in' : 'Unlocks in'} ${units.map(u => `${Number(u.value)} ${u.unit}`).join(' ')}`;
   const label = [capsule.title, chip, countdownLabel, dateLine].filter(Boolean).join(', ');
 
+  const content = (
+    <>
+        <View
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View style={styles.chip}>
+            <Lock size={13} strokeWidth={2.2} />
+            <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{chip}</Text>
+          </View>
+          <View style={styles.countdown}>
+            {eyebrow && <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>}
+            {headline ? (
+              <Text style={styles.headline} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.2}>{headline}</Text>
+            ) : (
+              capsule.targetAt && <Countdown targetAt={capsule.targetAt} width={width - 40} fontScale={Math.min(fontScale, 1.2)} />
+            )}
+          </View>
+          <View style={styles.titleBlock}>
+            <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2}>{capsule.title}</Text>
+            {dateLine ? (
+              <Text style={styles.date} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2}>{dateLine}</Text>
+            ) : null}
+          </View>
+        </View>
+        <View style={styles.footer} pointerEvents="box-none">
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <AvatarStack members={capsule.members} size={30} max={4} />
+          </View>
+          <PressableScale
+            style={styles.pill}
+            scaleTo={0.9}
+            onPress={() => (capsule.canAdd ? onAdd(capsule.id) : open())}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={capsule.canAdd ? `Add photos to ${capsule.title}` : `Open ${capsule.title}`}
+          >
+            {capsule.canAdd && <Camera size={16} color="#0A0A0A" />}
+            <Text style={styles.pillText} maxFontSizeMultiplier={1.2}>{capsule.canAdd ? 'Add photos' : 'Open'}</Text>
+          </PressableScale>
+        </View>
+    </>
+  );
+
   return (
-    <Animated.View ref={setCard} collapsable={false} style={[styles.card, { transform: [{ scale: press.scale }] }]}>
-      <Backdrop colors={capsule.palette.hero} />
+    <Animated.View ref={setCard} collapsable={false} style={[styles.card, { opacity: shown, transform: [{ scale: press.scale }] }]}>
+      <Backdrop colors={capsule.palette.hero} cover={capsule.cover} />
       {/* A sibling under the content, not its parent, so VoiceOver can reach
           both this and the pill. */}
       <Pressable
         style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.pressed]}
         onPress={() => { haptics.light(); open(); }}
-        onLongPress={() => onLongPress(capsule.id)}
+        onLongPress={() => onLongPress(capsule.id, origin())}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         delayLongPress={400}
         accessibilityRole="button"
         accessibilityLabel={label}
       />
-      <View
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <View style={styles.chip}>
-          <Lock size={13} strokeWidth={2.2} />
-          <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{chip}</Text>
-        </View>
-        <View style={styles.countdown}>
-          {eyebrow && <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>}
-          {headline ? (
-            <Text style={styles.headline} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.2}>{headline}</Text>
-          ) : (
-            capsule.targetAt && <Countdown targetAt={capsule.targetAt} width={width - 40} fontScale={Math.min(fontScale, 1.2)} />
-          )}
-        </View>
-        <View style={styles.titleBlock}>
-          <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2}>{capsule.title}</Text>
-          {dateLine ? (
-            <Text style={styles.date} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2}>{dateLine}</Text>
-          ) : null}
-        </View>
-      </View>
-      <View style={styles.footer} pointerEvents="box-none">
-        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <AvatarStack members={capsule.members} size={30} max={4} />
-        </View>
-        <PressableScale
-          style={styles.pill}
-          scaleTo={0.9}
-          onPress={() => (capsule.canAdd ? onAdd(capsule.id) : open())}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={capsule.canAdd ? `Add photos to ${capsule.title}` : `Open ${capsule.title}`}
-        >
-          {capsule.canAdd && <Camera size={16} color="#0A0A0A" />}
-          <Text style={styles.pillText} maxFontSizeMultiplier={1.2}>{capsule.canAdd ? 'Add photos' : 'Open'}</Text>
-        </PressableScale>
-      </View>
+      {content}
     </Animated.View>
   );
 });
@@ -232,7 +264,7 @@ function pageStyle(scrollX: Animated.Value, i: number, width: number) {
 export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, onCreate, innerRef }: {
   capsules: HomeCapsule[];
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
-  onLongPress: (capsuleId: string) => void;
+  onLongPress: (capsuleId: string, origin: MorphOrigin) => void;
   onAdd: (capsuleId: string) => void;
   onCreate: () => void;
   innerRef?: (node: any) => void;

@@ -148,6 +148,16 @@ assert.deepEqual(
 assert.equal(sections[0].count, 48);
 assert.equal(sections[0].title, 'jul-a');
 
+// An owner cover leads its section without changing the section's shape.
+const covered = openedCapsules([open('c', local(2026, 6, 1), { cover_key: 'c/cover/a.jpg', owner_id: 'o' })]);
+const signed = { 'c/cover/a.jpg': { url: 'https://cover', cacheKey: 'c/cover/a.jpg' } };
+const [withCover] = buildSections(covered, { c: media(2) }, none, NOW, signed);
+assert.deepEqual([withCover.tiles.map(t => t.url), withCover.layout], [['https://cover', 'https://x/1'], 'two']);
+// Not signed yet: the photos, as before.
+assert.equal(buildSections(covered, { c: media(2) }, none, NOW)[0].tiles[0].url, 'https://x/0');
+// The sealed card carries the cover too.
+assert.equal(chooseSealed([row({ cover_key: 'c1/cover/a.jpg' })], NOW)?.coverKey, 'c1/cover/a.jpg');
+
 assert.equal(friendsLabel(12), '12 friends');
 assert.equal(friendsLabel(1), '1 friend');
 assert.equal(friendsLabel(0), 'Friends');

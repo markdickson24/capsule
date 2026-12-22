@@ -1,6 +1,6 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  Animated, View, Text, StyleSheet, FlatList, TouchableOpacity,
   RefreshControl, ActivityIndicator, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +19,10 @@ import { useBlockedUsers } from '../../hooks/useBlockedUsers';
 import { useTheme } from '../../context/ThemeContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import RetryPrompt from '../../components/RetryPrompt';
+import PressableScale from '../../components/PressableScale';
+import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
+import { useCoverUrls } from '../../hooks/useCoverUrls';
+import { paletteFor } from '../../lib/homeCapsules';
 import {
   getGroup, getGroupMembers, deleteGroup, removeGroupMember,
   GroupRow, GroupMemberProfile, recurrenceLabel, anchorFromGroup,
@@ -36,13 +40,20 @@ interface GroupCapsule {
   status: string;
   unlock_at: string;
   owner_id: string;
+  cover_key: string | null;
 }
 
-function CapsuleRow({ item, onPress }: { item: GroupCapsule; onPress: () => void }) {
+function CapsuleRow({ item, cover, onPress }: {
+  item: GroupCapsule;
+  cover: MorphOrigin['cover'];
+  onPress: (origin: MorphOrigin) => void;
+}) {
+  const row = useRef<any>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const { accentColor, onAccentColor } = useTheme();
   const isUnlocked = item.status === 'unlocked';
-  return (
-    <TouchableOpacity style={styles.capsuleRow} onPress={onPress}>
+  const content = (
+    <>
       <View style={styles.capsuleRowIcon}>
         <Ionicons
           name={isUnlocked ? 'lock-open-outline' : 'time-outline'}
@@ -58,7 +69,23 @@ function CapsuleRow({ item, onPress }: { item: GroupCapsule; onPress: () => void
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={16} color="#444444" />
-    </TouchableOpacity>
+    </>
+  );
+  return (
+    <PressableScale
+      ref={row}
+      shown={shown}
+      style={styles.capsuleRow}
+      scaleTo={0.98}
+      onPress={() => onPress({
+        node: row.current, radius: 12, colors: paletteFor(item.id).tile, cover,
+        icon: isUnlocked ? 'opened' : 'lock', pushed: true, shown,
+        veil: <View style={[StyleSheet.absoluteFill, styles.container]} />,
+        face: <View style={[StyleSheet.absoluteFill, styles.capsuleRow]}>{content}</View>,
+      })}
+    >
+      {content}
+    </PressableScale>
   );
 }
 
@@ -117,7 +144,7 @@ export default function GroupDetailScreen() {
     () => getGroupMembers(groupId),
   );
   // Reactive so unblocking someone updates the bubble list live, without a
-  // manual refresh — matches the other block-filter sites (InviteModal, etc).
+  // manual refresh — matches the other block-filter sites (InviteSheet, etc).
   const blockedIds = useBlockedUsers();
 
   const { data: capsules, loading: capsulesLoading, refresh: refreshCapsules } = useCachedFetch<GroupCapsule[]>(
@@ -131,13 +158,17 @@ export default function GroupDetailScreen() {
       // here additionally excludes pending (not yet joined) invites.
       const { data } = await supabase
         .from('capsules')
-        .select('id, title, status, unlock_at, owner_id, group_id, capsule_members!inner(joined_at)')
+        .select('id, title, status, unlock_at, owner_id, cover_key, group_id, capsule_members!inner(joined_at)')
         .eq('group_id', groupId)
         .eq('capsule_members.user_id', session.user.id)
         .not('capsule_members.joined_at', 'is', null)
         .order('unlock_at', { ascending: false });
       return (data ?? []) as unknown as GroupCapsule[];
     },
+  );
+
+  const covers = useCoverUrls(
+    (capsules ?? []).map(c => (blockedIds.has(c.owner_id) ? null : c.cover_key)),
   );
 
   const onRefresh = useCallback(async () => {
@@ -253,7 +284,7 @@ export default function GroupDetailScreen() {
   }
   const memberList = members ?? [];
   // Blocked members are hidden from the bubble list — same client-side
-  // filtering as InviteModal/ManageGroupScreen search (CLAUDE.md "Content
+  // filtering as InviteSheet/ManageGroupScreen search (CLAUDE.md "Content
   // Moderation" — block enforcement is client-side, not RLS). The member
   // count text below is derived from this same filtered array so it never
   // disagrees with what's actually rendered.
@@ -303,7 +334,9 @@ export default function GroupDetailScreen() {
         renderItem={({ item }) => (
           <CapsuleRow
             item={item}
-            onPress={() => navigation.navigate('CapsuleDetail', { capsuleId: item.id })}
+            cover={covers[item.cover_key ?? '']}
+            onPress={origin => capsuleMorph.open(item.id, origin,
+              fromCard => navigation.navigate('CapsuleDetail', { capsuleId: item.id, fromCard }))}
           />
         )}
         contentContainerStyle={styles.listContent}

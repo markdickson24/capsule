@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, Dimensions, Modal, PanResponder, Pressable, StyleSheet, Text, View,
+  AccessibilityInfo, Animated, Dimensions, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, View,
 } from 'react-native';
+import { SPRING } from '../lib/motion';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
@@ -37,40 +38,35 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
     return () => { mounted = false; sub.remove(); };
   }, []);
 
-  // useNativeDriver: false throughout — the drag handler below calls
-  // translateY.setValue() (JS thread), which can't safely share a value the
-  // native driver has latched (same rule as CapsuleDetailScreen's members sheet).
+  // Travels its own height, not the screen's, or it crosses what you can see of
+  // it in a few frames (same as capsule/Sheet.tsx). Always the native driver.
+  const [travel, setTravel] = useState(SCREEN_HEIGHT);
+  const rise = () => {
+    if (reduceMotion) translateY.setValue(0);
+    else Animated.spring(translateY, { toValue: 0, ...SPRING.morph, useNativeDriver: true }).start();
+  };
   useEffect(() => {
     if (config) {
       setRendered(config);
       setModalVisible(true);
-      translateY.setValue(SCREEN_HEIGHT);
-      if (reduceMotion) {
-        translateY.setValue(0);
-      } else {
-        Animated.spring(translateY, {
-          toValue: 0,
-          friction: 9,
-          tension: 70,
-          useNativeDriver: false,
-        }).start();
-      }
+      if (modalVisible) rise(); // otherwise onShow starts it
     } else if (modalVisible) {
       if (reduceMotion) {
         setModalVisible(false);
       } else {
         Animated.timing(translateY, {
-          toValue: SCREEN_HEIGHT,
-          duration: 220,
-          useNativeDriver: false,
-        }).start(() => setModalVisible(false));
+          toValue: travel,
+          duration: 240,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }).start(({ finished }) => { if (finished) setModalVisible(false); });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config]);
 
   const backdropOpacity = translateY.interpolate({
-    inputRange: [0, SCREEN_HEIGHT],
+    inputRange: [0, travel],
     outputRange: [1, 0],
     extrapolate: 'clamp',
   });
@@ -78,15 +74,15 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
   // Swipe-down-to-dismiss — makes the drag handle a real affordance, not decoration.
   const panResponder = useRef(
     PanResponder.create({
+      // Taken on touch down, or Modal claims the touch and this never sees the moves.
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
       onPanResponderMove: (_, g) => { if (g.dy > 0) translateY.setValue(g.dy); },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 100 || g.vy > 0.6) {
           onDismiss(); // the config→null effect animates it the rest of the way out
         } else {
-          Animated.spring(translateY, {
-            toValue: 0, friction: 9, tension: 70, useNativeDriver: false,
-          }).start();
+          Animated.spring(translateY, { toValue: 0, ...SPRING.morph, useNativeDriver: true }).start();
         }
       },
     }),
@@ -98,14 +94,14 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
     // presenting it while this RN <Modal> is still animating out glitches on
     // iOS ("attempt to present while presenting"/flicker) — the reported bug on
     // the video-length and recurring-group upgrade sheets. Deferring past the
-    // ~220ms dismiss (instant under Reduce Motion) avoids the conflict; every
+    // ~240ms dismiss (instant under Reduce Motion) avoids the conflict; every
     // action tolerates the small delay.
     onDismiss();
     setTimeout(() => action.onPress(), reduceMotion ? 0 : 280);
   }
 
   return (
-    <Modal visible={modalVisible} transparent animationType="none" onRequestClose={onDismiss}>
+    <Modal visible={modalVisible} transparent animationType="none" onRequestClose={onDismiss} onShow={() => { translateY.setValue(travel); rise(); }}>
       {/* A Modal renders in its own native view hierarchy, unreachable by the
           root SafeAreaProvider — see CLAUDE.md "iOS / Web Layout Gotchas". */}
       <SafeAreaProvider>
@@ -115,6 +111,7 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
           </Animated.View>
           <Animated.View
             style={[styles.cardWrap, { transform: [{ translateY }] }]}
+            onLayout={e => setTravel(e.nativeEvent.layout.height)}
             {...panResponder.panHandlers}
           >
             <SafeAreaView edges={['bottom']} style={styles.safeArea}>

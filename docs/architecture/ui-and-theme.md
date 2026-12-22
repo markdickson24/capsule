@@ -110,7 +110,7 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 - **`TourProvider`/`useTour`/`useTourTarget`/`measureNode`** (`src/context/TourContext.tsx`) — the engine. Mounted in `App.tsx` inside `ThemeProvider` → `SafeAreaProvider`, as a sibling wrapping the navigator. Holds the current step list + index, a registry of target ids → measure refs, and drives `navigationRef` to switch screens between steps. Elements opt in via `useTourTarget(id)`, a callback ref that registers/unregisters itself with the provider on mount/unmount.
 - **`TourOverlay`** (`src/components/TourOverlay.tsx`) — renders four dim panels around a `measureInWindow` rect (top/bottom/left/right of the spotlighted element) plus a tooltip card with title/body/Next/Skip. No SVG mask — just four positioned opaque `View`s, so it's identical on web and native.
-- **`buildTourSteps(ctx)`** (`src/lib/tourSteps.ts`) — pure, unit-tested step-list builder (no React/RN imports). Two branches: `hasCapsule` → full walkthrough (`capsule-card` → `CapsuleDetail`'s `capsule-countdown`/`-add-media`/`-invite`/`-awards` → back to Home's `home-scan`/`tab:Camera`/`tab:Notifications`/`tab:Profile` → finish); no capsule → shorter join-first path (`home-scan` → `tab:Create` (optional) → `tab:Camera`/`tab:Notifications`/`tab:Profile` → finish). The in-capsule stops target what a **freshly-created, still-locked** capsule actually shows — no post-unlock `AwardsSection`, since a brand-new user's first capsule is always locked.
+- **`buildTourSteps(ctx)`** (`src/lib/tourSteps.ts`) — pure, unit-tested step-list builder (no React/RN imports). Two branches: `hasCapsule` → full walkthrough (`capsule-card` → `CapsuleDetail`'s `capsule-countdown`/`-add-media`/`-invite`/`-awards` → back to Home's `home-scan`/`tab:Camera`/`tab:Notifications`/`tab:Profile` → finish); no capsule → shorter join-first path (`home-scan` → `tab:Create` (optional) → `tab:Camera`/`tab:Notifications`/`tab:Profile` → finish). The in-capsule stops target what a **freshly-created, still-locked** capsule actually shows — no post-unlock awards sheet, since a brand-new user's first capsule is always locked.
 - **Target ids** — tab bar: `tab:Camera`, `tab:Create`, `tab:Notifications`, `tab:Profile` (`CustomTabBar` in `AppNavigator.tsx`); Home: `home-scan`, `capsule-card`; CapsuleDetail: `capsule-countdown`, `capsule-add-media`, `capsule-invite`, `capsule-awards`. A target that never mounts/measures (e.g. a screen size where an element is offscreen) auto-skips its step rather than hanging.
 - **`waitForTarget`** (`src/lib/waitForTarget.ts`) — pure, unit-tested poll loop the provider uses to wait for a newly-navigated screen's target to register before spotlighting it (handles the cross-screen nav timing, since `navigationRef.navigate()` doesn't resolve when the destination has finished mounting).
 - **Trigger + persistence** (`src/lib/tourStorage.ts`, `AsyncStorage`, per-install — mirrors `cap_camera_coach_seen`): `OnboardingScreen.saveProfile()` calls `setTourPending()` right after `sessionStore.markOnboarded(userId)` — the true completion point every exit path (create-capsule and every skip-to-Home) hits. `HomeScreen` consumes the flag once on load (`consumeTourPending()`, read-and-delete) and starts the tour only if `cap_tour_seen` isn't already set. `markTourSeen()` is called on finish (last step's Done) or Skip, so the tour never runs twice for the same install.
@@ -200,7 +200,7 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 ### Springy motion (`src/lib/motion.ts`)
 
-Used by Home and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
+Used by Home, the capsule screen and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
 
 - `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
 - `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
@@ -213,21 +213,36 @@ Used by Home and the tab bar. Transform/opacity on the native driver only, so JS
 
 ### Opening a capsule (`src/components/CapsuleMorph.tsx`)
 
-Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps back and dims, one opaque surface grows out of the card, and the card's cover glides to the top of the capsule screen. The Back button reverses it.
+Tapping a capsule card opens it like an album: the page steps back and dims while the card's picture grows into the capsule screen's full-bleed hero. Back reverses it. Used by every card: Home (hero, rings, rows, archived), Profile, public profiles and groups. Alerts, links and QR codes use the normal push.
 
-- `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` pushes the real screen, unanimated (`fromCard` param), only once the surface covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` from its cover's `onLayout` to be uncovered; a timeout covers a missed call.
-- `CapsuleCover` is drawn by both the layer and the screen. The layer lands on a computed position, so `COVER_SIZE`, `COVER_GAP` and `TOP_BAR_HEIGHT` must keep matching the screen's layout, and the loading and loaded screens must put the cover in the same place.
-- The hero has no small cover, so its gradient (`cardColors`) spreads with the surface and fades while the cover appears mid-card.
+- `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` starts loading the capsule (`prefetchCapsule`), then pushes the real screen, unanimated (`fromCard` param), only once the layer covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` once laid out; a timeout covers a missed call.
+- Each card passes a `MorphOrigin`: the view, its radius, colours, picture and glyph. `face` (its text and buttons) and `veil` (its background) travel with the picture and fade as it grows; `shown` hides the real card meanwhile, so there is never a second one to switch to. A card outside the tab pages passes `pushed`.
+- Going back, the card is measured again after the swap, and the layer goes when the spring lands, not on a timer. While the page is stepped back React Native reports it at 93%, so `unscaled` corrects the rect.
+- Tab pages with capsule cards use `TabSafeArea`, not `SafeAreaView`, which re-measures while the page is scaled and makes everything jump 30pt.
+- `HeroImage` is drawn by both the layer and the screen, at the size from `src/lib/capsuleHero.ts`. The screen keeps the card's picture after landing (`capsuleMorph.look`), because swapping it would be a visible jump.
+- `capsuleMorph.close()` takes the look the screen shows **now**: a photo can load, a cover can change or the capsule can unlock after the card was tapped.
+- The growing window is four nested clipping boxes moved by transforms (`src/lib/morphMath.ts`, unit-tested), so the corners stay round without animating size.
 - Once open, the screen sets its `animation` back to `'default'`: any other value makes iOS's swipe-back stop following the finger.
-- Capsules opened from elsewhere (Alerts, Groups, Profile, links), and everything under Reduce Motion, use the normal push.
-- `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them.
+- Under Reduce Motion the screen is swapped in with no movement.
+- `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them. Anything that changes the header's height must be settled before that, or it pushes the photos down.
+
+### Capsule sheets (`src/components/capsule/Sheet.tsx`)
+
+Every sheet on the capsule screen uses `Sheet`: it springs up with Home's motion, follows a drag from its header, and unmounts only once it is off screen.
+
+- It travels its own measured height, not the screen's (a short sheet would cross its visible part in three or four frames). The slide starts once the Modal is up and the height is known. Closing is a spring (`SPRING.leave`) that keeps the finger's speed, and the dimming follows the sheet, drags included.
+- When its contents change height (friends loading, the QR code), the top edge glides to the new place. This happens in a layout effect; `onLayout` is too late and shows a jump.
+- Menu rows go in one list with a `SheetDivider` between each, no extra gap; `SheetRow` is 64pt with or without a second line.
+- iOS shows one Modal at a time. Open the next one from `onClosed` (`useAfterClose`), or draw it in `overlay`.
+- It mounts its own `ToastHost`, since a Modal covers the app's.
+- Icons on the screen are a constant 2pt stroke; icons inside sheets scale with their size.
 
 ### Switching tabs (`src/navigation/TabScene.tsx`)
 
 New Capsule rises a little; the other tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
 
 **Screen transitions** configured in `AppNavigator.tsx`:
-- CapsuleDetail: `CapsuleMorph` from Home, default otherwise
+- CapsuleDetail: `CapsuleMorph` from a capsule card, default otherwise
 - Tabs/Onboarding: `animation: 'fade'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`
@@ -252,9 +267,9 @@ takes longer than 8 seconds, instead of an indefinite spinner/skeleton (RN's
 `fetch()` has no default timeout — a dead connection can hang 30s-2min).
 
 - **`src/hooks/useLoadingTimeout.ts`** — `useLoadingTimeout(loading, timeoutMs = 8000)` returns `{ timedOut, reset }`. Arms an 8s timer whenever `loading` is `true`; clears it and resets `timedOut` to `false` the moment `loading` goes `false`. Exposes `reset()` because a retry tap doesn't produce a `loading: false→true` edge (the fetch just restarts under the same `true`) — **every `onRetry` handler must call `reset()` before kicking off the new fetch**, or the timeout will never re-arm on a second hang. This is the one detail to double-check when wiring a new screen.
-- **`src/components/RetryPrompt.tsx`** — `{ onRetry, message?, compact? }`. Renders inline (not a modal/popup) — a message + a "Retry" button styled with dark-theme tokens and `accentColor` from `useTheme()`. `compact` shrinks padding/text for small inline contexts (`AwardsSection`'s `loadingBox`, `PublicProfileScreen`'s `InviteToCapsuleModal`); the default (non-compact) fills the screen like the skeleton it replaces.
+- **`src/components/RetryPrompt.tsx`** — `{ onRetry, message?, compact? }`. Renders inline (not a modal/popup) — a message + a "Retry" button styled with dark-theme tokens and `accentColor` from `useTheme()`. `compact` shrinks padding/text for small inline contexts (`AwardsSheet`, `PublicProfileScreen`'s `InviteToCapsuleModal`); the default (non-compact) fills the screen like the skeleton it replaces.
 - **Wiring pattern:** `if (loading) { if (timedOut) return <RetryPrompt onRetry={...} />; return <...skeleton...>; }` — the retry prompt **replaces** the skeleton/spinner rather than showing alongside it.
 - **`useCachedFetch`'s `refresh` takes an optional `force` param** (`refresh(force?: boolean)`) specifically for this: the hook dedupes concurrent fetches per key via a module-level in-flight registry, so calling `refresh()` on a genuinely hung fetch would just re-await the same stuck promise. `refresh(true)` discards the stale in-flight entry first so a real new request fires. Every retry handler on a `useCachedFetch` screen calls `refresh(true)`, never bare `refresh()`.
-- **Hand-rolled (non-hook) screens** just call their own fetch function again on retry, but **must replicate however that function currently clears its `loading` state** — some fetch functions clear it internally (`AwardsSection.fetchCategories`, `FriendsScreen.load`), others rely on the caller chaining `.finally(() => setLoading(false))` (`ManageMembersScreen.fetchMembers`, `PublicProfileScreen.load`, `EditCapsuleScreen.loadCapsule`). Check before assuming.
-- **Applied to:** HomeScreen, NotificationsScreen, ProfileScreen, GroupDetailScreen (primary `groupLoading` gate only — the secondary `capsulesLoading` `ListEmptyComponent` spinner is non-blocking and deliberately left out), CapsuleDetailScreen (cold-load skeleton only — the warm-cache path already shows content instantly and refreshes silently in the background, so there's no visible loading UI to attach a retry button to), AwardsSection, FriendsScreen, EditCapsuleScreen, ManageMembersScreen, PublicProfileScreen + its nested `InviteToCapsuleModal`.
+- **Hand-rolled (non-hook) screens** just call their own fetch function again on retry, but **must replicate however that function currently clears its `loading` state** — some fetch functions clear it internally (`FriendsScreen.load`), others rely on the caller chaining `.finally(() => setLoading(false))` (`ManageMembersScreen.fetchMembers`, `PublicProfileScreen.load`, `EditCapsuleScreen.loadCapsule`). Check before assuming.
+- **Applied to:** HomeScreen, NotificationsScreen, ProfileScreen, GroupDetailScreen (primary `groupLoading` gate only — the secondary `capsulesLoading` `ListEmptyComponent` spinner is non-blocking and deliberately left out), CapsuleDetailScreen (cold-load skeleton only — the warm-cache path already shows content instantly and refreshes silently in the background, so there's no visible loading UI to attach a retry button to), AwardsSheet, FriendsScreen, EditCapsuleScreen, ManageMembersScreen, PublicProfileScreen + its nested `InviteToCapsuleModal`.
 - **Not touched:** `LoadingBrandScreen`'s use in `AppNavigator.tsx`'s onboarding/route-resolution gate — that's a different kind of "loading" (route resolution, not a data-fetch-on-mount screen) and already has its own 5s timeout fallback to `Tabs`.

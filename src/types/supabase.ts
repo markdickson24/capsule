@@ -145,6 +145,7 @@ export type Database = {
           contribution_lock_at: string | null
           contribution_start_at: string | null
           contribution_start_notified_at: string | null
+          cover_key: string | null
           created_at: string
           description: string | null
           group_id: string | null
@@ -173,6 +174,7 @@ export type Database = {
           contribution_lock_at?: string | null
           contribution_start_at?: string | null
           contribution_start_notified_at?: string | null
+          cover_key?: string | null
           created_at?: string
           description?: string | null
           group_id?: string | null
@@ -201,6 +203,7 @@ export type Database = {
           contribution_lock_at?: string | null
           contribution_start_at?: string | null
           contribution_start_notified_at?: string | null
+          cover_key?: string | null
           created_at?: string
           description?: string | null
           group_id?: string | null
@@ -1013,6 +1016,7 @@ export type Database = {
       get_my_group_ids: { Args: never; Returns: string[] }
       get_report_digest_admin: { Args: never; Returns: string }
       is_group_creator: { Args: { p_group_id: string }; Returns: boolean }
+      my_capsule_media_count: { Args: { p_capsule_id: string }; Returns: number }
       my_account_storage_keys: {
         Args: { p_delete_contributions?: boolean }
         Returns: string[]

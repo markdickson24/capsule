@@ -19,6 +19,8 @@ export const SPRING = {
   enter: { stiffness: 210, damping: 18, mass: 0.9 },
   /** A capsule card growing into its screen. */
   morph: { stiffness: 230, damping: 29, mass: 1 },
+  /** A sheet going away: soft start, no bounce. */
+  leave: { stiffness: 380, damping: 39, mass: 1 },
 } as const;
 
 export function springTo(value: Animated.Value, toValue: number, spring: keyof typeof SPRING, delay = 0) {

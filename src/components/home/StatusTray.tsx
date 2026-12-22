@@ -27,7 +27,7 @@ function Ring({ color }: { color: string }) {
   );
 }
 
-function RingItem({ index, enter, title, status, statusColor, label, onPress, onLongPress, children }: {
+function RingItem({ index, enter, title, status, statusColor, label, onPress, onLongPress, picture, children }: {
   index: number;
   enter: boolean;
   title: string;
@@ -35,26 +35,28 @@ function RingItem({ index, enter, title, status, statusColor, label, onPress, on
   statusColor: string;
   label: string;
   /** Gets the round face, which the capsule's screen grows out of. */
-  onPress: (face: View | null) => void;
-  onLongPress?: () => void;
+  onPress: (face: View | null, shown: Animated.Value) => void;
+  onLongPress?: (face: View | null, shown: Animated.Value) => void;
+  picture?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const face = useRef<View>(null);
+  const shown = useRef(new Animated.Value(1)).current;
   const entrance = useEntrance(index, { y: 0, scale: 0.5, enabled: enter });
   return (
     <Animated.View style={entrance}>
     <PressableScale
       style={styles.item}
       scaleTo={0.9}
-      onPress={() => onPress(face.current)}
-      onLongPress={onLongPress}
+      onPress={() => onPress(face.current, shown)}
+      onLongPress={onLongPress && (() => onLongPress(face.current, shown))}
       delayLongPress={400}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
       <View style={styles.ring}>
         {children}
-        <View ref={face} collapsable={false} pointerEvents="none" style={styles.faceArea} />
+        <Animated.View ref={face} collapsable={false} pointerEvents="none" style={[styles.faceArea, { opacity: shown }]}>{picture}</Animated.View>
       </View>
       <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{title}</Text>
       <Text style={[styles.status, { color: statusColor }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{status}</Text>
@@ -71,7 +73,7 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
   now: number;
   onPressInvite: (capsuleId: string) => void;
   onPressCapsule: (capsuleId: string, origin: MorphOrigin) => void;
-  onLongPressCapsule: (capsuleId: string) => void;
+  onLongPressCapsule: (capsuleId: string, origin: MorphOrigin) => void;
 }) {
   const { accentColor } = useTheme();
   const data: Item[] = [
@@ -107,6 +109,12 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
     const c = item.capsule;
     const { label, urgent } = ringStatus(c, now);
     const statusColor = c.phase === 'opened' ? '#30D158' : urgent ? accentColor : '#888888';
+    const locked = c.phase !== 'opened';
+    const origin = (face: View | null, shown: Animated.Value): MorphOrigin => ({
+      node: face, shown, radius: 32, colors: c.palette.tile, cover: c.cover,
+      icon: !locked ? 'opened' : c.phase === 'together' ? 'together' : 'lock',
+      glyph: locked || !c.cover ? 22 : undefined, scrim: locked,
+    });
     return (
       <RingItem
         index={index}
@@ -115,11 +123,26 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
         status={label}
         statusColor={statusColor}
         label={`${c.title}, ${label}`}
-        onPress={face => onPressCapsule(c.id, {
-          node: face, radius: SIZE / 2, round: true, colors: c.palette.tile, cover: c.cover,
-          icon: c.phase === 'opened' ? 'opened' : c.phase === 'together' ? 'together' : 'lock',
-        })}
-        onLongPress={() => onLongPressCapsule(c.id)}
+        onPress={(face, shown) => onPressCapsule(c.id, origin(face, shown))}
+        onLongPress={(face, shown) => onLongPressCapsule(c.id, origin(face, shown))}
+        picture={(
+          <LinearGradient colors={c.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.face}>
+            {c.cover ? (
+              <Image
+                source={{ uri: c.cover.url, cacheKey: c.cover.cacheKey }}
+                style={styles.cover}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={220}
+                recyclingKey={c.cover.cacheKey}
+              />
+            ) : null}
+            {locked && c.cover ? <View style={styles.scrim} /> : null}
+            {!locked ? (c.cover ? null : <Ionicons name="lock-open-outline" size={22} color="#FFFFFF" />)
+              : c.phase === 'together' ? <Users size={22} strokeWidth={2.2} />
+              : <Lock size={22} strokeWidth={2.2} />}
+          </LinearGradient>
+        )}
       >
         {c.phase === 'opened' ? <Ring color="#30D158" />
           : c.phase === 'together' ? <Ring color="#555555" />
@@ -129,21 +152,6 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
               <ProgressArc size={SIZE} stroke={STROKE} color={accentColor} progress={ringProgress(c, now)} delay={150 + Math.min(index, 7) * 45} />
             </>
           )}
-        <LinearGradient colors={c.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.face}>
-          {c.phase === 'opened' ? <Ionicons name="lock-open-outline" size={22} color="#FFFFFF" />
-            : c.phase === 'together' ? <Users size={22} strokeWidth={2.2} />
-            : <Lock size={22} strokeWidth={2.2} />}
-          {c.phase === 'opened' && c.cover ? (
-            <Image
-              source={{ uri: c.cover.url, cacheKey: c.cover.cacheKey }}
-              style={styles.cover}
-              contentFit="cover"
-              cachePolicy="disk"
-              transition={220}
-              recyclingKey={c.cover.cacheKey}
-            />
-          ) : null}
-        </LinearGradient>
       </RingItem>
     );
   }
@@ -167,9 +175,10 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, gap: 14 },
   item: { width: SIZE, alignItems: 'center', gap: 6 },
   ring: { width: SIZE, height: SIZE },
-  face: { position: 'absolute', top: 6, left: 6, width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  face: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   faceArea: { position: 'absolute', top: 6, left: 6, width: 64, height: 64 },
   cover: { position: 'absolute', top: 0, left: 0, width: 64, height: 64, borderRadius: 32 },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
   inviteGlyph: { position: 'absolute', top: 27, left: 27 },
   dot: { position: 'absolute', top: 2, left: 58, width: 16, height: 16, borderRadius: 8, backgroundColor: '#FF3B30', borderWidth: 3, borderColor: '#0A0A0A' },
   title: { alignSelf: 'stretch', textAlign: 'center', fontSize: 12, fontWeight: '600', color: '#FFFFFF' },
