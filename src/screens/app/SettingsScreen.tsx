@@ -6,7 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Constants from 'expo-constants';
-import { Ionicons } from '@expo/vector-icons';
+import { FontAwesome6, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import LoadingBrand from '../../components/LoadingBrand';
 import { useTheme } from '../../context/ThemeContext';
@@ -14,7 +14,7 @@ import ScreenHeader from '../../components/ScreenHeader';
 import ConfirmModal from '../../components/ConfirmModal';
 import { ListCard, ListRow } from '../../components/ListCard';
 import {
-  StarIcon, ShieldIcon, MailIcon, DocIcon, MessageIcon, CameraIcon, LogoutIcon, TrashIcon, RefreshIcon, ChevronRightIcon,
+  StarIcon, ShieldIcon, MailIcon, DocIcon, LogoutIcon, TrashIcon, RefreshIcon, ChevronRightIcon,
 } from '../../components/OutlineIcons';
 import { clearPushToken } from '../../hooks/usePushNotifications';
 import { onAccent } from '../../lib/accentContrast';
@@ -34,6 +34,7 @@ import { reportError } from '../../lib/sentry';
 import ProBadge from '../../components/ProBadge';
 import { DISCORD_URL, INSTAGRAM_URL, TIKTOK_URL } from '../../lib/communityLinks';
 import { openLink } from '../../lib/openLink';
+import type { IconProps } from '../../components/home/HomeIcons';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Settings'>;
 
@@ -43,6 +44,16 @@ const SUPPORT_URL = `mailto:${SUPPORT_EMAIL}?subject=Capsule%20Support`;
 
 // Takes the 40pt swatches to a 44pt target.
 const SWATCH_HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 };
+
+// The apps' real logos; Figma only has generic glyphs for these rows.
+const brandLogo = (name: 'logo-instagram' | 'logo-tiktok') =>
+  ({ size, color }: IconProps) => <Ionicons name={name} size={size} color={color} />;
+// Ionicons still ships Discord's old logo.
+const DiscordLogo = ({ size = 20, color }: IconProps) => (
+  <FontAwesome6 name="discord" brand size={size * 0.8} color={color} style={{ width: size, textAlign: 'center' }} />
+);
+const InstagramLogo = brandLogo('logo-instagram');
+const TikTokLogo = brandLogo('logo-tiktok');
 
 /** Splits into full rows, so the 10 presets always sit 5 and 5 on any width. */
 function rowsOf<T>(items: T[], perRow: number): T[][] {
@@ -284,9 +295,9 @@ export default function SettingsScreen({ navigation }: Props) {
           </ListCard>
 
           <ListCard label="Community">
-            <ListRow icon={MessageIcon} label="Join our Discord" onPress={() => openLink(DISCORD_URL)} />
-            <ListRow icon={CameraIcon} label="Instagram" onPress={() => openLink(INSTAGRAM_URL)} />
-            <ListRow icon={MessageIcon} label="TikTok" onPress={() => openLink(TIKTOK_URL)} />
+            <ListRow icon={DiscordLogo} label="Join our Discord" onPress={() => openLink(DISCORD_URL)} />
+            <ListRow icon={InstagramLogo} label="Instagram" onPress={() => openLink(INSTAGRAM_URL)} />
+            <ListRow icon={TikTokLogo} label="TikTok" onPress={() => openLink(TIKTOK_URL)} />
           </ListCard>
 
           <ListCard label="Account">

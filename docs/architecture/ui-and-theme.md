@@ -127,7 +127,7 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 **Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: "Upgrade to Capsule Pro" (`presentPaywall()`) and "Restore purchases" rows (`restorePurchases()`, toasts the result). Pro: a "Manage subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
 
-**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok. The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
+**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok, with each app's real logo (Discord from FontAwesome6; Ionicons ships its old one). The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
 
 ---
 
