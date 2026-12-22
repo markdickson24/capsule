@@ -142,7 +142,7 @@ export default function CreateGroupScreen() {
         .neq('id', myId ?? '')
         .limit(10);
       // Exclude already-selected and blocked users (block-enforcement parity
-      // with InviteModal's search).
+      // with InviteSheet's search).
       setSearchResults((data ?? []).filter((u: UserResult) => !selectedIds.has(u.id) && !blockStore.has(u.id) && !isDemoAccountId(u.id)));
       setSearching(false);
     }, 300);

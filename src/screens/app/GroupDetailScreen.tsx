@@ -135,7 +135,7 @@ export default function GroupDetailScreen() {
     () => getGroupMembers(groupId),
   );
   // Reactive so unblocking someone updates the bubble list live, without a
-  // manual refresh — matches the other block-filter sites (InviteModal, etc).
+  // manual refresh — matches the other block-filter sites (InviteSheet, etc).
   const blockedIds = useBlockedUsers();
 
   const { data: capsules, loading: capsulesLoading, refresh: refreshCapsules } = useCachedFetch<GroupCapsule[]>(
@@ -275,7 +275,7 @@ export default function GroupDetailScreen() {
   }
   const memberList = members ?? [];
   // Blocked members are hidden from the bubble list — same client-side
-  // filtering as InviteModal/ManageGroupScreen search (CLAUDE.md "Content
+  // filtering as InviteSheet/ManageGroupScreen search (CLAUDE.md "Content
   // Moderation" — block enforcement is client-side, not RLS). The member
   // count text below is derived from this same filtered array so it never
   // disagrees with what's actually rendered.

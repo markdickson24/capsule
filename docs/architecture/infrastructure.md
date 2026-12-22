@@ -30,7 +30,7 @@ In-memory cache (lost on cold start — no persistence) with TTL, key-based inva
 
 **`useCachedFetch<T>(key, fetcher, deps)`** (`src/hooks/useCachedFetch.ts`) — returns `{ data, loading, refresh }`. On screen focus: if `cache.get(key)` is still fresh (within TTL), renders instantly **and skips the network call entirely** — the TTL governs every focus, not just the first render. On a miss/expiry, fetches and shows a loading state. `refresh()` always force-fetches regardless of TTL. Subscribes to cache invalidation: when another screen invalidates the key, **keeps showing current data** (no blank-then-reload flash) while refetching in the background. Concurrent fetches for the same key are deduped via a module-level in-flight registry — e.g. if `cache.invalidate('capsules')` fires while three components are subscribed to that key, only one network call goes out, not three.
 
-Not every cache consumer uses this hook — `CapsuleDetailScreen` and `AwardsSection` hand-roll the same "check `cache.get` for instant render, then fetch in the background" pattern directly, because both have local optimistic-update state (reactions, upvotes) that the hook's read-only `data` can't accommodate.
+Not every cache consumer uses this hook — `CapsuleDetailScreen` and `useCapsuleAwards` hand-roll the same "check `cache.get` for instant render, then fetch in the background" pattern directly, because both have local optimistic-update state (reactions, upvotes) that the hook's read-only `data` can't accommodate.
 
 **Cache keys in use:**
 - `capsules` — HomeScreen capsule list
@@ -39,7 +39,8 @@ Not every cache consumer uses this hook — `CapsuleDetailScreen` and `AwardsSec
 - `media:${id}` — per-capsule raw `media` row list (3min TTL; separate from the signed-URL cache below so a cache hit skips the DB read, not just the signing step)
 - `signedUrls:${id}` — per-capsule signed URLs, batched (50min TTL, under the 1hr signed-URL validity)
 - `videoThumb:${id}` — per-media locally-generated video thumbnail frame (6hr TTL — a local file URI, not server-expiring)
-- `awards:${id}` — per-capsule superlatives categories + winners (AwardsSection, hand-rolled, not via the hook)
+- `awards:${id}` — per-capsule superlatives categories + winners (`useCapsuleAwards`, hand-rolled, not via the hook)
+- `cover:${userId}:${cover_key}` — signed URL of an owner-picked cover
 - `profile` — ProfileScreen hero card data
 - `tier:${userId}` — the signed-in user's mirrored `users.subscription_tier`, read by `useEntitlements()` as the second Pro source (5min TTL, short because it mirrors a webhook write; a *purchase* needs no TTL wait since RevenueCat's listener flips `isPro` immediately). Cleared by `cache.clear()` on sign-out, so an account switch can't inherit the previous user's tier.
 - `notifications` — NotificationsScreen. **The Alerts tab badge (`CustomTabBar` in `AppNavigator.tsx`) also reads this key** (PERFORMANCE.md #11): it `cache.subscribe`s to `notifications` and sets the unread count from the cached (grouped) list's length, so the badge updates the instant a notification is read/dismissed/received — no throttled per-tab-switch query, no up-to-60s stale lag (BUGS.md #10). It falls back to a lightweight `count/head` query only when the cache is empty (cold start before Alerts is visited, or right after an invalidate). Because the cached list is *grouped* (reactions collapse into one card), the badge shows the grouped-unread count, capped at "9+".

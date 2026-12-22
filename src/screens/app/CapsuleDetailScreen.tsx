@@ -1075,7 +1075,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
               people={joinedCount}
               awards={awardsCount}
               onPeople={() => setShowPeople(true)}
-              onAwards={opened ? () => setShowAwards(true) : undefined}
+              // Locked, the tour sends owners here to change the default awards.
+              onAwards={opened ? () => setShowAwards(true) : isOwner ? () => setShowDefaults(true) : undefined}
               awardsRef={awardsTourRef}
             />
           </View>
@@ -1423,8 +1424,8 @@ function Nudge({ icon, title, sub, button, accent, onAccent, onPress, onDismiss,
     <View style={[styles.extra, styles.nudge, { borderColor: `${accent}40`, backgroundColor: `${accent}10` }]}>
       <Ionicons name={icon} size={22} color={accent} />
       <View style={styles.nudgeText}>
-        <Text style={styles.nudgeTitle}>{title}</Text>
-        <Text style={styles.nudgeSub}>{sub}</Text>
+        <Text style={styles.nudgeTitle} maxFontSizeMultiplier={1.3}>{title}</Text>
+        <Text style={styles.nudgeSub} maxFontSizeMultiplier={1.3}>{sub}</Text>
       </View>
       <PressableScale style={[styles.nudgeButton, { backgroundColor: accent }]} onPress={onPress} accessibilityRole="button">
         <Text style={[styles.nudgeButtonText, { color: onAccent }]} maxFontSizeMultiplier={1.3}>{button}</Text>

@@ -166,7 +166,7 @@ export function useCapsuleAwards({ capsuleId, opened, closesAt, finalizedAt, mem
         message = "That vote isn't allowed — voting may have closed.";
       }
       toast.error(message);
-      reportError(error, { where: 'VoteSheet.save', extra: { categoryId: c.id, targetType: c.target_type } });
+      reportError(error, { where: 'awards.save', extra: { categoryId: c.id, targetType: c.target_type } });
       return message;
     }
 
@@ -187,7 +187,7 @@ export function useCapsuleAwards({ capsuleId, opened, closesAt, finalizedAt, mem
     if (error) {
       const message = 'Could not remove your vote. Try again.';
       toast.error(message);
-      reportError(error, { where: 'VoteSheet.removeVote', extra: { categoryId: c.id } });
+      reportError(error, { where: 'awards.removeVote', extra: { categoryId: c.id } });
       return message;
     }
 

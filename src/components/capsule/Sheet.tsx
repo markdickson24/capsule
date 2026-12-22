@@ -89,8 +89,8 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
               {header ?? (title ? (
                 <View style={styles.header}>
                   <View style={styles.titles}>
-                    <Text style={styles.title} numberOfLines={2} accessibilityRole="header">{title}</Text>
-                    {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                    <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
+                    {subtitle ? <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>{subtitle}</Text> : null}
                   </View>
                   <SheetClose onPress={onClose} />
                 </View>
