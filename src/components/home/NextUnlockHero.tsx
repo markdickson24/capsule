@@ -1,11 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, FlatList, StyleSheet, useWindowDimensions,
+  Animated, View, Text, Pressable, FlatList, StyleSheet, useWindowDimensions,
   NativeScrollEvent, NativeSyntheticEvent,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { heroDateLine, heroUnits } from '../../lib/homeCapsules';
+import { haptics } from '../../lib/haptics';
+import { useEntrance, usePressScale } from '../../lib/motion';
+import PressableScale from '../PressableScale';
+import type { MorphOrigin } from '../CapsuleMorph';
+import RollingText from '../RollingText';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
 import { Camera, Lock, Plus } from './HomeIcons';
@@ -57,11 +62,19 @@ function Backdrop({ colors }: { colors: readonly [string, string, string] }) {
  * phone). Estimated from character counts: adjustsFontSizeToFit can't scale
  * several sibling Texts together.
  */
-function Countdown({ units, width, fontScale }: {
-  units: { value: string; unit: string }[];
+function Countdown({ targetAt, width, fontScale }: {
+  targetAt: string;
   width: number;
   fontScale: number;
 }) {
+  // Owns the fast clock, so a last-day tick re-renders digits and nothing else.
+  const target = new Date(targetAt).getTime();
+  const [underADay, setUnderADay] = useState(() => target - Date.now() < DAY_MS);
+  const now = useNow(underADay ? 1000 : 60_000, target);
+  if (!underADay && target - now < DAY_MS) setUnderADay(true);
+  const units = heroUnits(targetAt, now);
+  if (units.length === 0) return null;
+
   const digits = units.reduce((n, u) => n + u.value.length, 0);
   const letters = units.reduce((n, u) => n + u.unit.length, 0);
   const gaps = 3 * units.length + 12 * (units.length - 1);
@@ -70,8 +83,13 @@ function Countdown({ units, width, fontScale }: {
   return (
     <View style={styles.numeralRow}>
       {units.map((u, i) => (
-        <React.Fragment key={u.unit}>
-          <Text style={[styles.numeral, { fontSize: 50 * scale }, i > 0 && styles.numeralGap]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{u.value}</Text>
+        <React.Fragment key={i}>
+          <View style={[styles.digits, i > 0 && styles.numeralGap]}>
+            {Array.from(u.value).map((char, d) => (
+              // Keyed from the right, so 100 → 99 keeps its columns.
+              <RollingText key={u.value.length - d} text={char} distance={22 * scale} style={[styles.numeral, { fontSize: 50 * scale }]} maxFontSizeMultiplier={1.2} />
+            ))}
+          </View>
           <Text style={[styles.unit, { fontSize: 15 * scale }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{u.unit}</Text>
         </React.Fragment>
       ))}
@@ -85,23 +103,31 @@ function chipLabel(count: number | null) {
   return `Locked · ${count} ${count === 1 ? 'memory' : 'memories'} inside`;
 }
 
-function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }: {
+const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongPress, onAdd, innerRef }: {
   capsule: HomeCapsule;
-  now: number;
   width: number;
-  onPress: () => void;
-  onLongPress: () => void;
-  onAdd: () => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
+  onLongPress: (capsuleId: string) => void;
+  onAdd: (capsuleId: string) => void;
   innerRef?: (node: any) => void;
 }) {
   const { fontScale } = useWindowDimensions();
+  const press = usePressScale(0.97);
+  const card = useRef<any>(null);
+  const setCard = useCallback((node: any) => { card.current = node; innerRef?.(node); }, [innerRef]);
+  // Aligned to the target, so the card flips to "Unlocking…" on time.
+  const now = useNow(60_000, capsule.targetAt ? new Date(capsule.targetAt).getTime() : undefined);
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
+  const open = () => onPress(capsule.id, {
+    node: card.current, radius: 26, colors: capsule.palette.tile, cardColors: capsule.palette.hero,
+    icon: together ? 'together' : 'lock',
+  });
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
     : [];
-  const eyebrow = together ? 'OPENS WHEN' : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
+  const eyebrow = together ? 'OPENS WHEN' : due ? null : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
   const headline = together ? 'You’re all together' : due ? (upcoming ? 'Starting…' : 'Unlocking…') : null;
   const chip = chipLabel(capsule.mediaCount);
   const dateLine = heroDateLine(capsule, now);
@@ -111,14 +137,16 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
   const label = [capsule.title, chip, countdownLabel, dateLine].filter(Boolean).join(', ');
 
   return (
-    <View ref={innerRef} collapsable={false} style={styles.card}>
+    <Animated.View ref={setCard} collapsable={false} style={[styles.card, { transform: [{ scale: press.scale }] }]}>
       <Backdrop colors={capsule.palette.hero} />
       {/* A sibling under the content, not its parent, so VoiceOver can reach
           both this and the pill. */}
       <Pressable
         style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.pressed]}
-        onPress={onPress}
-        onLongPress={onLongPress}
+        onPress={() => { haptics.light(); open(); }}
+        onLongPress={() => onLongPress(capsule.id)}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
         delayLongPress={400}
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -134,11 +162,11 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
           <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{chip}</Text>
         </View>
         <View style={styles.countdown}>
-          <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>
+          {eyebrow && <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{eyebrow}</Text>}
           {headline ? (
             <Text style={styles.headline} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.2}>{headline}</Text>
           ) : (
-            <Countdown units={units} width={width - 40} fontScale={Math.min(fontScale, 1.2)} />
+            capsule.targetAt && <Countdown targetAt={capsule.targetAt} width={width - 40} fontScale={Math.min(fontScale, 1.2)} />
           )}
         </View>
         <View style={styles.titleBlock}>
@@ -152,20 +180,21 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <AvatarStack members={capsule.members} size={30} max={4} />
         </View>
-        <Pressable
-          style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
-          onPress={capsule.canAdd ? onAdd : onPress}
+        <PressableScale
+          style={styles.pill}
+          scaleTo={0.9}
+          onPress={() => (capsule.canAdd ? onAdd(capsule.id) : open())}
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={capsule.canAdd ? `Add photos to ${capsule.title}` : `Open ${capsule.title}`}
         >
           {capsule.canAdd && <Camera size={16} color="#0A0A0A" />}
           <Text style={styles.pillText} maxFontSizeMultiplier={1.2}>{capsule.canAdd ? 'Add photos' : 'Open'}</Text>
-        </Pressable>
+        </PressableScale>
       </View>
-    </View>
+    </Animated.View>
   );
-}
+});
 
 function EmptyCard({ onCreate, innerRef }: { onCreate: () => void; innerRef?: (node: any) => void }) {
   return (
@@ -175,8 +204,9 @@ function EmptyCard({ onCreate, innerRef }: { onCreate: () => void; innerRef?: (n
         <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>NOTHING COUNTING DOWN</Text>
         <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.2}>Start your next capsule</Text>
       </View>
-      <Pressable
-        style={({ pressed }) => [styles.pill, styles.emptyPill, pressed && styles.pillPressed]}
+      <PressableScale
+        style={[styles.pill, styles.emptyPill]}
+        scaleTo={0.92}
         onPress={onCreate}
         hitSlop={6}
         accessibilityRole="button"
@@ -184,15 +214,24 @@ function EmptyCard({ onCreate, innerRef }: { onCreate: () => void; innerRef?: (n
       >
         <Plus size={16} color="#0A0A0A" strokeWidth={2.4} />
         <Text style={styles.pillText} maxFontSizeMultiplier={1.2}>New capsule</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
+}
+
+/** Neighbouring pages sit slightly back and grow as they're swiped in. */
+function pageStyle(scrollX: Animated.Value, i: number, width: number) {
+  const inputRange = [(i - 1) * width, i * width, (i + 1) * width];
+  return {
+    opacity: scrollX.interpolate({ inputRange, outputRange: [0.6, 1, 0.6], extrapolate: 'clamp' }),
+    transform: [{ scale: scrollX.interpolate({ inputRange, outputRange: [0.92, 1, 0.92], extrapolate: 'clamp' }) }],
+  };
 }
 
 /** Full-bleed: render with no horizontal padding around it. */
 export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, onCreate, innerRef }: {
   capsules: HomeCapsule[];
-  onPress: (capsuleId: string) => void;
+  onPress: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPress: (capsuleId: string) => void;
   onAdd: (capsuleId: string) => void;
   onCreate: () => void;
@@ -204,12 +243,16 @@ export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, 
   const [index, setIndex] = useState(0);
   const active = Math.max(0, Math.min(index, pages.length - 1));
 
-  // Seconds only show under a day, so tick per second only then. Otherwise per
-  // minute, aligned to the visible card's target.
-  const current = pages[active]?.targetAt;
-  const underADay = pages.some(c => !!c.targetAt && new Date(c.targetAt).getTime() - Date.now() < DAY_MS
-    && new Date(c.targetAt).getTime() > Date.now());
-  const now = useNow(underADay ? 1000 : 60_000, current ? new Date(current).getTime() : undefined);
+  const entrance = useEntrance(1);
+
+  // Drives the page scale and the dots natively, so they track the finger.
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const scrolled = useRef(onScroll);
+  scrolled.current = onScroll;
+  const handleScroll = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+    { useNativeDriver: true, listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => scrolled.current(e) },
+  ), [scrollX]);
 
   // The list got shorter (a capsule unlocked) or the window resized: keep the
   // offset on a real page.
@@ -221,48 +264,58 @@ export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, 
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
     const next = Math.round(e.nativeEvent.contentOffset.x / width);
-    if (next !== index && next >= 0 && next < pages.length) setIndex(next);
+    if (next !== index && next >= 0 && next < pages.length) {
+      haptics.selection();
+      setIndex(next);
+    }
   }
 
   if (pages.length === 0) {
-    return <EmptyCard onCreate={onCreate} innerRef={innerRef} />;
+    return <Animated.View style={entrance}><EmptyCard onCreate={onCreate} innerRef={innerRef} /></Animated.View>;
   }
 
   return (
-    <View>
-      <FlatList
+    <Animated.View style={entrance}>
+      <Animated.FlatList
         ref={listRef}
         data={pages}
-        extraData={now}
         keyExtractor={c => c.id}
         horizontal
         pagingEnabled
         scrollEnabled={pages.length > 1}
         showsHorizontalScrollIndicator={false}
-        onScroll={onScroll}
+        onScroll={handleScroll}
         scrollEventThrottle={16}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         style={styles.list}
         renderItem={({ item, index: i }) => (
-          <View style={{ width, paddingHorizontal: MARGIN }}>
+          <Animated.View style={[{ width, paddingHorizontal: MARGIN }, pageStyle(scrollX, i, width)]}>
             <HeroCard
               capsule={item}
-              now={now}
               width={width - MARGIN * 2}
               innerRef={i === 0 ? innerRef : undefined}
-              onPress={() => onPress(item.id)}
-              onLongPress={() => onLongPress(item.id)}
-              onAdd={() => onAdd(item.id)}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              onAdd={onAdd}
             />
-          </View>
+          </Animated.View>
         )}
       />
       {pages.length > 1 && (
-        <View style={styles.dots} accessible accessibilityLabel={`Capsule ${active + 1} of ${pages.length}`}>
-          {pages.map((c, i) => <View key={c.id} style={[styles.dot, i === active && styles.dotActive]} />)}
+        <View style={[styles.dots, { width: pages.length * 12 + 6 }]} accessible accessibilityLabel={`Capsule ${active + 1} of ${pages.length}`}>
+          {pages.map((c, i) => (
+            // The long dot takes 12pt more; the ones after it make room.
+            <Animated.View
+              key={c.id}
+              style={[styles.dot, i > 0 && {
+                transform: [{ translateX: scrollX.interpolate({ inputRange: [(i - 1) * width, i * width], outputRange: [12, 0], extrapolate: 'clamp' }) }],
+              }]}
+            />
+          ))}
+          <Animated.View style={[styles.dot, styles.dotActive, { transform: [{ translateX: Animated.multiply(scrollX, 12 / width) }] }]} />
         </View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -281,6 +334,7 @@ const styles = StyleSheet.create({
   countdown: { position: 'absolute', top: 66, left: 20, right: 20 },
   eyebrow: { fontSize: 12, fontWeight: '800', letterSpacing: 1.7, color: 'rgba(255,255,255,0.7)' },
   numeralRow: { flexDirection: 'row', alignItems: 'baseline', height: 66 },
+  digits: { flexDirection: 'row' },
   numeral: { fontWeight: '900', letterSpacing: -2, color: '#FFFFFF', fontVariant: ['tabular-nums'] },
   numeralGap: { marginLeft: 12 },
   unit: { marginLeft: 3, fontWeight: '700', color: 'rgba(255,255,255,0.7)' },
@@ -297,11 +351,10 @@ const styles = StyleSheet.create({
     paddingTop: 12, paddingBottom: 12, paddingLeft: 16, paddingRight: 18,
     borderRadius: 999, backgroundColor: '#FFFFFF',
   },
-  pillPressed: { opacity: 0.75 },
   pillText: { fontSize: 15, fontWeight: '700', color: '#0A0A0A' },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12 },
+  dots: { flexDirection: 'row', alignSelf: 'center', gap: 6, marginTop: 12 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.25)' },
-  dotActive: { width: 18, backgroundColor: '#FFFFFF' },
+  dotActive: { position: 'absolute', left: 0, width: 18, backgroundColor: '#FFFFFF' },
   emptyCard: { marginHorizontal: MARGIN, borderRadius: 26, overflow: 'hidden', padding: 20, gap: 16 },
   emptyText: { gap: 6 },
   emptyPill: { marginLeft: 0, alignSelf: 'flex-start' },

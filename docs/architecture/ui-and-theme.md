@@ -62,7 +62,7 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 - **Data** comes from `useHomeCapsules()`; every label, order and progress rule is a pure function in `src/lib/homeCapsules.ts` (Tier 0 tested) over the shapes in `src/lib/homeTypes.ts`.
 - **Phases:** `upcoming` (before `contribution_start_at`), `countdown`, `together` (proximity) and `opened`. A `together` capsule's `unlock_at` is a placeholder and must never reach a label.
 - **Colours:** capsules have no cover, so `paletteFor(id)` picks a fixed gradient from the id. It is the same everywhere on Home and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
-- **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and thumbnail URLs are requested only for `unlocked` capsules, and only `thumbnail_key`.
+- **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and signed URLs are requested only for `unlocked` capsules: `thumbnail_key`, or the original photo for uploads that predate thumbnails.
 - **Invites:** tapping an invite ring opens the `JoinCapsuleConfirm` sheet. Home never writes membership itself.
 - **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
 - **Self-refresh at unlock:** an effect on the raw rows wakes at the soonest `unlock_at` (within 24h) and re-checks every 15s, because the cron flips `status` up to ~60s late. The `AppState` foreground refetch covers longer absences.
@@ -198,7 +198,36 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 **Rules of Hooks:** these hooks must be called before any early returns (e.g. `if (loading) return <Skeleton />`). Moving them after an early return causes "Rendered more hooks than during the previous render" errors.
 
+### Springy motion (`src/lib/motion.ts`)
+
+Used by Home and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
+
+- `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
+- `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
+- `RollingText` rolls text when it changes (countdown digits, sort label).
+- `useReorderSlide(index, step)` slides a list row to its new place. Don't use `LayoutAnimation` near these: it animates every view in the commit and left the sort label stretched or stuck.
+- `ProgressArc` draws Home's rings from two rotating half-rings, because SVG's `strokeDashoffset` can't use the native driver.
+- The hero's per-second clock lives inside its `Countdown`, so a tick re-renders digits, not cards. Page scale and dots follow the scroll position natively.
+- `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.
+- A selected tab's underline always takes its space (scaled to 0 when unselected), so icons don't jump.
+
+### Opening a capsule (`src/components/CapsuleMorph.tsx`)
+
+Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps back and dims, one opaque surface grows out of the card, and the card's cover glides to the top of the capsule screen. The Back button reverses it.
+
+- `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` pushes the real screen, unanimated (`fromCard` param), only once the surface covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` from its cover's `onLayout` to be uncovered; a timeout covers a missed call.
+- `CapsuleCover` is drawn by both the layer and the screen. The layer lands on a computed position, so `COVER_SIZE`, `COVER_GAP` and `TOP_BAR_HEIGHT` must keep matching the screen's layout, and the loading and loaded screens must put the cover in the same place.
+- The hero has no small cover, so its gradient (`cardColors`) spreads with the surface and fades while the cover appears mid-card.
+- Once open, the screen sets its `animation` back to `'default'`: any other value makes iOS's swipe-back stop following the finger.
+- Capsules opened from elsewhere (Alerts, Groups, Profile, links), and everything under Reduce Motion, use the normal push.
+- `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them.
+
+### Switching tabs (`src/navigation/TabScene.tsx`)
+
+New Capsule rises a little; the other tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
+
 **Screen transitions** configured in `AppNavigator.tsx`:
+- CapsuleDetail: `CapsuleMorph` from Home, default otherwise
 - Tabs/Onboarding: `animation: 'fade'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`

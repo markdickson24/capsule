@@ -77,15 +77,19 @@ async function fetchCounts(ids: string[]): Promise<Record<string, number>> {
   return out;
 }
 
-/** Newest visible thumbnail per opened capsule. null = the fetch failed. */
+/**
+ * Newest visible picture per opened capsule. null = the fetch failed. Photos
+ * from before thumbnails existed fall back to the original (~0.5 MB, disk-cached
+ * by storage key); a video without a thumbnail has nothing to show.
+ */
 async function fetchCovers(ids: string[]): Promise<Covers | null> {
   const { data, error } = await supabase
     .from('capsules')
-    .select('id, media!media_capsule_id_fkey(uploader_id, thumbnail_key, uploaded_at)')
+    .select('id, media!media_capsule_id_fkey(uploader_id, media_type, storage_key, thumbnail_key, uploaded_at)')
     .in('id', ids)
     // Privacy: media is only ever requested for unlocked capsules.
     .eq('status', 'unlocked')
-    .not('media.thumbnail_key', 'is', null)
+    .or('thumbnail_key.not.is.null,media_type.eq.photo', { referencedTable: 'media' })
     .order('uploaded_at', { referencedTable: 'media', ascending: false })
     .limit(5, { referencedTable: 'media' });
   if (error || !data) {
@@ -95,8 +99,8 @@ async function fetchCovers(ids: string[]): Promise<Covers | null> {
 
   const picks: { id: string; key: string }[] = [];
   for (const capsule of data as any[]) {
-    const item = (capsule.media ?? []).find((m: any) => m.thumbnail_key && !blockStore.has(m.uploader_id));
-    if (item) picks.push({ id: capsule.id, key: item.thumbnail_key });
+    const item = (capsule.media ?? []).find((m: any) => !blockStore.has(m.uploader_id));
+    if (item) picks.push({ id: capsule.id, key: item.thumbnail_key ?? item.storage_key });
   }
   if (picks.length === 0) return {};
 

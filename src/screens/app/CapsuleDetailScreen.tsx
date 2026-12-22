@@ -30,7 +30,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Capsule } from '../../types/database';
 import { AppStackParamList } from '../../types/navigation';
 import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
-import { useTourTarget } from '../../context/TourContext';
+import { useTour, useTourTarget } from '../../context/TourContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import ReportModal from '../../components/ReportModal';
 import AwardsSection from '../../components/AwardsSection';
@@ -53,7 +53,10 @@ import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
 import { fetchAwardsData } from '../../lib/awardsData';
 import { haptics } from '../../lib/haptics';
-import { useSlideUp, useFadeIn } from '../../lib/animations';
+import Enter, { Late } from '../../components/Enter';
+import { capsuleMorph } from '../../components/CapsuleMorph';
+import CapsuleCover, { COVER_GAP, COVER_RADIUS, COVER_SIZE, CoverLook, TOP_BAR_HEIGHT } from '../../components/CapsuleCover';
+import { paletteFor } from '../../lib/homeCapsules';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEntitlements } from '../../hooks/useEntitlements';
 import { presentPaywall } from '../../lib/purchases';
@@ -1594,7 +1597,7 @@ const chk = StyleSheet.create({
 
 export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const { accentColor, onAccentColor } = useTheme();
-  const { capsuleId, justCreated } = route.params;
+  const { capsuleId, justCreated, fromCard } = route.params;
   const [capsule, setCapsule] = useState<Capsule | null>(null);
   // Last-applied status, so applyCapsule() can tell a live active→unlocked
   // transition (drive the reveal) from simply opening an already-unlocked
@@ -1754,7 +1757,26 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const [uploadError, setUploadError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const heroAnim = useFadeIn(0, 300);
+  // The tour measures its targets as they appear, so they must not be moving.
+  const { active: tourActive } = useTour();
+
+  // Opened from a card on Home: CapsuleMorph does the moving and this screen
+  // appears under it. Any custom animation stops iOS's swipe-back from tracking
+  // the finger, so once it's open it's back to 'default'.
+  const [cardLook] = useState(() => (fromCard ? capsuleMorph.look(capsuleId) : null));
+  useEffect(() => {
+    if (!fromCard) return;
+    const id = setTimeout(() => navigation.setOptions({ animation: 'default' }), 400);
+    return () => clearTimeout(id);
+  }, [navigation, fromCard]);
+  const closingRef = useRef(false);
+  function goBack() {
+    if (closingRef.current) return;
+    closingRef.current = !!fromCard && capsuleMorph.close(capsuleId, () => navigation.goBack());
+    // The native screen needs the new animation before it's removed.
+    if (closingRef.current) navigation.setOptions({ animation: 'none' });
+    else navigation.goBack();
+  }
 
   // Re-filter media when the user's block list changes (e.g. after blocking
   // someone on their profile and returning here). Skips the initial run.
@@ -2236,7 +2258,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     if (timedOut) {
       return (
         <SafeAreaView style={styles.container}>
-          <TouchableOpacity style={styles.topBar} onPress={() => navigation.goBack()}>
+          <TouchableOpacity style={styles.topBar} onPress={goBack}>
             <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
           </TouchableOpacity>
           <RetryPrompt onRetry={() => { resetTimeout(); load().finally(() => setLoading(false)); }} />
@@ -2246,14 +2268,16 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.topBar}>
-          <SkeletonBox width={60} height={16} borderRadius={6} />
+          <TouchableOpacity onPress={goBack}>
+            <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
+          </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          {/* Hero */}
-          <View style={{ alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <SkeletonBox width={40} height={40} borderRadius={10} />
-            <SkeletonBox width={70} height={22} borderRadius={10} />
+          {/* Same key and place as in the loaded screen, so it isn't remounted. */}
+          <View key="cover" style={styles.cover} onLayout={() => capsuleMorph.arrived()}>
+            {cardLook ? <CapsuleCover look={cardLook} /> : <SkeletonBox width={COVER_SIZE} height={COVER_SIZE} borderRadius={COVER_RADIUS} />}
           </View>
+          <Late after={cardLook ? 600 : 0} style={styles.sections}>
           {/* Title + description */}
           <SkeletonBox width="65%" height={22} borderRadius={8} style={{ alignSelf: 'center' }} />
           <SkeletonText lines={2} lineHeight={14} gap={8} style={{ marginTop: 8, paddingHorizontal: 24 }} />
@@ -2272,6 +2296,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
             <SkeletonBox width={60} height={14} borderRadius={6} />
           </View>
           <SkeletonMediaGrid count={3} />
+          </Late>
         </ScrollView>
       </SafeAreaView>
     );
@@ -2280,7 +2305,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   if (error || !capsule) {
     return (
       <SafeAreaView style={styles.container}>
-        <TouchableOpacity style={styles.topBar} onPress={() => navigation.goBack()}>
+        <TouchableOpacity style={styles.topBar} onPress={goBack}>
           <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.errorText}>{error || 'Capsule not found.'}</Text>
@@ -2309,6 +2334,14 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   // joined member row, so pending invitees (joined_at null) can't archive.
   const canArchive = myMember?.joined_at != null;
   // Surprise mode: even the owner is locked out of previewing until unlock.
+  const firstShot = photos[0];
+  const firstShotUrl = firstShot?.mediaType === 'video' ? firstShot.thumbnailUri : (firstShot?.thumbSignedUrl ?? firstShot?.signedUrl);
+  const coverLook: CoverLook = {
+    colors: paletteFor(capsule.id).tile,
+    icon: !isLocked ? 'opened' : capsule.unlock_mode === 'proximity' ? 'together' : 'lock',
+    // Keep the card's photo: swapping it after landing would be a visible jump.
+    cover: isLocked ? null : cardLook?.cover ?? (firstShotUrl ? { url: firstShotUrl } : null),
+  };
   const canSeePhotos = !isLocked || (isOwner && !capsule.owner_preview_locked);
   const contributionLocked = capsule.contribution_lock_at
     ? new Date(capsule.contribution_lock_at) <= new Date()
@@ -2484,7 +2517,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
+        <TouchableOpacity onPress={goBack}>
           <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
         </TouchableOpacity>
         {isOwner && isLocked && (
@@ -2509,25 +2542,21 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
           />
         }
       >
-        <Animated.View style={heroAnim}>
+        <View key="cover" style={styles.cover} onLayout={() => capsuleMorph.arrived()}>
+          <CapsuleCover look={coverLook} />
+        </View>
+        <Enter enabled={!tourActive} style={styles.sections}>
         <View style={styles.hero}>
-          <Ionicons
-            name={isLocked ? 'time-outline' : 'lock-open-outline'}
-            size={40}
-            color={isLocked ? '#888888' : '#30D158'}
-          />
           <View style={[styles.statusBadge, !isLocked && styles.statusBadgeUnlocked]}>
             <Text style={[styles.statusText, !isLocked && styles.statusTextUnlocked]}>
               {capsule.status.toUpperCase()}
             </Text>
           </View>
+          <Text style={styles.title}>{capsule.title}</Text>
+          {capsule.description ? (
+            <Text style={styles.description}>{capsule.description}</Text>
+          ) : null}
         </View>
-
-        <Text style={styles.title}>{capsule.title}</Text>
-        {capsule.description ? (
-          <Text style={styles.description}>{capsule.description}</Text>
-        ) : null}
-        </Animated.View>
 
         {isLocked ? (
           <>
@@ -2996,6 +3025,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
             </TouchableOpacity>
           </View>
         )}
+        </Enter>
       </ScrollView>
 
       <MediaGalleryModal
@@ -3150,13 +3180,15 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4, minHeight: TOP_BAR_HEIGHT,
   },
   backText: { color: '#FF6B35', fontSize: 16, fontWeight: '600' },
   editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   editBtnText: { color: '#FF6B35', fontSize: 15, fontWeight: '600' },
   scroll: { paddingHorizontal: 24, paddingBottom: 48, gap: 16 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
+  cover: { alignSelf: 'center', marginTop: COVER_GAP },
+  sections: { gap: 16 },
+  hero: { alignItems: 'center', gap: 8 },
   statusBadge: {
     backgroundColor: '#2A2A2A', borderRadius: 8,
     paddingHorizontal: 10, paddingVertical: 4,
@@ -3164,8 +3196,8 @@ const styles = StyleSheet.create({
   statusBadgeUnlocked: { backgroundColor: '#30D15820' },
   statusText: { fontSize: 12, fontWeight: '700', color: '#888888', letterSpacing: 1 },
   statusTextUnlocked: { color: '#30D158' },
-  title: { fontSize: 30, fontWeight: '800', color: '#FFFFFF' },
-  description: { fontSize: 16, color: '#888888', lineHeight: 24 },
+  title: { fontSize: 30, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
+  description: { fontSize: 16, color: '#888888', lineHeight: 24, textAlign: 'center' },
   timeCard: {
     backgroundColor: '#1A1A1A', borderRadius: 16,
     padding: 20, borderWidth: 1, borderColor: '#2A2A2A', gap: 4,

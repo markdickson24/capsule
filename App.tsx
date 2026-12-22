@@ -1,7 +1,7 @@
 import React from 'react';
 import * as Sentry from '@sentry/react-native';
 import { initSentry, navigationIntegration, hasSentryDsn } from './src/lib/sentry';
-import { NavigationContainer } from '@react-navigation/native';
+import { DarkTheme, NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from './src/hooks/useAuth';
@@ -24,6 +24,13 @@ import { JoinCapsuleConfirmHost } from './src/components/JoinCapsuleConfirm';
 // Init Sentry once at module load. No-op when EXPO_PUBLIC_SENTRY_DSN is unset,
 // and initialized-but-disabled in dev builds. All config lives in src/lib/sentry.
 initSentry();
+
+// The default theme's background is white, and shows whenever a screen doesn't
+// cover the navigator for a frame.
+const navigationTheme = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: '#0A0A0A', card: '#0A0A0A' },
+};
 
 function RootNavigator() {
   const { session, loading } = useAuth();
@@ -65,6 +72,7 @@ function App() {
           <TourProvider>
             <NavigationContainer
               ref={navigationRef}
+              theme={navigationTheme}
               onReady={() => navigationIntegration.registerNavigationContainer(navigationRef)}
             >
               <StatusBar style="light" />

@@ -135,7 +135,7 @@ assert.equal(heroDateLine(cap({ status: 'unlocked' }), NOW), null);
 // A proximity capsule's placeholder unlock_at never reaches any label.
 const prox = cap({ unlock_mode: 'proximity', unlock_at: at(2 * D) });
 assert.equal(heroDateLine(prox, NOW), null);
-assert.equal(rowSubtitle(prox, NOW), "Opens when you're all together");
+assert.equal(rowSubtitle(prox, NOW), "Opens when you're together");
 assert.deepEqual(ringStatus(prox, NOW), { label: 'Together', urgent: false });
 assert.deepEqual(heroUnits(prox.targetAt, NOW), []);
 

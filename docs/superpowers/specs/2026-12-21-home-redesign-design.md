@@ -10,7 +10,7 @@
 
 ## Decided by Mark
 - Groups strip moves **below** All capsules, above Archived.
-- Grid view goes away. The "Newest" label is a sort toggle: `Newest` / `Soonest`. `homeLayout` stays in ThemeContext and the DB for older builds; Home stops reading it.
+- Grid view goes away. The "Newest" label is a sort toggle: `Created` (newest first) / `Soonest`. `homeLayout` stays in ThemeContext and the DB for older builds; Home stops reading it.
 - Capsule colours are a fixed palette derived from the capsule id. Buttons, progress rings and labels use the user's accent.
 
 ## Screen, top to bottom
@@ -32,4 +32,4 @@
 Long-press menu (Open/Edit/Archive), archive/restore, pull to refresh, AppState refetch, self-refresh at unlock, onboarding tour (`capsule-card` target = hero if a locked capsule exists, else first row), loading timeout/retry, the first-run empty state (invites still show above it).
 
 ## Privacy
-Counts for locked capsules come only from `capsule_media_count`. Media rows/URLs are only requested for `unlocked` capsules, only `thumbnail_key`, skipping blocked uploaders.
+Counts for locked capsules come only from `capsule_media_count`. Media rows/URLs are only requested for `unlocked` capsules, `thumbnail_key` or, for older photos without one, the original, skipping blocked uploaders.
