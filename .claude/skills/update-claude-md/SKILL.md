@@ -16,7 +16,7 @@ short: detail belongs in the docs.
 
 ## When this applies
 
-Update CLAUDE.md when you:
+Update the matching `docs/architecture/*.md` when you:
 - Add a new feature, screen, component, hook, or lib module
 - Add or change a Supabase table, column, trigger, RPC, RLS policy, or edge function
 - Add or change a cron job, storage bucket, or storage policy

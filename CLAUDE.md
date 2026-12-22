@@ -15,7 +15,7 @@ npx expo run:ios --device --configuration Release   # Release build on a cabled 
 ```
 
 ```bash
-npm run test:lib          # Tier 0: every src/lib/*.test.ts under npx tsx, one process per file, first failure exits 1 (~10s; three boot a throwaway local Postgres)
+npm run test:lib          # Tier 0: every src/lib/*.test.ts under npx tsx, one process per file, first failure exits 1 (~10s; some boot a throwaway local Postgres)
 npm run test:components   # Tier 1: jest (jest-expo/ios + @testing-library/react-native 14); src/**/__tests__/**/*.test.@(ts|tsx) only
 npm test                  # test:lib && test:components
 npm run typecheck         # tsc --noEmit. Baseline is 0 errors; supabase/functions is excluded (Deno)
@@ -26,7 +26,7 @@ No linter. CI runs typecheck + tests on every PR.
 **Tests:**
 - **Prefer Tier 0.** Extract the decision into a pure function in `src/lib/<name>.ts` and assert it in `src/lib/<name>.test.ts`: top-level `import assert from 'node:assert/strict'`, straight-line assertions each commented with the real-world case, closing `console.log('<name>: all assertions passed')`. No `describe`/`it`, no registration. The module must not import `react-native`. Examples: `zoomMath.ts`, `galleryLayout.ts`, `mergeCapsuleUpdate.ts`.
 - **SQL fixes (RLS / trigger / RPC)** get a Tier 0 test that boots a local Postgres and loads the real migration SQL — copy `capsulesUpdateColumnGrants.test.ts` or `tombstoneTriggerCascadeDelete.test.ts`. Needs `initdb` on PATH or at `/Library/PostgreSQL/18/bin`.
-- **Tier 1 only for real rendering/interaction bugs**: render through `test/renderWithProviders.tsx`, mock `../../../lib/supabase` per file with a `mock`-prefixed chainable builder. Full picture: `audits/BUG_HUNT_2026-09-14.md` § Harness.
+- **Tier 1 only for real rendering/interaction bugs**: render through `test/renderWithProviders.tsx`, mock `../../../lib/supabase` per file with a `mock`-prefixed chainable builder. Setup and mocks: `jest.config.js`, `test/setup.ts`.
 
 **Release:** merging to `main` changes nothing for users. Users only get code through `eas build --platform ios --profile production` → `eas submit` → TestFlight → App Review (OTA updates are off). Supabase changes (migrations, RLS, edge functions) go live immediately and must keep working with **every app build still installed**.
 

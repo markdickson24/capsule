@@ -2,8 +2,8 @@
 
 _Last updated: 2026-07-29_
 
-For architecture, schema, and per-feature implementation detail, **CLAUDE.md is
-the source of truth** — kept current after every major change. `APP_CONTEXT.md`
+For architecture, schema, and per-feature implementation detail, **CLAUDE.md** (core
+rules) and **`docs/architecture/`** (detail) are the source of truth. `APP_CONTEXT.md`
 is a self-contained overview for sharing externally. This file is a **status
 snapshot**: what's shipped, what's in flight, and what to pick up first.
 
@@ -11,19 +11,11 @@ snapshot**: what's shipped, what's in flight, and what to pick up first.
 
 ## Goal & distribution status
 
-Get **Capsule** — a time-locked photo-sharing app — launched on the App Store.
-Monetization (Capsule Pro via RevenueCat) is fully wired; the remaining launch
-work is mostly **App Store Connect / RevenueCat dashboard steps, not code.**
+**Capsule** — a time-locked photo-sharing app — is live on the App Store.
+Monetization (Capsule Pro via RevenueCat) is fully wired.
 
-- **iOS** — on **TestFlight**. ⚠️ The currently-submitted build is **build 24
-  (dated 7/19), which is badly stale** — it predates the Live Activity feature
-  and *every* production bug fix below. A failed `eas build` already consumed
-  25-27, so the next successful one is ~28. App version `1.0.0`.
-  ⚠️ **That build must be run INTERACTIVELY once** (`npx eas-cli build --platform
-  ios --profile production`, no `--non-interactive`): the Live Activity widget
-  extension is a brand-new bundle ID and EAS will not auto-generate its
-  provisioning profile in non-interactive mode. It fails at the credentials step
-  otherwise. Subsequent builds are fine non-interactively.
+- **iOS** — live. Code reaches users only through an EAS production build and App
+  Review; see CLAUDE.md → "Release".
 - **Android** — builds, but several native features are iOS-only (dual camera,
   video-stitcher orientation). No Play Store submission (later phase).
 - **Web** — dev target, works, not marketed.
@@ -47,7 +39,7 @@ the most recent work:
   `service_role` can write the tier). Free vs Pro: 3/10/20/30s vs
   ∞/50/1000/120s (capsules/members/photos/video). Pro perks: ZIP export,
   custom color + gradient palettes, `ProBadge`, recurring groups. See
-  CLAUDE.md → "Monetization".
+  `docs/architecture/monetization.md`.
 - **Error monitoring (Sentry)** — `@sentry/react-native`, release-only,
   user-id-only (no PII), nav tracing, `reportError` helper wired into
   high-value silent-failure paths. All config in `src/lib/sentry.ts`.
@@ -90,7 +82,7 @@ with a one-tap camera button. Verified rendering on a physical iPhone. Owner set
 `capsules.live_activity_enabled`; each member can override via
 `capsule_members.live_activity_override`. Free for all tiers. No server
 component — iOS ticks the countdown from `staleDate`. Architecture + seven known
-limitations: CLAUDE.md → "Live Activity Countdown".
+limitations: `docs/architecture/live-activity.md`.
 
 Post-merge formatting fixes: the expanded Dynamic Island had no countdown at all
 (it lived only in the compact pill), the countdown rendered as raw hours
@@ -170,25 +162,6 @@ Brand: background-removed logos (SVG + PNG, transparent) in `assets/brand/` —
 
 ## Active open threads (pick up first) — mostly dashboard, not code
 
-### 1. Ship a fresh production build — now the single biggest blocker
-Build 24 (7/19) predates the Live Activity feature and **every** bug fix above.
-Nothing in "Recently landed" reaches a TestFlight user until this ships, and
-Sentry only reports from release builds — so the app is currently both unfixed
-and unobserved in the field.
-
-```bash
-git checkout main && git pull          # local main went stale repeatedly
-npx eas-cli build --platform ios --profile production   # INTERACTIVE — see below
-npx eas-cli submit --platform ios --profile production --latest
-```
-
-⚠️ **Must be interactive the first time.** The Live Activity widget extension
-(`com.markdickson.capsule.liveactivity`) is a new bundle ID; EAS will not
-generate its provisioning profile in `--non-interactive` mode and the build dies
-at the credentials step. A local `xcodebuild -allowProvisioningUpdates` run has
-already created the *development* profile, but the production one still needs
-approving once.
-
 ### 2. Netlify env vars for the invite-link edge function — 2 minutes
 `/join/*` returns `200` with header `x-join-fn: degraded`, meaning invites work
 but previews read *"Someone invited you to a Capsule"* instead of the real title
@@ -233,10 +206,6 @@ acting on any item.
 ---
 
 ### 7. Smaller outstanding items
-- **The app's own button contrast is still 2.86:1** — every primary button uses
-  white on `#FC6A5B`, the same WCAG AA failure fixed on the website. This is the
-  surface App Review actually looks at. Website fix used dark `#0A0A0A` text on
-  the unchanged brand coral (6.93:1), which keeps the hue identical.
 - **Orphaned storage blobs from before 2026-07-26** — deletions prior to the fix
   left their files behind. A one-off sweep comparing `storage.objects` against
   live `media` keys would reclaim them; it's a bulk delete on production, so it
@@ -275,8 +244,8 @@ acting on any item.
   revoking `execute … from authenticated` on a policy helper silently breaks
   every statement that policy guards (`42501`). This killed all voting for four
   days. Before revoking EXECUTE on anything, grep the policy expressions for its
-  name (query in CLAUDE.md → Key RLS Constraints). Revoking from `anon` alone is
-  safe.
+  name (query in `docs/architecture/database-and-rls.md`). Revoking from `anon` alone
+  is safe except for `capsule_join_preview`, which the signed-out join page calls.
 - **Demo fixtures seeded via `service_role` bypass RLS**, so a healthy-looking
   row count can hide a feature that is completely broken for real users. When
   checking whether something works in production, filter out the `facade`-prefixed
@@ -293,10 +262,9 @@ acting on any item.
   local module, run `npx expo prebuild --clean --platform ios` or the feature
   silently doesn't exist in the build.
 - **Sentry is release-only** (`enabled: !!DSN && !__DEV__`). Nothing from a
-  `expo run:ios` Debug build ever reaches it — so "no errors in Sentry" means
-  nothing while TestFlight is stale.
+  `expo run:ios` Debug build ever reaches it.
 - **`capsule_members` has no table-wide UPDATE grant** (the July 2026 audit
-  revoked it, granting back only `joined_at`). Any new client-written column
+  revoked it, granting back only `joined_at`; `live_activity_override` was added later). Any new client-written column
   there needs its own `grant update (col)` in the same migration, or the write
   fails `42501` for the *entire* statement.
 - **`grep`ping `ios/Capsule.xcodeproj/project.pbxproj` for a filename proves
@@ -353,4 +321,4 @@ EXPO_PUBLIC_SENTRY_DSN=...           # unset = Sentry off; set = release-only re
 - Bundle ID: `com.markdickson.capsule` · EAS Project ID: `2e004e6f-2e9d-4309-a172-46b6976eb3d9`
 - Supabase ref: `ezxxvvmesegegkdeniri` · RevenueCat project: `proj72b0a2e3` (entitlement "Capsule Pro")
 - iOS deployment target: **15.5** (pinned in `app.json` via `expo-build-properties`)
-- Deep-link scheme: `capsule://` (native builds only) · No test suite/linter configured (by design)
+- Deep-link scheme: `capsule://` (native builds only) · Tests: CLAUDE.md → Commands; no linter
