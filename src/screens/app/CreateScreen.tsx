@@ -232,7 +232,8 @@ export default function CreateScreen() {
   }
 
   function openSealed(card: any, face: React.ReactNode) {
-    if (!sealed || leaving.current) return;
+    // Done sits where Skip was, so a second tap on Skip would land on it.
+    if (!sealed || leaving.current || tooSoon()) return;
     leaving.current = true;
     const { capsuleId, coverKey, draft: d } = sealed;
     const colors = paletteFor(capsuleId).hero;

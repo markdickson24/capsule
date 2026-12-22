@@ -93,19 +93,24 @@ export async function submitCapsule(
   if (o.pendingMedia?.length) await enqueueMedia(capsuleId, o.pendingMedia, o.isPro || o.entitlementsLoading);
   cache.invalidate('capsules', 'profile');
 
-  let coverKey: string | null = null;
-  if (d.coverUri) {
-    try {
-      coverKey = (await uploadCover(capsuleId, d.coverUri, null)).key;
-    } catch {
-      // uploadCover has already reported it.
-      toast.error("Couldn't save the cover — you can add it from the capsule.");
-    }
-  }
-  // A group capsule takes its people from the group.
-  const invited = d.group ? [] : await invite(capsuleId, d.invitees);
+  // Together: a slow cover upload must not hold up the invites.
+  const [coverKey, invited] = await Promise.all([
+    d.coverUri ? saveCover(capsuleId, d.coverUri) : null,
+    // A group capsule takes its people from the group.
+    d.group ? [] : invite(capsuleId, d.invitees),
+  ]);
 
   return { ok: true, capsuleId, invited, coverKey };
+}
+
+async function saveCover(capsuleId: string, coverUri: string): Promise<string | null> {
+  try {
+    return (await uploadCover(capsuleId, coverUri, null)).key;
+  } catch {
+    // uploadCover has already reported it.
+    toast.error("Couldn't save the cover — you can add it from the capsule.");
+    return null;
+  }
 }
 
 // Seed the 4 themed default awards from the chosen occasion. The owner
@@ -221,7 +226,7 @@ async function enqueueMedia(capsuleId: string, pendingMedia: PendingMedia[], pro
         toEnqueue = await Promise.all(
           pendingMedia.map(async (m) =>
             isOver(m)
-              ? { ...m, uri: await trimVideo(m.uri, cap), durationMs: cap * 1000 }
+              ? { ...m, uri: await trimVideo(m.uri, cap), durationMs: cap * 1000, mimeType: 'video/mp4' }
               : m
           )
         );
@@ -240,6 +245,7 @@ async function enqueueMedia(capsuleId: string, pendingMedia: PendingMedia[], pro
         mediaType: m.mediaType,
         altUri: m.altUri,
         caption: m.caption,
+        mimeType: m.mimeType,
       }))
     );
   } catch (err) {
