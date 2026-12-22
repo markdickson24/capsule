@@ -165,7 +165,7 @@ Controlled component. Props: `{ visible, title, message, confirmLabel?, cancelLa
 
 ## DatePicker (`src/components/DatePicker.tsx`)
 
-Shared date/time picker used by `CreateScreen` and `EditCapsuleScreen`. Controlled component.
+Shared date/time picker used by `EditCapsuleScreen` and the create flow's More options sheet (its opening date has its own `DateSheet`). Controlled component.
 
 Props: `{ label, value, onChange, optional?, contextLabel?, tooltip?, quickOptions?, initialValueIsDefault?, rangeStart?, toggleOnDefault? }`.
 
@@ -200,7 +200,7 @@ All three hooks use `useIsFocused()` from React Navigation, but only play the en
 
 ### Springy motion (`src/lib/motion.ts`)
 
-Used by Home, the capsule screen and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
+Used by Home, the capsule screen, the create flow and the tab bar. Transform/opacity on the native driver only, so JS work can't make it stutter; every helper jumps to the end state when the system's Reduce Motion is on.
 
 - `PressableScale` (`src/components/`) replaces `TouchableOpacity`: squashes on touch, springs back, light haptic. Pass `haptic={false}` when the handler plays its own. `usePressScale` is the hook behind it.
 - `useEntrance(index, { y, scale, enabled })` springs in once on mount. In a list, pass `enabled: false` for rows mounted by scrolling; a delayed entrance there shows as gaps.
@@ -209,6 +209,8 @@ Used by Home, the capsule screen and the tab bar. Transform/opacity on the nativ
 - `ProgressArc` draws Home's rings from two rotating half-rings, because SVG's `strokeDashoffset` can't use the native driver.
 - The hero's per-second clock lives inside its `Countdown`, so a tick re-renders digits, not cards. Page scale and dots follow the scroll position natively.
 - `CreateMenu` fans out of Home's + button (New capsule / New group / Scan QR code). It redraws the + at a position mirroring `HomeHeader`'s fixed layout: change both together.
+- Start a native animation in `requestAnimationFrame` when the same render adds the views it moves; started in the effect, it runs ahead of them. Don't put a plain `opacity` on a view whose opacity is animated natively: it is ignored.
+- A value set with `setValue` while its screen is hidden is lost. Use a 1ms timing (`CapsuleMorph` does, or the app stays shrunk after a delete).
 - A selected tab's underline always takes its space (scaled to 0 when unselected), so icons don't jump.
 
 ### Opening a capsule (`src/components/CapsuleMorph.tsx`)
@@ -226,9 +228,13 @@ Tapping a capsule card opens it like an album: the page steps back and dims whil
 - Under Reduce Motion the screen is swapped in with no movement.
 - `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them. Anything that changes the header's height must be settled before that, or it pushes the photos down.
 
+### Creating a capsule (`src/components/create/StepTransition.tsx`)
+
+The picked moment card grows into the Details preview card and back, using the same clipping boxes as `CapsuleMorph`; the real cards are hidden while the copy moves. People slides in from the side. A change made mid-motion crossfades instead, since nothing is where it will measure. On Sealed, Done opens the capsule through `capsuleMorph.open` with `pushed`. Reduce Motion: a 0.2s fade.
+
 ### Capsule sheets (`src/components/capsule/Sheet.tsx`)
 
-Every sheet on the capsule screen uses `Sheet`: it springs up with Home's motion, follows a drag from its header, and unmounts only once it is off screen.
+Every sheet on the capsule screen and in the create flow uses `Sheet`: it springs up with Home's motion, follows a drag from its header, and unmounts only once it is off screen.
 
 - It travels its own measured height, not the screen's (a short sheet would cross its visible part in three or four frames). The slide starts once the Modal is up and the height is known. Closing is a spring (`SPRING.leave`) that keeps the finger's speed, and the dimming follows the sheet, drags included.
 - When its contents change height (friends loading, the QR code), the top edge glides to the new place. This happens in a layout effect; `onLayout` is too late and shows a jump.
@@ -239,10 +245,11 @@ Every sheet on the capsule screen uses `Sheet`: it springs up with Home's motion
 
 ### Switching tabs (`src/navigation/TabScene.tsx`)
 
-New Capsule rises a little; the other tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
+Tabs move a little from their side. Camera is instant. The move starts in the layout effect of the commit that shows the screen and eases out from full speed; started any later, or on a spring, the screen visibly sits off to one side first. Its reset waits until the screen is well hidden, for the same reason. Never fade a whole screen here: what shows through is the navigator's background. `NavigationContainer` in `App.tsx` gets a dark theme for the same reason (the default one is white and flashed).
 
 **Screen transitions** configured in `AppNavigator.tsx`:
 - CapsuleDetail: `CapsuleMorph` from a capsule card, default otherwise
+- CreateCapsule: `slide_from_bottom`, no swipe back
 - Tabs/Onboarding: `animation: 'fade'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`

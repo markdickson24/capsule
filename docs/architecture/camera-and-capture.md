@@ -54,7 +54,7 @@ Simultaneous front+back capture (Snapchat-style) with two **selectable layouts**
 - **Single shared `useVideoPlayer`** keyed by `currentItem.uri` — only mounts a `VideoView` for the item at `currentIndex`; other video slides show a play-icon placeholder. This avoids the rules-of-hooks problem of one player per item
 - The outer swipe-down PanResponder requires `g.dy > Math.abs(g.dx)` to start, so the horizontal `FlatList` keeps its gesture for paging
 - **Multi-select capsules** via horizontal chip scroll with `Set<string>`. `targetCapsuleId` (when present) preselects — not locks — that capsule in the chip list, so arriving from a specific capsule's "+ Add Media" doesn't require re-picking it; the user can still add to other capsules too. "Add to Capsule" is **optimistic**: it enqueues every (capsule × media) pair on the background upload queue (see "Background Upload Queue" below) and navigates immediately — `CapsuleDetail` (single capsule) or `Home` (multiple). There is no blocking upload UI on this screen anymore.
-- **Empty state:** when no active capsules exist, shows "No active capsules yet" with a "Create Capsule" button. This navigates to Create tab with `pendingMedia: PendingMedia[]` — the media auto-uploads after capsule creation
+- **Empty state:** when no active capsules exist, shows "No active capsules yet" with a "Create Capsule" button. This opens the create flow (`CreateCapsule`) with `pendingMedia: PendingMedia[]` — the media auto-uploads after capsule creation
 - Swipe down > 100px triggers discard confirmation modal
 - Upload: web uses `arrayBuffer`, native uses `FileSystem.uploadAsync`
 - Cache invalidation after upload: `cache.invalidate('capsules')` + per-capsule keys

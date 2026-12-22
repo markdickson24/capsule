@@ -36,6 +36,8 @@ src/
     capsule/                 # The capsule screen's parts: CapsuleHero + HeroImage (full-bleed top), CapsuleStats,
                              # CapsuleActions, CapsuleGrid, CapsuleCountdown, CheckInCard, MediaViewer, MediaGallery,
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
+    create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
+                             # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -44,9 +46,6 @@ src/
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
     RetryPrompt.tsx          # Inline "taking longer than expected" + Retry button, shown after useLoadingTimeout fires
-    SealedMoment.tsx         # Full-screen "sealed" ceremony overlay (lock scale-in + success haptic + unlock-date line)
-                             # shown by CreateScreen.handleCreate on every successful create; auto-dismisses ~1.8s or on
-                             # tap, then onDone navigates to CapsuleDetail. Mirrors Onboarding step 5's one-time ceremony.
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
     VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
