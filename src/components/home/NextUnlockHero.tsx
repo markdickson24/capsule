@@ -99,7 +99,7 @@ function HeroCard({ capsule, now, width, onPress, onLongPress, onAdd, innerRef }
   const upcoming = capsule.phase === 'upcoming';
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
   const units = !together && !due && capsule.targetAt
-    ? heroUnits(capsule.targetAt, now).map(u => ({ value: String(u.value).padStart(2, '0'), unit: String(u.unit) }))
+    ? heroUnits(capsule.targetAt, now)
     : [];
   const eyebrow = together ? 'OPENS WHEN' : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
   const headline = together ? 'You’re all together' : due ? (upcoming ? 'Starting…' : 'Unlocking…') : null;

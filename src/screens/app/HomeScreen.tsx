@@ -338,7 +338,7 @@ export default function HomeScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
           ListHeaderComponent={
             <>
-              {(tray.length > 0 || invites.length > 0) && statusTray}
+              {(tray.length > 0 || invites.length > 0) && <View style={styles.tray}>{statusTray}</View>}
               <NextUnlockHero
                 capsules={heroes}
                 onPress={openCapsule}
@@ -451,6 +451,7 @@ const styles = StyleSheet.create({
   skeletons: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   // Clears the camera button, which rises above the tab bar.
   list: { paddingTop: 12, paddingBottom: 48 },
+  tray: { marginBottom: 12 },
   row: { paddingHorizontal: 16, marginBottom: 10 },
   listHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
