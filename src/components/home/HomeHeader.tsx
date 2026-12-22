@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import PressableScale from '../PressableScale';
 import { Plus, Qr } from './HomeIcons';
 
 export default function HomeHeader({ onCreate, onScan, scanRef }: {
@@ -11,16 +12,19 @@ export default function HomeHeader({ onCreate, onScan, scanRef }: {
     <View style={styles.header}>
       <Text style={styles.title} accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2}>Capsules</Text>
       <View style={styles.actions}>
-        <TouchableOpacity
+        <PressableScale
+          scaleTo={0.85}
           style={styles.circle}
           onPress={onCreate}
           hitSlop={5}
           accessibilityRole="button"
-          accessibilityLabel="Create a capsule"
+          accessibilityLabel="Create"
+          accessibilityHint="Opens a menu: new capsule, new group, scan QR code"
         >
           <Plus size={18} />
-        </TouchableOpacity>
-        <TouchableOpacity
+        </PressableScale>
+        <PressableScale
+          scaleTo={0.85}
           ref={scanRef}
           style={styles.circle}
           onPress={onScan}
@@ -29,7 +33,7 @@ export default function HomeHeader({ onCreate, onScan, scanRef }: {
           accessibilityLabel="Scan QR code to join a capsule"
         >
           <Qr size={18} />
-        </TouchableOpacity>
+        </PressableScale>
       </View>
     </View>
   );

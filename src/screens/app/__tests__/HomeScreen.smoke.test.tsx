@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, fireEvent, screen } from '@testing-library/react-native';
+import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import { cache } from '../../../lib/cache';
@@ -80,4 +80,27 @@ test('locked, proximity, opened and invited capsules render, and long-press open
   await fireEvent(screen.getByLabelText(/^Tahoe, Opened [A-Z]/), 'longPress');
   expect(await screen.findByText('Archive')).toBeTruthy();
   expect(screen.queryByText('Edit')).toBeNull();
+});
+
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
+test('the + button fans out a menu, and an item closes it before navigating', async () => {
+  cache.clear();
+  sessionStore.set({ user: { id: mockUserId } } as any);
+  await render(<HomeScreen />, { wrapper: AllProviders });
+  await screen.findByLabelText(/^Wedding, Locked/);
+
+  expect(screen.queryByLabelText('New group')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Create'));
+  expect(await screen.findByLabelText('New capsule')).toBeTruthy();
+  expect(screen.getByLabelText('Scan QR code')).toBeTruthy();
+  expect(mockNavigate).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByLabelText('New group'));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('CreateGroup'));
+  expect(screen.queryByLabelText('New group')).toBeNull();
 });

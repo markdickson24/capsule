@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Animated,
-  ScrollView, TouchableOpacity, RefreshControl, Modal, Pressable, AppState,
+  ScrollView, RefreshControl, Modal, Pressable, AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { haptics } from '../../lib/haptics';
@@ -18,7 +18,10 @@ import RetryPrompt from '../../components/RetryPrompt';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
-import { useFadeIn } from '../../lib/animations';
+import { animateNextLayout, useEntrance } from '../../lib/motion';
+import PressableScale from '../../components/PressableScale';
+import RollingText from '../../components/RollingText';
+import CreateMenu from '../../components/home/CreateMenu';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
 import { consumeTourPending, tourSeen } from '../../lib/tourStorage';
@@ -33,7 +36,7 @@ import { useNow } from '../../components/home/useNow';
 
 function ArchivedCard({ capsule, onPress, onRestore }: { capsule: HomeCapsuleRow; onPress: () => void; onRestore: () => void }) {
   return (
-    <TouchableOpacity style={styles.archivedCard} onPress={onPress}>
+    <PressableScale style={styles.archivedCard} onPress={onPress}>
       <View style={styles.archivedCardInner}>
         <Ionicons name="archive-outline" size={18} color="#555555" />
         <View style={styles.archivedCardText}>
@@ -42,18 +45,18 @@ function ArchivedCard({ capsule, onPress, onRestore }: { capsule: HomeCapsuleRow
             {new Date(capsule.unlock_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
           </Text>
         </View>
-        <TouchableOpacity style={styles.restoreBtn} onPress={onRestore}>
+        <PressableScale haptic={false} scaleTo={0.9} style={styles.restoreBtn} onPress={onRestore}>
           <Text style={styles.restoreBtnText}>Restore</Text>
-        </TouchableOpacity>
+        </PressableScale>
       </View>
-    </TouchableOpacity>
+    </PressableScale>
   );
 }
 
 function GroupCard({ group, onPress }: { group: GroupRow; onPress: () => void }) {
   const { accentColor } = useTheme();
   return (
-    <TouchableOpacity style={styles.groupCard} onPress={onPress}>
+    <PressableScale style={styles.groupCard} onPress={onPress}>
       <Text style={styles.groupCardName} numberOfLines={1}>{group.name}</Text>
       <View style={styles.groupCardMeta}>
         <View style={[styles.groupCardBadge, { backgroundColor: `${accentColor}20` }]}>
@@ -61,7 +64,7 @@ function GroupCard({ group, onPress }: { group: GroupRow; onPress: () => void })
         </View>
         <Text style={styles.groupCardCount}>{group.memberCount} member{group.memberCount !== 1 ? 's' : ''}</Text>
       </View>
-    </TouchableOpacity>
+    </PressableScale>
   );
 }
 
@@ -76,10 +79,10 @@ function GroupsSection({ groups, onCreatePress, onGroupPress }: {
     <View style={styles.groupsSection}>
       <View style={styles.groupsHeader}>
         <Text style={styles.groupsTitle}>Groups</Text>
-        <TouchableOpacity onPress={onCreatePress} hitSlop={8} style={styles.groupsAddBtn}>
+        <PressableScale onPress={onCreatePress} hitSlop={8} style={styles.groupsAddBtn}>
           <Ionicons name="add" size={16} color={accentColor} />
           <Text style={[styles.groupsAddText, { color: accentColor }]}>New</Text>
-        </TouchableOpacity>
+        </PressableScale>
       </View>
       {hasGroups ? (
         <FlatList
@@ -93,13 +96,23 @@ function GroupsSection({ groups, onCreatePress, onGroupPress }: {
           contentContainerStyle={styles.groupsList}
         />
       ) : (
-        <TouchableOpacity style={styles.groupsEmptyPrompt} onPress={onCreatePress}>
+        <PressableScale style={styles.groupsEmptyPrompt} onPress={onCreatePress}>
           <Ionicons name="people-outline" size={18} color="#444444" />
           <Text style={styles.groupsEmptyText}>Create a group for recurring capsules</Text>
           <Ionicons name="chevron-forward" size={14} color="#444444" />
-        </TouchableOpacity>
+        </PressableScale>
       )}
     </View>
+  );
+}
+
+/** Springs up when the Modal mounts it; swallows taps so they don't dismiss. */
+function MenuSheet({ children }: { children: React.ReactNode }) {
+  const entrance = useEntrance(0, { y: 90, scale: 1 });
+  return (
+    <Animated.View style={{ transform: entrance.transform }}>
+      <Pressable style={styles.menuSheet} onPress={() => {}}>{children}</Pressable>
+    </Animated.View>
   );
 }
 
@@ -119,7 +132,13 @@ export default function HomeScreen() {
   // hidden, owner-only-with-no-affordance long-press straight to EditCapsule.
   // Any card can open it now; Edit only shows for the owner pre-unlock.
   const [menuCapsule, setMenuCapsule] = useState<HomeCapsuleRow | null>(null);
-  const headerAnim = useFadeIn(0, 250);
+  // Separate from menuCapsule, so the sheet keeps its content while it fades out.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = () => setMenuOpen(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  // Only the first screenful springs in. Rows mounted later, by scrolling, must
+  // already be there or fast scrolling shows gaps.
+  const entered = useRef(false);
 
   const userId = sessionStore.get()?.user?.id ?? null;
 
@@ -147,10 +166,13 @@ export default function HomeScreen() {
     if (!row) return;
     haptics.light();
     setMenuCapsule(row);
+    setMenuOpen(true);
   }, [allCapsules]);
   const openCreate = () => navigation.navigate('Tabs', { screen: 'Create' });
-  const openCamera = (capsuleId: string) =>
-    navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } });
+  const openCamera = useCallback(
+    (capsuleId: string) => navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } }),
+    [navigation],
+  );
   const openScanner = () => navigation.navigate('QRScanner');
 
   // Fire the one-time new-user tour the first time Home loads after onboarding.
@@ -171,6 +193,12 @@ export default function HomeScreen() {
       startTour(buildTourSteps({ hasCapsule: !!cap, capsuleId: cap?.id ?? null }));
     })();
     return () => { cancelled = true; };
+  }, [loading]);
+
+  useEffect(() => {
+    if (loading) return;
+    const id = setTimeout(() => { entered.current = true; }, 600);
+    return () => clearTimeout(id);
   }, [loading]);
 
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
@@ -217,7 +245,7 @@ export default function HomeScreen() {
   // list is already scoped to joined membership (the underlying query filters
   // joined_at is not null), which is exactly what the RPC requires.
   function archiveCapsule(capsuleId: string) {
-    setMenuCapsule(null);
+    closeMenu();
     haptics.light();
     supabase
       .rpc('set_capsule_archived', { p_capsule_id: capsuleId, p_archived: true })
@@ -250,7 +278,7 @@ export default function HomeScreen() {
       });
   }
 
-  const header = <HomeHeader onCreate={openCreate} onScan={openScanner} scanRef={scanRef} />;
+  const header = <HomeHeader onCreate={() => setCreateOpen(true)} onScan={openScanner} scanRef={scanRef} />;
 
   if (loading) {
     return (
@@ -273,6 +301,7 @@ export default function HomeScreen() {
 
   const statusTray = (
     <StatusTray
+      enter={!entered.current}
       invites={invites}
       capsules={tray}
       now={now}
@@ -291,7 +320,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <Animated.View style={headerAnim}>{header}</Animated.View>
+      {header}
 
       {capsules.length === 0 && archivedCapsules.length === 0 ? (
         <ScrollView
@@ -309,12 +338,12 @@ export default function HomeScreen() {
             <Text style={styles.emptySubtext}>
               Lock photos and videos in time.{'\n'}Open them together when the moment arrives.
             </Text>
-            <TouchableOpacity
+            <PressableScale
               style={[styles.emptyBtn, { backgroundColor: accentColor }]}
               onPress={openCreate}
             >
               <Text style={[styles.emptyBtnText, { color: onAccentColor }]}>Create a Capsule</Text>
-            </TouchableOpacity>
+            </PressableScale>
           </View>
           {groupsSection}
         </ScrollView>
@@ -328,6 +357,7 @@ export default function HomeScreen() {
                 capsule={item}
                 now={now}
                 index={index}
+                enter={!entered.current}
                 innerRef={index === 0 && heroes.length === 0 ? capsuleCardRef : undefined}
                 onPress={openCapsule}
                 onLongPress={openMenu}
@@ -350,15 +380,17 @@ export default function HomeScreen() {
               {capsules.length > 0 && (
                 <View style={styles.listHeader}>
                   <Text style={styles.listTitle}>All capsules</Text>
-                  <TouchableOpacity
-                    onPress={() => { haptics.selection(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
+                  <PressableScale
+                    onPress={() => { haptics.selection(); animateNextLayout(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
+                    haptic={false}
+                    scaleTo={0.9}
                     hitSlop={12}
                     accessibilityRole="button"
                     accessibilityLabel={`Sorted by ${sort}`}
                     accessibilityHint={`Sorts by ${sort === 'newest' ? 'soonest' : 'newest'} instead`}
                   >
-                    <Text style={styles.sortLabel}>{sort === 'newest' ? 'Newest' : 'Soonest'}</Text>
-                  </TouchableOpacity>
+                    <RollingText text={sort === 'newest' ? 'Newest' : 'Soonest'} style={styles.sortLabel} distance={12} align="right" />
+                  </PressableScale>
                 </View>
               )}
             </>
@@ -368,11 +400,11 @@ export default function HomeScreen() {
             {groupsSection}
             {archivedCapsules.length > 0 && (
               <View style={styles.archivedSection}>
-                <TouchableOpacity style={styles.archivedHeader} onPress={() => setShowArchived(v => !v)}>
+                <PressableScale style={styles.archivedHeader} onPress={() => { animateNextLayout(); setShowArchived(v => !v); }}>
                   <Ionicons name="archive-outline" size={16} color="#555555" />
                   <Text style={styles.archivedHeaderText}>Archived ({archivedCapsules.length})</Text>
                   <Ionicons name={showArchived ? 'chevron-up' : 'chevron-down'} size={16} color="#555555" />
-                </TouchableOpacity>
+                </PressableScale>
                 {showArchived && archivedCapsules.map(c => (
                   <ArchivedCard
                     key={c.id}
@@ -388,51 +420,60 @@ export default function HomeScreen() {
         />
       )}
 
-      <Modal visible={!!menuCapsule} transparent animationType="fade" onRequestClose={() => setMenuCapsule(null)}>
-        <Pressable style={styles.menuBackdrop} onPress={() => setMenuCapsule(null)}>
-          <Pressable style={styles.menuSheet} onPress={() => {}}>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={closeMenu}>
+        <Pressable style={styles.menuBackdrop} onPress={closeMenu}>
+          <MenuSheet>
             {menuCapsule && (
               <>
                 <Text style={styles.menuTitle} numberOfLines={1}>{menuCapsule.title}</Text>
-                <TouchableOpacity
+                <PressableScale
                   style={styles.menuItem}
                   onPress={() => {
                     const id = menuCapsule.id;
-                    setMenuCapsule(null);
+                    closeMenu();
                     navigation.navigate('CapsuleDetail', { capsuleId: id });
                   }}
                 >
                   <Ionicons name="open-outline" size={20} color="#FFFFFF" />
                   <Text style={styles.menuItemText}>Open</Text>
-                </TouchableOpacity>
+                </PressableScale>
                 {menuCapsule.owner_id === userId && menuCapsule.status !== 'unlocked' && (
-                  <TouchableOpacity
+                  <PressableScale
                     style={styles.menuItem}
                     onPress={() => {
                       const id = menuCapsule.id;
-                      setMenuCapsule(null);
+                      closeMenu();
                       navigation.navigate('EditCapsule', { capsuleId: id });
                     }}
                   >
                     <Ionicons name="create-outline" size={20} color="#FFFFFF" />
                     <Text style={styles.menuItemText}>Edit</Text>
-                  </TouchableOpacity>
+                  </PressableScale>
                 )}
-                <TouchableOpacity
+                <PressableScale
+                  haptic={false}
                   style={styles.menuItem}
                   onPress={() => archiveCapsule(menuCapsule.id)}
                 >
                   <Ionicons name="archive-outline" size={20} color="#FFFFFF" />
                   <Text style={styles.menuItemText}>Archive</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.menuCancel} onPress={() => setMenuCapsule(null)}>
+                </PressableScale>
+                <PressableScale style={styles.menuCancel} onPress={closeMenu}>
                   <Text style={styles.menuCancelText}>Cancel</Text>
-                </TouchableOpacity>
+                </PressableScale>
               </>
             )}
-          </Pressable>
+          </MenuSheet>
         </Pressable>
       </Modal>
+
+      <CreateMenu
+        visible={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCapsule={openCreate}
+        onGroup={() => navigation.navigate('CreateGroup')}
+        onScan={openScanner}
+      />
     </SafeAreaView>
   );
 }
@@ -515,7 +556,9 @@ const styles = StyleSheet.create({
   menuBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   menuSheet: {
     backgroundColor: '#1A1A1A', borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingHorizontal: 20, paddingTop: 16, paddingBottom: 36, gap: 4,
+    paddingHorizontal: 20, paddingTop: 16, gap: 4,
+    // Runs 40pt past the bottom edge, so the spring's overshoot shows no gap.
+    paddingBottom: 76, marginBottom: -40,
   },
   menuTitle: {
     fontSize: 13, color: '#888888', fontWeight: '600',

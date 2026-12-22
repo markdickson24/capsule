@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { Animated, View, Text, StyleSheet, Platform } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -14,6 +14,8 @@ import { haptics } from '../lib/haptics';
 import { useTheme } from '../context/ThemeContext';
 import { useTour, measureNode } from '../context/TourContext';
 import AccentSurface from '../components/AccentSurface';
+import PressableScale from '../components/PressableScale';
+import { springTo } from '../lib/motion';
 import HomeScreen from '../screens/app/HomeScreen';
 import CreateScreen from '../screens/app/CreateScreen';
 import CameraScreen from '../screens/app/CameraScreen';
@@ -45,6 +47,24 @@ const TAB_CONFIG: Record<string, TabConfig> = {
   Notifications: { icon: 'notifications-outline', iconFilled: 'notifications', label: 'Alerts' },
   Profile:       { icon: 'person-outline',        iconFilled: 'person',        label: 'Profile' },
 };
+
+/** Bounces a tab's icon when that tab is selected. */
+function TabPop({ focused, children }: { focused: boolean; children: React.ReactNode }) {
+  const scale = React.useRef(new Animated.Value(1)).current;
+  const mounted = React.useRef(false);
+  useEffect(() => {
+    if (mounted.current && focused) { scale.setValue(0.7); springTo(scale, 1, 'bounce'); }
+    mounted.current = true;
+  }, [focused]);
+  return <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>;
+}
+
+/** Always takes its space, so selecting a tab doesn't shove the icon up. */
+function TabUnderline({ focused, color }: { focused: boolean; color: string }) {
+  const scaleX = React.useRef(new Animated.Value(focused ? 1 : 0)).current;
+  useEffect(() => { springTo(scaleX, focused ? 1 : 0, focused ? 'enter' : 'press'); }, [focused]);
+  return <Animated.View style={[styles.underline, { backgroundColor: color, transform: [{ scaleX }] }]} />;
+}
 
 function CustomTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -104,7 +124,9 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
             return (
               <View key={route.key} style={styles.cameraSlot}>
                 <View style={styles.cameraRing}>
-                  <TouchableOpacity
+                  <PressableScale
+                    scaleTo={0.86}
+                    haptic={false}
                     ref={makeTabRef(route.name)}
                     {...({ collapsable: false } as any)}
                     style={[styles.cameraBtn, isFocused && styles.cameraBtnActive, Platform.select({
@@ -112,14 +134,13 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                       web: {},
                     })]}
                     onPress={onPress}
-                    activeOpacity={0.85}
                     accessibilityRole="button"
                     accessibilityLabel="Open camera"
                   >
                     <AccentSurface style={styles.cameraBtnFill}>
                       <Ionicons name="camera" size={26} color={onAccentColor} />
                     </AccentSurface>
-                  </TouchableOpacity>
+                  </PressableScale>
                 </View>
               </View>
             );
@@ -128,15 +149,16 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
           const showBadge = route.name === 'Notifications' && unreadCount > 0;
 
           return (
-            <TouchableOpacity
+            <PressableScale
+              scaleTo={0.88}
+              haptic={false}
               key={route.key}
               ref={makeTabRef(route.name)}
               {...({ collapsable: false } as any)}
               style={styles.tab}
               onPress={onPress}
-              activeOpacity={0.7}
             >
-              <View>
+              <TabPop focused={isFocused}>
                 <Ionicons
                   name={isFocused ? config.iconFilled : config.icon}
                   size={22}
@@ -149,12 +171,12 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                     </Text>
                   </View>
                 )}
-              </View>
+              </TabPop>
               <Text style={[styles.label, isFocused && { color: accentColor }]} maxFontSizeMultiplier={1.3} numberOfLines={1}>
                 {config.label}
               </Text>
-              {isFocused && <View style={[styles.underline, { backgroundColor: accentColor }]} />}
-            </TouchableOpacity>
+              <TabUnderline focused={isFocused} color={accentColor} />
+            </PressableScale>
           );
         })}
       </View>

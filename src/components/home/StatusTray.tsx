@@ -1,40 +1,34 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
+import { Animated, View, Text, FlatList, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import PressableScale from '../PressableScale';
+import { useEntrance } from '../../lib/motion';
 import { useTheme } from '../../context/ThemeContext';
 import { ringProgress, ringStatus } from '../../lib/homeCapsules';
 import type { HomeCapsule, HomeInvite } from '../../lib/homeTypes';
 import { Lock, Mail, Users } from './HomeIcons';
+import ProgressArc from './ProgressArc';
 
 const SIZE = 76;
 const STROKE = 3.8;
 const R = (SIZE - STROKE) / 2;
-const C = 2 * Math.PI * R;
 
 type Item = { key: string; invite: HomeInvite } | { key: string; capsule: HomeCapsule };
 
-function Ring({ color, progress }: { color: string; progress?: number }) {
-  const arc = progress === undefined ? undefined : Math.max(0, Math.min(1, progress));
+function Ring({ color }: { color: string }) {
   return (
     <Svg width={SIZE} height={SIZE} style={StyleSheet.absoluteFill}>
-      <Circle cx={SIZE / 2} cy={SIZE / 2} r={R} stroke={arc === undefined ? color : '#2A2A2A'} strokeWidth={STROKE} fill="none" />
-      {arc !== undefined && arc > 0 && (
-        <Circle
-          cx={SIZE / 2} cy={SIZE / 2} r={R}
-          stroke={color} strokeWidth={STROKE} fill="none"
-          strokeDasharray={arc < 1 ? [C * arc, C] : undefined}
-          // 0° is 3 o'clock; start the arc at 12.
-          rotation={-90} origin={`${SIZE / 2}, ${SIZE / 2}`}
-        />
-      )}
+      <Circle cx={SIZE / 2} cy={SIZE / 2} r={R} stroke={color} strokeWidth={STROKE} fill="none" />
     </Svg>
   );
 }
 
-function RingItem({ title, status, statusColor, label, onPress, onLongPress, children }: {
+function RingItem({ index, enter, title, status, statusColor, label, onPress, onLongPress, children }: {
+  index: number;
+  enter: boolean;
   title: string;
   status: string;
   statusColor: string;
@@ -43,9 +37,12 @@ function RingItem({ title, status, statusColor, label, onPress, onLongPress, chi
   onLongPress?: () => void;
   children: React.ReactNode;
 }) {
+  const entrance = useEntrance(index, { y: 0, scale: 0.5, enabled: enter });
   return (
-    <TouchableOpacity
+    <Animated.View style={entrance}>
+    <PressableScale
       style={styles.item}
+      scaleTo={0.9}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}
@@ -55,11 +52,14 @@ function RingItem({ title, status, statusColor, label, onPress, onLongPress, chi
       <View style={styles.ring}>{children}</View>
       <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{title}</Text>
       <Text style={[styles.status, { color: statusColor }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{status}</Text>
-    </TouchableOpacity>
+    </PressableScale>
+    </Animated.View>
   );
 }
 
-export default function StatusTray({ invites, capsules, now, onPressInvite, onPressCapsule, onLongPressCapsule }: {
+export default function StatusTray({ invites, capsules, now, onPressInvite, onPressCapsule, onLongPressCapsule, enter }: {
+  /** Pop the rings in on mount. */
+  enter: boolean;
   invites: HomeInvite[];
   capsules: HomeCapsule[];
   now: number;
@@ -74,13 +74,15 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
   ];
   if (data.length === 0) return null;
 
-  function renderItem({ item }: { item: Item }) {
+  function renderItem({ item, index }: { item: Item; index: number }) {
     if ('invite' in item) {
       const { invite } = item;
       const first = invite.ownerName.trim().split(/\s+/)[0];
       const title = first ? `${first}’s invite` : 'Invite';
       return (
         <RingItem
+          index={index}
+          enter={enter}
           title={title}
           status="Join"
           statusColor={accentColor}
@@ -101,6 +103,8 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
     const statusColor = c.phase === 'opened' ? '#30D158' : urgent ? accentColor : '#888888';
     return (
       <RingItem
+        index={index}
+        enter={enter}
         title={c.title}
         status={label}
         statusColor={statusColor}
@@ -110,7 +114,12 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
       >
         {c.phase === 'opened' ? <Ring color="#30D158" />
           : c.phase === 'together' ? <Ring color="#555555" />
-          : <Ring color={accentColor} progress={ringProgress(c, now)} />}
+          : (
+            <>
+              <Ring color="#2A2A2A" />
+              <ProgressArc size={SIZE} stroke={STROKE} color={accentColor} progress={ringProgress(c, now)} delay={150 + Math.min(index, 7) * 45} />
+            </>
+          )}
         <LinearGradient colors={c.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.face}>
           {c.phase === 'opened' ? <Ionicons name="lock-open-outline" size={22} color="#FFFFFF" />
             : c.phase === 'together' ? <Users size={22} strokeWidth={2.2} />
@@ -121,6 +130,7 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
               style={styles.cover}
               contentFit="cover"
               cachePolicy="disk"
+              transition={220}
               recyclingKey={c.cover.cacheKey}
             />
           ) : null}

@@ -1,25 +1,28 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, StyleSheet, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
-import { useListItemEntrance } from '../../lib/animations';
+import { useEntrance } from '../../lib/motion';
+import PressableScale from '../PressableScale';
 import { rowSubtitle } from '../../lib/homeCapsules';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
 import { Lock, Users } from './HomeIcons';
 
-function CapsuleRow({ capsule, now, onPress, onLongPress, index, innerRef }: {
+function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef }: {
   capsule: HomeCapsule;
   now: number;
   onPress: (capsuleId: string) => void;
   onLongPress: (capsuleId: string) => void;
   index: number;
+  /** Spring in on mount; false for rows mounted by scrolling. */
+  enter: boolean;
   innerRef?: (node: any) => void;
 }) {
   const { accentColor } = useTheme();
-  const entrance = useListItemEntrance(index);
+  const entrance = useEntrance(index + 2, { enabled: enter });
   const subtitle = rowSubtitle(capsule, now);
   const count = capsule.members.length;
   const label = [
@@ -31,7 +34,8 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, innerRef }: {
 
   return (
     <Animated.View ref={innerRef} collapsable={false} style={entrance}>
-      <TouchableOpacity
+      <PressableScale
+        scaleTo={0.97}
         style={styles.row}
         onPress={() => onPress(capsule.id)}
         onLongPress={() => onLongPress(capsule.id)}
@@ -49,6 +53,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, innerRef }: {
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               cachePolicy="disk"
+              transition={220}
               recyclingKey={capsule.cover.cacheKey}
             />
           ) : null}
@@ -61,7 +66,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, innerRef }: {
           <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{subtitle}</Text>
         </View>
         <AvatarStack members={capsule.members} size={24} max={3} />
-      </TouchableOpacity>
+      </PressableScale>
     </Animated.View>
   );
 }
