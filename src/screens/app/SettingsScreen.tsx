@@ -41,8 +41,15 @@ type Props = NativeStackScreenProps<AppStackParamList, 'Settings'>;
 const SUPPORT_EMAIL = 'mark.dickson0824@gmail.com';
 const SUPPORT_URL = `mailto:${SUPPORT_EMAIL}?subject=Capsule%20Support`;
 
-// Takes the 32pt swatches to a 44pt target; half the 12pt gap on each side.
-const SWATCH_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 };
+// Takes the 40pt swatches to a 44pt target.
+const SWATCH_HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 };
+
+/** Splits into full rows, so the 10 presets always sit 5 and 5 on any width. */
+function rowsOf<T>(items: T[], perRow: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += perRow) rows.push(items.slice(i, i + perRow));
+  return rows;
+}
 
 function appVersionLabel(): string {
   const v = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '?';
@@ -151,22 +158,26 @@ export default function SettingsScreen({ navigation }: Props) {
 
               {/* Preset swatches — available to everyone, applied on tap. */}
               <View style={styles.swatchGrid}>
-                {ACCENT_PRESETS.map((hex) => {
-                  const selected = !accentGradient && accentColor.toLowerCase() === hex.toLowerCase();
-                  return (
-                    <TouchableOpacity
-                      key={hex}
-                      style={[styles.swatch, { backgroundColor: hex }]}
-                      hitSlop={SWATCH_HIT_SLOP}
-                      onPress={() => { setPending(hex); setAccentColor(hex); }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Accent color ${hex}`}
-                      accessibilityState={{ selected }}
-                    >
-                      {selected && <View style={styles.swatchRing} pointerEvents="none" />}
-                    </TouchableOpacity>
-                  );
-                })}
+                {rowsOf(ACCENT_PRESETS, 5).map(row => (
+                  <View key={row[0]} style={styles.swatchRow}>
+                    {row.map((hex) => {
+                      const selected = !accentGradient && accentColor.toLowerCase() === hex.toLowerCase();
+                      return (
+                        <TouchableOpacity
+                          key={hex}
+                          style={[styles.swatch, { backgroundColor: hex }]}
+                          hitSlop={SWATCH_HIT_SLOP}
+                          onPress={() => { setPending(hex); setAccentColor(hex); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Accent color ${hex}`}
+                          accessibilityState={{ selected }}
+                        >
+                          {selected && <View style={styles.swatchRing} pointerEvents="none" />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
 
               {/* Pro: custom picker + gradients. Free: a locked upsell row.
@@ -213,7 +224,7 @@ export default function SettingsScreen({ navigation }: Props) {
                         <Text style={[styles.applyText, { color: onAccent(pending) }]}>Apply</Text>
                       </TouchableOpacity>
                       <Text style={styles.helper}>Gradient themes</Text>
-                      <View style={styles.swatchGrid}>
+                      <View style={styles.swatchRow}>
                         {ACCENT_GRADIENTS.map((g) => {
                           const selected = !!accentGradient && accentGradient[0] === g[0] && accentGradient[1] === g[1];
                           return (
@@ -432,14 +443,15 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, color: '#FFFFFF' },
   // Padding (cancelled by the margin) gives the swatches' hitSlop room: a
   // touch can't extend past the parent's bounds.
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 6, margin: -6 },
-  swatch: { width: 32, height: 32, borderRadius: 16 },
+  swatchGrid: { gap: 14 },
+  swatchRow: { flexDirection: 'row', justifyContent: 'space-between', padding: 2, margin: -2 },
+  swatch: { width: 40, height: 40, borderRadius: 20 },
   // Sits outside the swatch, inside the card's 16pt padding.
   swatchRing: {
     position: 'absolute', top: -2, left: -2, right: -2, bottom: -2,
-    borderRadius: 18, borderWidth: 2, borderColor: '#FFFFFF',
+    borderRadius: 22, borderWidth: 2, borderColor: '#FFFFFF',
   },
-  gradSwatch: { flex: 1, borderRadius: 16 },
+  gradSwatch: { flex: 1, borderRadius: 20 },
   applyBtn: {
     alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 24,
     borderRadius: 12, alignItems: 'center', justifyContent: 'center',
