@@ -211,6 +211,7 @@ Tapping a capsule on Home (row, ring or hero) opens it like an album: Home steps
 
 - `CapsuleMorphHost` is a decorative layer above the stack. `capsuleMorph.open()` pushes the real screen, unanimated (`fromCard` param), only once the surface covers the display, so mounting can't stutter the motion and two pages never show through each other. The screen calls `capsuleMorph.arrived()` from its cover's `onLayout` to be uncovered; a timeout covers a missed call.
 - `CapsuleCover` is drawn by both the layer and the screen. The layer lands on a computed position, so `COVER_SIZE`, `COVER_GAP` and `TOP_BAR_HEIGHT` must keep matching the screen's layout, and the loading and loaded screens must put the cover in the same place.
+- The hero has no small cover, so its gradient (`cardColors`) spreads with the surface and fades while the cover appears mid-card.
 - Once open, the screen sets its `animation` back to `'default'`: any other value makes iOS's swipe-back stop following the finger.
 - Capsules opened from elsewhere (Alerts, Groups, Profile, links), and everything under Reduce Motion, use the normal push.
 - `Enter` settles the capsule's contents in as one group (off during the tour, which measures its targets). `Late` holds loading placeholders back so a fast load doesn't flash them.

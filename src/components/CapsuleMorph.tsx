@@ -20,12 +20,12 @@ export type MorphOrigin = CoverLook & {
   /** What the surface grows out of. */
   node: any;
   radius: number;
-  /** The small cover inside it; the card itself when it has none. */
+  /** The small cover inside it. Without one (the hero) it appears mid-card. */
   tileNode?: any;
   /** The tile is round (the tray's rings). */
   round?: boolean;
-  /** The tile's own gradient, when it differs from the cover's (the hero). */
-  tileColors?: CoverLook['colors'];
+  /** The card's own gradient (the hero): it spreads with the surface and fades. */
+  cardColors?: CoverLook['colors'];
 };
 type Origin = Omit<MorphOrigin, 'node' | 'tileNode'> & { capsuleId: string; card: Rect; tile: Rect };
 type Run = { origin: Origin; closing: boolean; swap: () => void; key: number };
@@ -57,11 +57,16 @@ function measure(node: any): Rect | null {
   return rect;
 }
 
+function middleOf({ x, y, width, height }: Rect): Rect {
+  const size = COVER_SIZE * 0.75;
+  return { x: x + (width - size) / 2, y: y + (height - size) / 2, width: size, height: size };
+}
+
 export const capsuleMorph = {
   /** Calls `navigate` when the screen should be pushed; `true` = without its own animation. */
   open(capsuleId: string, { node, tileNode, ...look }: MorphOrigin, navigate: (fromCard: boolean) => void) {
     const card = host && !reduceMotion() ? measure(node) : null;
-    const tile = card && (tileNode ? measure(tileNode) : card);
+    const tile = card && (tileNode ? measure(tileNode) : middleOf(card));
     if (!host || !card || !tile) { navigate(false); return; }
     host.play({ ...look, capsuleId, card, tile }, () => navigate(true));
   },
@@ -226,6 +231,20 @@ function Layer({ run, uncover, onDone }: {
           }]}
         >
           {fill}
+          {origin.cardColors && (
+            // Stretched to span exactly the part of the surface that shows.
+            <Animated.View
+              style={[StyleSheet.absoluteFill, {
+                opacity: during(0.05, 0.7, 1, 0),
+                transform: [
+                  { translateY: between((H - card.height) / 2, 0) },
+                  { scaleY: between(card.height / H, 1) },
+                ],
+              }]}
+            >
+              <LinearGradient colors={origin.cardColors} start={{ x: 0.19, y: -0.11 }} end={{ x: 0.81, y: 1.11 }} style={StyleSheet.absoluteFill} />
+            </Animated.View>
+          )}
         </Animated.View>
       </Animated.View>
     );
@@ -234,7 +253,6 @@ function Layer({ run, uncover, onDone }: {
   // The cover sits at its final place and size; `t` = 0 puts it over the tile.
   const slot = { x: W / 2, y: insets.top + TOP_BAR_HEIGHT + COVER_GAP + COVER_SIZE / 2 };
   const from = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
-  const ownTile = origin.round || origin.tileColors;
 
   return (
     <Animated.View
@@ -256,22 +274,14 @@ function Layer({ run, uncover, onDone }: {
         }]}
       >
         {/* A round tile's square corners come in on the way. */}
-        <Animated.View style={{ opacity: origin.round ? during(0.3, 0.9, 0, 1) : 1 }}>
+        <Animated.View style={{ opacity: origin.round ? during(0.3, 0.9, 0, 1) : origin.cardColors ? during(0.08, 0.4, 0, 1) : 1 }}>
           <CapsuleCover look={origin} onReady={() => begin.current()} />
         </Animated.View>
-        {ownTile && (
-          <Animated.View
-            style={[StyleSheet.absoluteFill, {
-              overflow: 'hidden',
-              borderRadius: origin.round ? COVER_SIZE / 2 : origin.radius * (COVER_SIZE / tile.width),
-              // Stays on while the corners come in; the hero's gradient gives way.
-              opacity: origin.round ? 1 : during(0.15, 0.7, 1, 0),
-            }]}
-          >
-            {origin.round
-              ? <CapsuleCover look={origin} />
-              : <LinearGradient colors={origin.tileColors!} start={{ x: 0.19, y: -0.11 }} end={{ x: 0.81, y: 1.11 }} style={StyleSheet.absoluteFill} />}
-          </Animated.View>
+        {origin.round && (
+          // Stays on while the corners come in.
+          <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderRadius: COVER_SIZE / 2 }]}>
+            <CapsuleCover look={origin} />
+          </View>
         )}
       </Animated.View>
       {/* Blocks a second tap while it plays. */}

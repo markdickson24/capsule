@@ -120,7 +120,7 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
   const open = () => onPress(capsule.id, {
-    node: card.current, radius: 26, colors: capsule.palette.tile, tileColors: capsule.palette.hero,
+    node: card.current, radius: 26, colors: capsule.palette.tile, cardColors: capsule.palette.hero,
     icon: together ? 'together' : 'lock',
   });
   const due = !together && !!capsule.targetAt && new Date(capsule.targetAt).getTime() <= now;
