@@ -230,6 +230,9 @@ Tapping a capsule card opens it like an album: the page steps back and dims whil
 
 Every sheet on the capsule screen uses `Sheet`: it springs up with Home's motion, follows a drag from its header, and unmounts only once it is off screen.
 
+- It travels its own measured height, not the screen's (a short sheet would cross its visible part in three or four frames). The slide starts once the Modal is up and the height is known. Closing is a spring (`SPRING.leave`) that keeps the finger's speed, and the dimming follows the sheet, drags included.
+- When its contents change height (friends loading, the QR code), the top edge glides to the new place. This happens in a layout effect; `onLayout` is too late and shows a jump.
+- Menu rows go in one list with a `SheetDivider` between each, no extra gap; `SheetRow` is 64pt with or without a second line.
 - iOS shows one Modal at a time. Open the next one from `onClosed` (`useAfterClose`), or draw it in `overlay`.
 - It mounts its own `ToastHost`, since a Modal covers the app's.
 - Icons on the screen are a constant 2pt stroke; icons inside sheets scale with their size.

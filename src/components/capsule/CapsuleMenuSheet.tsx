@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { haptics } from '../../lib/haptics';
 import { awardsPickedLine } from '../../lib/capsulePeople';
@@ -99,23 +99,15 @@ export default function CapsuleMenuSheet({
     ),
   ].filter(Boolean) as React.ReactElement[];
 
-  const list = (items: React.ReactElement[]) => (
-    <View>
-      {items.map((row, i) => (
-        <React.Fragment key={row.key}>
-          {i > 0 && <SheetDivider />}
-          {row}
-        </React.Fragment>
-      ))}
-    </View>
-  );
-
   return (
     <Sheet visible={visible} onClose={onClose} onClosed={flush} title={title} subtitle={subtitle}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} bounces={false} showsVerticalScrollIndicator={false}>
-        {ownerRows.length > 0 && list(ownerRows)}
-        {ownerRows.length > 0 && rows.length > 0 && <SheetDivider />}
-        {list(rows)}
+      <ScrollView style={styles.scroll} bounces={false} showsVerticalScrollIndicator={false}>
+        {[...ownerRows, ...rows].map((row, i) => (
+          <React.Fragment key={row.key}>
+            {i > 0 && <SheetDivider />}
+            {row}
+          </React.Fragment>
+        ))}
       </ScrollView>
     </Sheet>
   );
@@ -123,6 +115,5 @@ export default function CapsuleMenuSheet({
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { gap: 16 },
   remove: { fontSize: 13, fontWeight: '600', color: '#888888' },
 });

@@ -26,12 +26,11 @@ export default function SheetRow({ Icon, label, sub, destructive = false, chevro
       {chevron ? <ChevronRight size={16} color="#888888" /> : null}
     </>
   );
-  const padding = { paddingVertical: sub ? 10 : 12 };
   return (
     <View style={styles.row}>
       {onPress ? (
         <PressableScale
-          style={[styles.main, padding]}
+          style={styles.main}
           scaleTo={0.98}
           onPress={onPress}
           accessibilityRole="button"
@@ -40,7 +39,7 @@ export default function SheetRow({ Icon, label, sub, destructive = false, chevro
           {body}
         </PressableScale>
       ) : (
-        <View style={[styles.main, padding]}>{body}</View>
+        <View style={styles.main}>{body}</View>
       )}
       {accessory}
     </View>
@@ -53,7 +52,8 @@ export function SheetDivider() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // One height with or without a second line, so a list reads evenly.
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
   circle: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
   circleRed: { backgroundColor: '#3A1C1A' },
   text: { flex: 1, gap: 3 },

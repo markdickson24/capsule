@@ -45,7 +45,17 @@ export default function InviteSheet(props: Props) {
   const { visible, onClose, title, initialQR = false } = props;
   const [showQR, setShowQR] = useState(initialQR);
   const { closeThen, flush } = useAfterClose(onClose);
-  useEffect(() => { if (visible) setShowQR(initialQR); }, [visible]);
+  // Kept here, not in Body: reopening shows them at once, and the Sheet can glide
+  // to its new height when they arrive. Null: not known yet.
+  const [friends, setFriends] = useState<FriendProfile[] | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    setShowQR(initialQR);
+    if (!props.isOwner) return;
+    listFriends()
+      .then(setFriends)
+      .catch(err => { setFriends(f => f ?? []); reportError(err, { where: 'InviteSheet.listFriends' }); });
+  }, [visible]);
 
   return (
     <Sheet
@@ -66,19 +76,19 @@ export default function InviteSheet(props: Props) {
         </View>
       ) : undefined}
     >
-      <Body {...props} showQR={showQR} onShowQR={() => { Keyboard.dismiss(); setShowQR(true); }} closeThen={closeThen} />
+      <Body {...props} allFriends={friends} showQR={showQR} onShowQR={() => { Keyboard.dismiss(); setShowQR(true); }} closeThen={closeThen} />
     </Sheet>
   );
 }
 
 // Mounted by the Sheet only while it's up, so every opening starts clean.
 function Body({
-  capsuleId, title, isOwner, existingMemberIds, ownerTier, onInvited, showQR, onShowQR, closeThen,
-}: Props & { showQR: boolean; onShowQR: () => void; closeThen: (run: () => void) => void }) {
+  capsuleId, title, isOwner, existingMemberIds, ownerTier, onInvited, allFriends, showQR, onShowQR, closeThen,
+}: Props & { allFriends: FriendProfile[] | null; showQR: boolean; onShowQR: () => void; closeThen: (run: () => void) => void }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'friends' | 'search'>('friends');
-  const [friends, setFriends] = useState<FriendProfile[]>([]);
+  const friends = (allFriends ?? []).filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id) && !isDemoAccountId(f.id));
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FriendProfile[]>([]);
   const [inviting, setInviting] = useState<string | null>(null);
@@ -97,13 +107,6 @@ function Body({
     const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0));
     const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(0));
     return () => { show.remove(); hide.remove(); };
-  }, []);
-
-  useEffect(() => {
-    if (!isOwner) return;
-    listFriends()
-      .then(fs => setFriends(fs.filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id) && !isDemoAccountId(f.id))))
-      .catch(err => reportError(err, { where: 'InviteSheet.listFriends' }));
   }, []);
 
   function onSearch(text: string) {
@@ -222,6 +225,7 @@ function Body({
 
   const people = tab === 'search' ? results : friends.filter(f => !invitedIds.includes(f.id));
   const empty = tab === 'search' ? null
+    : !allFriends ? ' ' // holds the line's place
     : friends.length === 0 ? 'No friends to add yet. Add friends from their profile.'
     : 'All your friends are already in this capsule.';
 
