@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  EditRow, editOpensLine, editOptionsSummary, isEdited, quickDates, toForm, toUpdate, votingLabel, whenLabel,
+  EditRow, editOpensLine, editOptionsSummary, isEdited, movesFor, quickDates, toForm, toUpdate, votingLabel, whenLabel,
 } from './editCapsule';
 
 process.env.TZ = 'America/New_York';
@@ -42,6 +42,15 @@ assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 22, 23, 59) }
 // A past date (a Together capsule's old placeholder) doesn't read as "Today".
 assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 10, 1) }, now).sub, 'That time has passed');
 assert.equal(editOpensLine({ ...form, unlockMode: 'proximity' }, now).title, 'When you’re together');
+
+// The full weekday and a year together wrapped "PM" onto a second line.
+assert.equal(editOpensLine({ ...form, unlockAt: new Date(2027, 8, 29, 12, 59) }, now).title, 'Wed, Sep 29, 2027 · 12:59 PM');
+assert.equal(editOpensLine({ ...form, unlockMode: 'both', unlockAt: new Date(2027, 0, 21, 19, 54) }, now).title, 'Thu, Jan 21, 2027 · 7:54 PM');
+assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 30, 12, 59) }, now).title, 'Wednesday, Dec 30 · 12:59 PM');
+
+assert.equal(movesFor(1), null);
+assert.equal(movesFor(2), 'This moves the countdown for both of you.');
+assert.equal(movesFor(7), 'This moves the countdown for all 7 people.');
 
 assert.equal(votingLabel(24), '1 day');
 assert.equal(votingLabel(168), '7 days');

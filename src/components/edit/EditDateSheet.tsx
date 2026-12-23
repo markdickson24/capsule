@@ -9,7 +9,7 @@ import MonthGrid, { monthIndex } from '../create/MonthGrid';
 import TimeRow from '../create/TimeRow';
 import { useTheme } from '../../context/ThemeContext';
 import { haptics } from '../../lib/haptics';
-import { dayLabel, quickDates, whenLabel } from '../../lib/editCapsule';
+import { dayLabel, movesFor, quickDates, whenLabel } from '../../lib/editCapsule';
 import type { UnlockMode } from '../../types/database';
 
 type Choice = { unlockMode: UnlockMode; unlockAt: Date };
@@ -133,8 +133,8 @@ export default function EditDateSheet({ visible, onClose, value, saved, people, 
                 onToggle={() => setState(s => ({ ...s, timeOpen: !s.timeOpen }))}
                 onChange={(hours, minutes) => setClock(unlockAt, hours, minutes)}
               />
-              {people > 1 ? (
-                <Text style={styles.note} maxFontSizeMultiplier={1.3}>This moves the countdown for all {people} people.</Text>
+              {movesFor(people) ? (
+                <Text style={styles.note} maxFontSizeMultiplier={1.3}>{movesFor(people)}</Text>
               ) : null}
             </>
           )}

@@ -92,7 +92,7 @@ describe('EditCapsuleScreen', () => {
     await open();
     await loaded();
     await press(/Change date/);
-    expect(screen.getByText('This moves the countdown for all 2 people.')).toBeTruthy();
+    expect(screen.getByText('This moves the countdown for both of you.')).toBeTruthy();
     await press(/^Tomorrow,/);
     // The scrim and the X are both "Close".
     await act(async () => { await fireEvent.press(screen.getAllByLabelText('Close')[1]); });
