@@ -45,6 +45,9 @@ src/
                              # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
     preview/                 # The Preview screen's parts: DestinationPill, CaptionPill, SheetButton, and its sheets
                              # (capsule picker, discard, video too long)
+    entry/                   # Welcome, Log in, Sign up and Reset password: EntrySheet, EntryBackdrop, EntryField,
+                             # EntryButton, AppleButton, and entryPhoto (the one swappable picture)
+    onboarding/              # Onboarding's steps, backdrop and date sheet; the screen keeps the state and saving
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -123,7 +126,7 @@ src/
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
     TabScene.tsx            # Settles a tab into place when selected
-    AuthNavigator.tsx       # Welcome → Login → SignUp
+    AuthNavigator.tsx       # Welcome, with Login and SignUp as sheets over it
   screens/
     auth/  WelcomeScreen, LoginScreen, SignUpScreen
     app/   HomeScreen, CreateScreen, CapsuleDetailScreen, CameraScreen,

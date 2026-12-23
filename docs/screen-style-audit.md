@@ -29,10 +29,10 @@ Small leftovers:
 - [ ] **Camera:** new buttons and icons. The layout can stay.
 - [x] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
 - [x] **QR scanner:** new buttons, icons and sheet. The layout can stay.
-- [ ] **Welcome:** gradient look and pill buttons.
-- [ ] **Log in / Sign up:** gradient look and pill buttons.
-- [ ] **Reset password:** gradient look and pill buttons.
-- [ ] **Onboarding:** gradient look and pill buttons.
+- [x] **Welcome:** gradient look and pill buttons.
+- [x] **Log in / Sign up:** gradient look and pill buttons.
+- [x] **Reset password:** gradient look and pill buttons.
+- [x] **Onboarding:** gradient look and pill buttons.
 
 Shared pop-ups to move to the new sliding sheet:
 
@@ -52,14 +52,12 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 - [x] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [x] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [x] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Onboarding, Welcome, Log in, Sign up, Home's archived list, the date picker, and default awards.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Home's archived list, the date picker, and default awards.
 
 ## Judged from code only
 
 Not seen running, so check these on screen before redesigning them:
 
-- Welcome, Log in, Sign up, Reset password
-- Onboarding
 - Photo preview
 - Camera and QR scanner with camera access on (only the "Camera access needed" screens were seen)
 - Other people's profiles (only the test account's own was opened)

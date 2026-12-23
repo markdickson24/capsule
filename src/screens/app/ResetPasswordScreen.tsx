@@ -1,112 +1,134 @@
-import React, { useState } from 'react';
-import LoadingBrand from '../../components/LoadingBrand';
-import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput,
-  KeyboardAvoidingView, Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useRef } from 'react';
+import { View, Text, StyleSheet, TextInput, Keyboard } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppStackParamList } from '../../types/navigation';
 import { supabase } from '../../lib/supabase';
-import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
+import { mapAuthError } from '../../lib/authErrors';
+import { useTheme } from '../../context/ThemeContext';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
+import { Check } from '../../components/capsule/CapsuleIcons';
+import EntryBackdrop from '../../components/entry/EntryBackdrop';
+import EntryButton from '../../components/entry/EntryButton';
+import EntryField from '../../components/entry/EntryField';
+import EntrySheet from '../../components/entry/EntrySheet';
+import { animateSheet } from '../../components/entry/keyboard';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'ResetPassword'>;
+
+const TOO_SHORT = 'Password must be at least 8 characters.';
+const MISMATCH = 'Passwords do not match.';
 
 export default function ResetPasswordScreen({ navigation }: Props) {
   const { accentColor, onAccentColor } = useTheme();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setErrorState] = useState('');
   const [done, setDone] = useState(false);
+  const confirmRef = useRef<TextInput>(null);
+
+  // The sheet grows or shrinks with the message.
+  function setError(message: string) {
+    if (message || error) animateSheet();
+    setErrorState(message);
+  }
 
   async function handleReset() {
     setError('');
-    if (!isPasswordValid(password)) { setError('Password must be at least 8 characters.'); return; }
-    if (password !== confirm) { setError('Passwords do not match.'); return; }
+    if (!isPasswordValid(password)) { setError(TOO_SHORT); return; }
+    if (password !== confirm) { setError(MISMATCH); return; }
 
     setLoading(true);
     const { error: err } = await supabase.auth.updateUser({ password });
     setLoading(false);
 
-    if (err) { setError(err.message); return; }
+    // Unknown messages pass through unchanged; a dead network gets plain words.
+    if (err) { setError(mapAuthError(err.message).message); return; }
+    Keyboard.dismiss();
+    animateSheet();
     setDone(true);
   }
 
-  if (done) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.inner}>
-          <Text style={styles.title}>Password updated</Text>
-          <Text style={styles.subtitle}>You're all set. Go ahead and use the app.</Text>
-          <TouchableOpacity style={[styles.button, { backgroundColor: accentColor }]} onPress={() => navigation.replace('Tabs', undefined)}>
-            <Text style={[styles.buttonText, { color: onAccentColor }]}>Continue</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.inner}>
-        <Text style={styles.title}>Set new password</Text>
-        <Text style={styles.subtitle}>Choose something you'll remember.</Text>
-
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            placeholder="New password"
-            placeholderTextColor={PLACEHOLDER_COLOR}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
-          {password.length > 0 && <PasswordRequirements password={password} />}
-          <TextInput
-            style={styles.input}
-            placeholder="Confirm password"
-            placeholderTextColor={PLACEHOLDER_COLOR}
-            value={confirm}
-            onChangeText={setConfirm}
-            secureTextEntry
+    <EntrySheet
+      backdrop={<EntryBackdrop variant="gradient" />}
+      title={done ? 'Password updated' : 'Set new password'}
+      subtitle={done ? undefined : 'Choose something you’ll remember.'}
+      headerRight={done ? <View style={styles.tick}><Check size={20} color="#0A0A0A" /></View> : undefined}
+      extraBottom={done ? 10 : 0}
+    >
+      {done ? (
+        <View key="done">
+          <Text style={styles.allSet} maxFontSizeMultiplier={1.3}>You’re all set. Go ahead and use the app.</Text>
+          <EntryButton
+            label="Continue"
+            color={accentColor}
+            textColor={onAccentColor}
+            onPress={() => navigation.replace('Tabs', undefined)}
+            style={styles.continue}
           />
         </View>
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        <TouchableOpacity style={[styles.button, { backgroundColor: accentColor }]} onPress={handleReset} disabled={loading}>
-          {loading ? <LoadingBrand size="small" color={onAccentColor} /> : <Text style={[styles.buttonText, { color: onAccentColor }]}>Update Password</Text>}
-        </TouchableOpacity>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      ) : (
+        <View key="form" style={styles.first}>
+          <EntryField
+            label="New password"
+            secure
+            accent={accentColor}
+            error={error === TOO_SHORT}
+            value={password}
+            onChangeText={t => {
+              if (!t !== !password) animateSheet(); // the rule row comes or goes
+              setPassword(t);
+              setError('');
+            }}
+            textContentType="newPassword"
+            autoComplete="new-password"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => confirmRef.current?.focus()}
+          />
+          {password.length > 0 && (
+            <View style={styles.rule}>
+              <PasswordRequirements password={password} />
+            </View>
+          )}
+          <View style={styles.nextField}>
+            <EntryField
+              ref={confirmRef}
+              label="Confirm password"
+              secure
+              accent={accentColor}
+              error={error === MISMATCH}
+              value={confirm}
+              onChangeText={t => { setConfirm(t); setError(''); }}
+              textContentType="newPassword"
+              autoComplete="new-password"
+              returnKeyType="go"
+              onSubmitEditing={handleReset}
+            />
+          </View>
+          {error ? <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text> : null}
+          <EntryButton
+            label="Update password"
+            color={accentColor}
+            textColor={onAccentColor}
+            onPress={handleReset}
+            loading={loading}
+            style={styles.submit}
+          />
+        </View>
+      )}
+    </EntrySheet>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0A0A' },
-  inner: { flex: 1, paddingHorizontal: 24, paddingTop: 48, gap: 16 },
-  title: { fontSize: 32, fontWeight: '800', color: '#FFFFFF' },
-  subtitle: { fontSize: 16, color: '#888888' },
-  form: { gap: 12, marginTop: 8 },
-  input: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    color: '#FFFFFF',
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-  },
-  button: {
-    backgroundColor: '#FF6B35',
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  error: { color: '#FF3B30', fontSize: 14, textAlign: 'center' },
+  first: { marginTop: 17 },
+  rule: { marginTop: 8 },
+  nextField: { marginTop: 14 },
+  error: { marginTop: 10, fontSize: 14, fontWeight: '500', textAlign: 'center', color: '#FF3B30' },
+  submit: { marginTop: 15 },
+  tick: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#30D158', alignItems: 'center', justifyContent: 'center' },
+  allSet: { marginTop: 13, fontSize: 15, fontWeight: '500', color: '#888888' },
+  continue: { marginTop: 34 },
 });
