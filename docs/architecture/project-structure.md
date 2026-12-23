@@ -70,7 +70,6 @@ src/
     useGroupPeople.ts       # A group's members with search, add and remove
     useKeyboardHeight.ts    # How much of the screen the keyboard covers
     usePeopleSearch.ts      # Debounced search of everyone by name (no self, no demo accounts)
-    useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
     useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
     useLoadingTimeout.ts    # { timedOut, reset } after Nms of loading — powers the retry-button pattern
