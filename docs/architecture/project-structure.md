@@ -38,6 +38,7 @@ src/
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
+    edit/                    # Edit capsule's parts: EditCard, EditDateSheet, EditOptionsSheet
     group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
                              # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
                              # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
@@ -77,6 +78,7 @@ src/
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
+    editCapsule.ts          # Pure: Edit capsule's form, dirty check, summary and quick dates
     groupSchedule.ts        # Pure: the group forms' sentence, labels, "what happens next" and save patch
     groupTimeline.ts        # Pure: the group page's timeline, names and meta line
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
