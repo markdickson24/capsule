@@ -31,7 +31,7 @@ Small leftovers:
 - [ ] **QR scanner:** new buttons, icons and sheet. The layout can stay.
 - [x] **Welcome:** gradient look and pill buttons.
 - [x] **Log in / Sign up:** gradient look and pill buttons.
-- [ ] **Reset password:** gradient look and pill buttons.
+- [x] **Reset password:** gradient look and pill buttons.
 - [ ] **Onboarding:** gradient look and pill buttons.
 
 Shared pop-ups to move to the new sliding sheet:
