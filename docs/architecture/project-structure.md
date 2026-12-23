@@ -45,6 +45,7 @@ src/
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
     CapsuleCover.tsx         # A capsule's picture: its cover, else its gradient
     DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
+    join/JoinCard.tsx        # What you're about to join, and its buttons; shared by the QR scanner and JoinCapsuleConfirm
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
@@ -97,6 +98,8 @@ src/
     alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
     publicProfile.ts        # Other people's profiles: shared-capsule order and wording
+    joinPreview.ts          # Join card: capsule_join_preview row parsing, wording, card measurements
+    joinCapsule.ts          # Preview fetch, the join write and the join-cover call
     previewDestination.ts   # Preview screen: destination wording and picker order
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
@@ -124,6 +127,8 @@ supabase/
     unlock-capsules/         # Edge function: marks active capsules with unlock_at <= now() as unlocked
                              # and pushes notifications. Auth: Bearer CRON_SECRET. Triggered every minute
                              # by a pg_cron job that reads the secret from Supabase Vault.
+    join-cover/              # Edge function (not deployed yet): signs a capsule's cover for a signed-in invite
+                             # holder. Decisions in _shared/joinCover.ts.
     send-invite-push/        # Edge function: sends the "you were invited" push. Reads the invitee's
                              # push_token with the service role so clients never need read access to it.
     send-superlative-pushes/ # Edge function: reads unpushed superlative_* notifications and sends Expo

@@ -929,12 +929,17 @@ export type Database = {
         Args: { p_capsule_id: string }
         Returns: {
           already_member: boolean
+          // Optional until 20261223120000_join_preview_cover_and_date is applied.
+          has_cover?: boolean
           id: string
+          is_open?: boolean
           is_pending: boolean
           member_count: number
           owner_avatar: string
           owner_name: string
           title: string
+          unlock_at?: string | null
+          unlock_mode?: string
         }[]
       }
       capsule_media_count: { Args: { p_capsule_id: string }; Returns: number }
