@@ -41,6 +41,7 @@ src/
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
+    CapsuleCover.tsx         # A capsule's picture: its cover, else its gradient
     DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
@@ -54,6 +55,7 @@ src/
     useAuth.ts              # Session listener, returns { session, loading }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
     useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
+    useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
     useLoadingTimeout.ts    # { timedOut, reset } after Nms of loading — powers the retry-button pattern
     useDeepLinks.ts         # Handles capsule://join/<id> and capsule://reset-password
@@ -70,6 +72,7 @@ src/
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
+    coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
     capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
                             # Pure layout, wording and state decisions for the capsule screen
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners

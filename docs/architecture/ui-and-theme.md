@@ -61,7 +61,7 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 **Home ("Countdown" layout)** — `HomeScreen` composes presentational pieces from `src/components/home/`: `HomeHeader`, `StatusTray` (rings: invites, locked, opened), `NextUnlockHero` (paged card per locked capsule, max 5), `CapsuleRow`, then Groups and Archived. Figma: `jIAohFU4kGB4SSBaCmu8IF`, frame `4:55`.
 - **Data** comes from `useHomeCapsules()`; every label, order and progress rule is a pure function in `src/lib/homeCapsules.ts` (Tier 0 tested) over the shapes in `src/lib/homeTypes.ts`.
 - **Phases:** `upcoming` (before `contribution_start_at`), `countdown`, `together` (proximity) and `opened`. A `together` capsule's `unlock_at` is a placeholder and must never reach a label.
-- **Colours:** capsules have no cover, so `paletteFor(id)` picks a fixed gradient from the id. It is the same everywhere on Home and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
+- **Colours:** a capsule without a picture shows the gradient `paletteFor(id)` picks from its id (see Capsule covers). It is the same everywhere and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
 - **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and signed URLs are requested only for `unlocked` capsules: `thumbnail_key`, or the original photo for uploads that predate thumbnails.
 - **Invites:** tapping an invite ring opens the `JoinCapsuleConfirm` sheet. Home never writes membership itself.
 - **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
@@ -253,6 +253,22 @@ Tabs move a little from their side. Camera is instant. The move starts in the la
 - Tabs/Onboarding: `animation: 'fade'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`
+
+---
+
+## Capsule covers
+
+Wherever a capsule is drawn as a gradient, its photo shows instead when there is one; the gradient is only the fallback. `useCapsuleCovers(rows)` (rows: `id`, `owner_id`, `cover_key`, `status`) returns signed covers by capsule id, and `CapsuleCover` draws one, falling back to the gradient if the image fails to load. The choosing rules are in `src/lib/coverChoice.ts`.
+
+```tsx
+const covers = useCapsuleCovers(rows);
+// per row; the caller's style sets size and radius
+<CapsuleCover capsuleId={row.id} cover={covers[row.id]} scrim={row.status !== 'unlocked'} style={styles.tile}>
+  {glyph}
+</CapsuleCover>
+```
+
+The owner's cover wins (hidden if the owner is blocked). An opened capsule without one uses its newest photo; a locked one never does. People who haven't joined can't sign a cover, so they get the gradient.
 
 ---
 

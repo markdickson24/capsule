@@ -7,6 +7,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, getFreshAccessToken } from './supabase';
 import { sessionStore } from './sessionStore';
+import { blockStore } from './blocks';
 import { cache } from './cache';
 import { randomUUID } from './uuid';
 import { reportError } from './sentry';
@@ -178,4 +179,47 @@ export async function signCovers(keys: string[]): Promise<Map<string, SignedCove
 
 export async function signCover(key: string): Promise<SignedCover | null> {
   return (await signCovers([key])).get(key) ?? null;
+}
+
+/**
+ * Newest visible picture per opened capsule. null = the fetch failed. Photos
+ * from before thumbnails existed fall back to the original (~0.5 MB, disk-cached
+ * by storage key); a video without a thumbnail has nothing to show.
+ */
+export async function fetchPhotoCovers(ids: string[]): Promise<Record<string, SignedCover> | null> {
+  const { data, error } = await supabase
+    .from('capsules')
+    .select('id, media!media_capsule_id_fkey(uploader_id, media_type, storage_key, thumbnail_key, uploaded_at)')
+    .in('id', ids)
+    // Privacy: media is only ever requested for unlocked capsules.
+    .eq('status', 'unlocked')
+    .or('thumbnail_key.not.is.null,media_type.eq.photo', { referencedTable: 'media' })
+    .order('uploaded_at', { referencedTable: 'media', ascending: false })
+    .limit(5, { referencedTable: 'media' });
+  if (error || !data) {
+    if (error) reportError(error, { where: 'capsuleCover.photos' });
+    return null;
+  }
+
+  const picks: { id: string; key: string }[] = [];
+  for (const capsule of data as any[]) {
+    const item = (capsule.media ?? []).find((m: any) => !blockStore.has(m.uploader_id));
+    if (item) picks.push({ id: capsule.id, key: item.thumbnail_key ?? item.storage_key });
+  }
+  if (picks.length === 0) return {};
+
+  const { data: signed, error: signError } = await supabase.storage
+    .from('capsule-media')
+    .createSignedUrls(picks.map(p => p.key), 3600);
+  if (signError || !signed) {
+    if (signError) reportError(signError, { where: 'capsuleCover.photosSign' });
+    return null;
+  }
+
+  const covers: Record<string, SignedCover> = {};
+  picks.forEach((p, i) => {
+    const url = signed[i]?.signedUrl;
+    if (url) covers[p.id] = { url, cacheKey: p.key };
+  });
+  return covers;
 }
