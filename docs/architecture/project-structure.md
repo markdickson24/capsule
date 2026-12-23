@@ -38,6 +38,8 @@ src/
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
+    group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
+                             # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -54,6 +56,7 @@ src/
   hooks/
     useAuth.ts              # Session listener, returns { session, loading }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
+    useGroupPeople.ts       # A group's members with search, add and remove
     useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
     useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
@@ -70,6 +73,7 @@ src/
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
+    groupTimeline.ts        # Pure: the group page's timeline, names and meta line
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
     coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
