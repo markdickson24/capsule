@@ -123,10 +123,11 @@ export default function GroupDetailScreen() {
   if (!group) {
     return (
       <View style={styles.container}>
-        {!groupLoading ? (
-          <Text style={[styles.notFound, { marginTop: insets.top + 100 }]}>Group not found</Text>
-        ) : timedOut ? (
-          <RetryPrompt onRetry={() => { resetTimeout(); refreshGroup(true); }} />
+        {!groupLoading || timedOut ? (
+          <RetryPrompt
+            message={groupLoading ? undefined : 'Couldn’t load this group'}
+            onRetry={() => { resetTimeout(); refreshGroup(true); }}
+          />
         ) : (
           <ActivityIndicator color={accentColor} style={{ marginTop: insets.top + 100 }} />
         )}
@@ -279,7 +280,6 @@ export default function GroupDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  notFound: { fontSize: 17, fontWeight: '700', color: '#888888', textAlign: 'center' },
   bottomFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 128 },
   start: {
     position: 'absolute', left: 16, right: 16, height: 52, borderRadius: 26,

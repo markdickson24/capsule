@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  clampDays, dayLabel, daySummary, dayValue, defaultAnchor, groupPatch, lockLabel, lockSummary,
+  atLocalNoon, clampDays, dayLabel, daySummary, dayValue, defaultAnchor, groupPatch, lockLabel, lockSummary,
   pausedNote, reminderLabel, reminderSummary, scheduleChanged, scheduleSentence, seedAnchor,
   whatHappensNext, ScheduleDraft,
 } from './groupSchedule';
@@ -49,8 +49,16 @@ assert.deepEqual(seedAnchor({ weekday: 2, hour: 5, minute: 30 }, new Date(NOW)),
   { weekday: 2, dayOfMonth: 22, month: 12, day: 22, hour: 5, minute: 30 });
 assert.deepEqual(seedAnchor({}, new Date(NOW)), { weekday: 2, dayOfMonth: 22, month: 12, day: 22, hour: 9, minute: 0 });
 // A new group captures the current UTC time of day.
-assert.deepEqual(defaultAnchor(new Date(Date.UTC(2026, 11, 31, 23, 45))),
-  { weekday: 4, dayOfMonth: 31, month: 12, day: 31, hour: 23, minute: 45 });
+// Made late in the evening: today's date on this device, not the UTC date that has already moved on.
+const evening = defaultAnchor(new Date(2026, 11, 22, 23, 45));
+assert.deepEqual([evening.weekday, evening.dayOfMonth, evening.month, evening.day], [2, 22, 12, 22]);
+const first = whatHappensNext({
+  draft: { recurrence: 'monthly', anchor: evening, unlockDays: 28, reminderLeadHours: null },
+  people: 2, now: new Date(2026, 11, 22, 23, 45).getTime(), mode: 'new',
+})[0];
+assert.deepEqual([first.when, first.sub], ['Fri, Jan 22', 'Both of you are in it']);
+// A new day for an old group whose stored hour is on the other side of midnight UTC.
+assert.equal(atLocalNoon({ ...anchor, hour: 1, minute: 30 }, new Date(2026, 11, 22, 20)).hour, new Date(2026, 11, 22, 12).getUTCHours());
 
 // Monthly, as in the design: reminder, start (accent), opening, the one after.
 assert.deepEqual(whatHappensNext({ draft: monthly, people: 6, now: NOW, mode: 'new' }), [

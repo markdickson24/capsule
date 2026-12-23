@@ -5,7 +5,7 @@ import PressableScale from '../PressableScale';
 import DayChoices, { Chip } from './DayChoices';
 import { useKeyboardHeight } from '../../hooks/useKeyboardHeight';
 import {
-  clampDays, daySummary, lockLabel, lockSummary, reminderLabel, reminderSummary,
+  atLocalNoon, clampDays, daySummary, dayValue, lockLabel, lockSummary, reminderLabel, reminderSummary,
   DAY_PRESETS, REMINDER_OPTIONS, FormMode, ScheduleDraft,
 } from '../../lib/groupSchedule';
 import type { ScheduleField } from './ScheduleSection';
@@ -36,7 +36,10 @@ export default function ScheduleSheet({ field, draft, mode, now, onApply, onClos
     }
   }
 
-  const edited = custom ? { ...copy, unlockDays: clampDays(days, copy.unlockDays) } : copy;
+  const newDay = shown === 'day' && copy.recurrence !== 'manual' && dayValue(copy) !== dayValue(draft);
+  const edited = custom ? { ...copy, unlockDays: clampDays(days, copy.unlockDays) }
+    : newDay ? { ...copy, anchor: atLocalNoon(copy.anchor, new Date(now)) }
+    : copy;
   // An Off copy (before the first opening) has no start to describe.
   const summary = edited.recurrence === 'manual' ? null
     : shown === 'day' ? daySummary(edited, now, mode)

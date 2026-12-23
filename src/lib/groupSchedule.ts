@@ -33,8 +33,21 @@ export function seedAnchor(stored: Partial<RecurrenceAnchor>, now: Date): Recurr
   };
 }
 
+/**
+ * A day picked here is stored in UTC. At noon on this device the UTC day is the
+ * same one, so "the 23rd" starts on the 23rd; in the evening it would be the 22nd.
+ */
+function localNoon(now: Date): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+}
+
 export function defaultAnchor(now = new Date()): RecurrenceAnchor {
-  return seedAnchor({ hour: now.getUTCHours(), minute: now.getUTCMinutes() }, now);
+  return atLocalNoon(seedAnchor({}, localNoon(now)), now);
+}
+
+export function atLocalNoon(anchor: RecurrenceAnchor, now: Date): RecurrenceAnchor {
+  const noon = localNoon(now);
+  return { ...anchor, hour: noon.getUTCHours(), minute: noon.getUTCMinutes() };
 }
 
 /** What was typed, held to the database's 1 to 365 days. */
@@ -152,7 +165,7 @@ export function whatHappensNext({ draft, people, now, mode }: {
   now: number;
   mode: FormMode;
 }): NextRow[] {
-  const everyone = people > 1 ? `All ${people} people are in it` : 'Just you for now';
+  const everyone = people === 2 ? 'Both of you are in it' : people > 2 ? `All ${people} people are in it` : 'Just you for now';
   const opens = { title: 'It opens', sub: 'Everyone sees it at once' };
   if (draft.recurrence === 'manual') {
     const rows = [

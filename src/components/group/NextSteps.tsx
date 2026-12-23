@@ -49,6 +49,6 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: 2 },
   title: { fontSize: 15, fontWeight: '600', color: '#FFFFFF', lineHeight: 18 },
   sub: { fontSize: 13, fontWeight: '500', color: '#888888' },
-  paused: { minHeight: 125, backgroundColor: '#1A1A1A', borderRadius: 18, padding: 16, gap: 8 },
+  paused: { minHeight: 125, backgroundColor: '#1A1A1A', borderRadius: 18, padding: 16, gap: 8, justifyContent: 'center' },
   pausedTitle: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
 });

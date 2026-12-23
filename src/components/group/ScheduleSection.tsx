@@ -71,6 +71,7 @@ export default function ScheduleSection({ draft, saved, people, now, mode, pause
             <View style={[styles.row, styles.pauseRow, styles.divided]}>
               <Text style={styles.label} maxFontSizeMultiplier={1.3}>Schedule is {paused ? 'paused' : 'running'}</Text>
               <Switch
+                style={styles.switch}
                 value={!paused}
                 onValueChange={pauseRow.onToggle}
                 disabled={pauseRow.busy}
@@ -95,6 +96,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 48 },
   divided: { borderTopWidth: 1, borderTopColor: '#2A2A2A' },
   pauseRow: { height: 56, justifyContent: 'space-between' },
+  switch: { alignSelf: 'center' }, // iOS switches pin themselves to the top
   label: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   value: { flex: 1, textAlign: 'right', fontSize: 15, fontWeight: '500', color: '#888888' },
 });

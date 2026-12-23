@@ -31,7 +31,7 @@ export default function GroupHeader({ groupId, name, members, meta, isCreator, o
     <View style={[styles.header, { paddingTop: insets.top + 106 }]}>
       {/* Covers the gap when the list is pulled down. */}
       <View style={[styles.above, { backgroundColor: colors[0] }]} />
-      <LinearGradient colors={colors} style={[styles.gradient, { height: insets.top + 264 }]} />
+      <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 0.79, y: 1.21 }} style={[styles.gradient, { height: insets.top + 264 }]} />
       <LinearGradient colors={['rgba(10,10,10,0)', '#0A0A0A']} style={[styles.fade, { top: insets.top + 96 }]} />
 
       <View style={styles.faces}>

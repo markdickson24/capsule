@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Avatar } from '../capsule/AwardsParts';
 import { Check, ChevronLeft, Close } from '../capsule/CapsuleIcons';
 import { SearchIcon } from '../OutlineIcons';
@@ -144,6 +145,7 @@ export default function WhoStep({ added, onChange, onBack }: {
           {note && <Text style={styles.note}>{note}</Text>}
         </View>
       </ScrollView>
+      <LinearGradient colors={['rgba(10,10,10,0)', '#0A0A0A']} locations={[0, 0.3]} style={[styles.fade, { height: bottom + 80 }]} pointerEvents="none" />
       <PressableScale
         style={[styles.done, { bottom, backgroundColor: accentColor }]}
         onPress={onBack}
@@ -181,6 +183,7 @@ const styles = StyleSheet.create({
   note: { fontSize: 13, fontWeight: '500', color: '#888888', textAlign: 'center', paddingTop: 16 },
   retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 10, backgroundColor: '#2A2A2A' },
   retryText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   done: { position: 'absolute', left: 16, right: 16, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   doneText: { fontSize: 17, fontWeight: '700' },
 });

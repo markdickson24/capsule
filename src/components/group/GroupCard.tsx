@@ -26,7 +26,8 @@ export default function GroupCard({ palette, name, onChangeName, people, onPeopl
 
   return (
     <View style={styles.card}>
-      <LinearGradient colors={palette.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      {/* Corner to corner on a wide card: this end point keeps the middle colour in the other two corners. */}
+      <LinearGradient colors={palette.hero} start={{ x: 0, y: 0 }} end={{ x: 0.37, y: 1.63 }} style={StyleSheet.absoluteFill} />
       <PressableScale style={styles.faces} onPress={onPeople} accessibilityRole="button" accessibilityLabel={`${count}, open people`}>
         {faces.map((person, i) => (
           <Avatar key={person.id} member={person} size={40} fontSize={15} style={[styles.face, ring, i > 0 && styles.overlap]} />

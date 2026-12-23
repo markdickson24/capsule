@@ -10,7 +10,7 @@ import {
   getGroup, getGroupMembers, updateGroup, pauseGroupRecurrence, resumeGroupRecurrence,
   anchorFromGroup, GroupMemberProfile,
 } from '../../lib/groups';
-import { groupPatch, seedAnchor, ScheduleDraft } from '../../lib/groupSchedule';
+import { atLocalNoon, groupPatch, seedAnchor, ScheduleDraft } from '../../lib/groupSchedule';
 import { ownerFirst } from '../../lib/groupTimeline';
 import { paletteFor } from '../../lib/homeCapsules';
 import type { RecurrenceInterval } from '../../lib/recurrence';
@@ -185,7 +185,8 @@ export default function ManageGroupScreen() {
       recurrenceGate();
       return;
     }
-    setDraft({ ...draft, recurrence });
+    const back = recurrence === saved!.draft.recurrence;
+    setDraft({ ...draft, recurrence, anchor: back ? saved!.draft.anchor : atLocalNoon(draft.anchor, new Date()) });
   }
 
   return (
