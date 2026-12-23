@@ -9,6 +9,7 @@ import {
   notificationKey,
   isGroupedPerCapsule,
   unlockReminderText,
+  sweptTypes,
 } from './notificationGrouping';
 
 type Row = { id: string; type: string; capsule_id: string | null; sent_at: string };
@@ -63,13 +64,13 @@ assert.equal(mixed[0].id, 'x2');
 assert.equal(mixed[0].reactionCount, 2);
 assert.equal(mixed[1].id, 'r10m');
 
-// 6. Other types (e.g. the actual unlock alert, invites) are never collapsed.
+// 6. Other types (invites, photo activity) are never collapsed.
 const others = groupNotifications([
-  row('u1', 'unlock', 'rooftop', '2026-11-02T19:44:00Z'),
-  row('u2', 'unlock', 'rooftop', '2026-11-02T19:45:00Z'),
+  row('c1', 'contribution_activity', 'rooftop', '2026-11-02T19:44:00Z'),
+  row('c2', 'contribution_activity', 'rooftop', '2026-11-02T19:45:00Z'),
   row('i1', 'invite', 'rooftop', '2026-11-01T00:00:00Z'),
 ]);
-assert.deepEqual(others.map(n => n.id), ['u2', 'u1', 'i1']);
+assert.deepEqual(others.map(n => n.id), ['c2', 'c1', 'i1']);
 
 // 7. A reminder row with no capsule (capsule gone) isn't grouped under a
 //    shared "null" key.
@@ -83,7 +84,7 @@ assert.equal(groupNotifications([
 //    representative doesn't remount), the row id otherwise.
 assert.equal(notificationKey(collapsed[0]), 'unlock_reminder-rooftop');
 assert.equal(notificationKey(mixed[0]), 'reaction-rooftop');
-assert.equal(notificationKey(others[0]), 'u2');
+assert.equal(notificationKey(others[0]), 'c2');
 
 // 9. Card copy follows the capsule's current unlock_at.
 const unlockAt = '2026-11-02T19:43:04Z';
@@ -105,5 +106,31 @@ assert.equal(unlockReminderText(unlockAt, at('2026-11-02T19:42:30Z')), 'unlocks 
 // Capsule embed missing (RLS/tombstone) or garbage: fall back to old copy.
 assert.equal(unlockReminderText(null, Date.now()), 'is unlocking soon');
 assert.equal(unlockReminderText('not a date', Date.now()), 'is unlocking soon');
+
+// 10. Each unlock shows only once: the reminders that led up to it are hidden,
+//     and a second unlock row (re-run cron) folds into the newest.
+const unlocked = groupNotifications([
+  row('u2', 'unlock', 'rooftop', '2026-11-02T19:45:00Z'),
+  row('u1', 'unlock', 'rooftop', '2026-11-02T19:44:00Z'),
+  ...rooftop,
+  row('w1', 'unlock_reminder', 'wedding', '2026-11-02T10:00:00Z'),
+]);
+assert.deepEqual(unlocked.map(n => n.id), ['u2', 'w1']);
+assert.equal(unlocked[0].groupCount, 2);
+assert.equal(notificationKey(unlocked[0]), 'unlock-rooftop');
+
+// 11. A reminder sent in the same instant is hidden too; one sent after the
+//     unlock (the capsule was re-armed) is news again.
+const reArmed = groupNotifications([
+  row('u1', 'unlock', 'rooftop', '2026-11-02T19:44:00Z'),
+  row('same', 'unlock_reminder', 'rooftop', '2026-11-02T19:44:00Z'),
+  row('later', 'unlock_reminder', 'rooftop', '2026-11-05T09:00:00Z'),
+]);
+assert.deepEqual(reArmed.map(n => n.id), ['later', 'u1']);
+
+// 12. Reading the unlock card also reads the hidden reminders, or they would
+//     come back on the next fetch.
+assert.deepEqual(sweptTypes({ type: 'unlock' }), ['unlock', 'unlock_reminder']);
+assert.deepEqual(sweptTypes({ type: 'reaction' }), ['reaction']);
 
 console.log('notificationGrouping: all assertions passed');

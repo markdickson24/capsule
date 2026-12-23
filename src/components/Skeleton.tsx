@@ -131,11 +131,13 @@ export function SkeletonCard({ style }: { style?: ViewStyle }) {
 export function SkeletonNotificationRow({ style }: { style?: ViewStyle }) {
   return (
     <View style={[sk.notifRow, style]}>
-      <SkeletonBox width={28} height={28} borderRadius={8} />
-      <View style={sk.notifBody}>
-        <SkeletonText lines={2} lineHeight={12} gap={6} lastLineWidth="40%" />
+      <View style={sk.notifPicture}>
+        <SkeletonBox width={48} height={48} borderRadius={12} />
       </View>
-      <SkeletonBox width={60} height={32} borderRadius={10} />
+      <View style={sk.notifBody}>
+        <SkeletonBox height={14} width="85%" borderRadius={6} />
+        <SkeletonBox height={11} width="30%" borderRadius={5} />
+      </View>
     </View>
   );
 }
@@ -216,14 +218,13 @@ const sk = StyleSheet.create({
   notifRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: BASE_COLOR,
-    borderRadius: 16,
-    padding: 16,
-    gap: 14,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
+    minHeight: 68,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 12,
   },
-  notifBody: { flex: 1 },
+  notifPicture: { width: 52, height: 52 },
+  notifBody: { flex: 1, gap: 8 },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',

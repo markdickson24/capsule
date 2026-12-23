@@ -23,7 +23,7 @@ Small leftovers:
 - [ ] **Group page:** big color header like a capsule.
 - [ ] **New group:** same form style as Create.
 - [ ] **Manage group:** same form style as Create.
-- [ ] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
+- [x] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
 - [ ] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
 - [ ] **Blocked users:** new header and buttons.
 - [ ] **Camera:** new buttons and icons. The layout can stay.
@@ -50,7 +50,7 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 - [ ] **Blocking can fail silently.** If the block doesn't save, the pop-up closes as if it worked. `confirmBlock` in `PublicProfileScreen.tsx` ignores the error that `blockStore.block` returns.
 - [ ] **Friend requests can fail silently.** Adding, accepting or removing a friend just flips the button back with no message (`PublicProfileScreen.tsx`).
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
-- [ ] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
+- [x] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
 - [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
 

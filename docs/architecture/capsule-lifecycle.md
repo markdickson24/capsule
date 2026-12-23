@@ -159,7 +159,7 @@ An optional `contribution_start_at` — the **mirror image of `contribution_lock
 - `EditCapsuleScreen` — same "Starts" field (no tooltip, matching this screen's simpler pattern) loaded from / saved to `contribution_start_at`, with the same ordering validation.
 - `CapsuleDetailScreen` — computes `notStartedYet` from `contribution_start_at`; when true it gates `canUpload` for **everyone including the owner** and disables the main button, and the countdown runs to the start date.
 - `HomeScreen` — a capsule whose `contribution_start_at` is in the future is in the `upcoming` phase (`src/lib/homeCapsules.ts`): ring, hero and row count down to the start date, then flip to the unlock countdown once it passes.
-- `NotificationsScreen` — renders `capsule_started` (camera-outline icon, accent color, capsule-nav) with "`<title>` is open for photos now" copy.
+- `NotificationsScreen` — renders `capsule_started` (capsule cover with a camera badge, capsule-nav) with "`<title>` is open for photos now" copy.
 
 **Shipped to production** (`ezxxvvmesegegkdeniri`) — both migrations applied, edge function deployed, cron active, bad-token 401 confirmed, and verified end-to-end against live data: a disposable capsule with a past `contribution_start_at` + two joined members produced exactly 2 `capsule_started` notifications (one per member, `pushed_at` set) via the real Vault-auth cron path, the dedup stamp landed, a second invocation returned `{"claimed":0,"notified":0}` (idempotent), and all fixtures were deleted afterward.
 

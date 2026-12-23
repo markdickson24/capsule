@@ -47,6 +47,8 @@ src/
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
     RetryPrompt.tsx          # Inline "taking longer than expected" + Retry button, shown after useLoadingTimeout fires
+    alerts/                  # Alerts tab: AlertRow (with its capsule/person pictures), NeedsAnswerCard
+    PeopleIcons.tsx          # Outline icons for Alerts and profiles
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
     VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
@@ -90,6 +92,7 @@ src/
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
+    alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
