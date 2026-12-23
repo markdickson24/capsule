@@ -32,7 +32,7 @@ Small leftovers:
 - [x] **Welcome:** gradient look and pill buttons.
 - [x] **Log in / Sign up:** gradient look and pill buttons.
 - [x] **Reset password:** gradient look and pill buttons.
-- [ ] **Onboarding:** gradient look and pill buttons.
+- [x] **Onboarding:** gradient look and pill buttons.
 
 Shared pop-ups to move to the new sliding sheet:
 
@@ -52,14 +52,12 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [ ] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, photo preview, QR scanner, Home's archived list, the date picker, default awards and the join invite pop-up.
 
 ## Judged from code only
 
 Not seen running, so check these on screen before redesigning them:
 
-- Welcome, Log in, Sign up, Reset password
-- Onboarding
 - Group page
 - Manage group
 - Photo preview

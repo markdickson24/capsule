@@ -38,6 +38,9 @@ src/
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
+    entry/                   # Welcome, Log in, Sign up and Reset password: EntrySheet, EntryBackdrop, EntryField,
+                             # EntryButton, AppleButton, and entryPhoto (the one swappable picture)
+    onboarding/              # Onboarding's steps, backdrop and date sheet; the screen keeps the state and saving
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert

@@ -79,7 +79,7 @@ RootNavigator (App.tsx)
     EditCapsule       { capsuleId: string }
     ManageMembers     { capsuleId: string }
     Settings          (no params — accent color picker, animation: 'slide_from_bottom')
-    Onboarding        (no params — 4-step wizard, animation: 'fade')
+    Onboarding        (no params — 4-step flow, animation: 'fade')
 ```
 
 The `Create` tab is only a button: it opens the stack's `CreateCapsule` (`CreateScreen`), a full screen with no tab bar. It takes optional `{ presetTitle, presetDescription, groupId, groupUnlockHours, pendingMedia }`. `groupId` comes from the group page. `pendingMedia` is a `PendingMedia[]` from `PreviewScreen`, enqueued onto the background `uploadQueue` (see "Background Upload Queue") once the capsule exists, so failures show and can be retried. It is a card, not a modal, so `CapsuleMorph` can draw over it; its swipe back is off, because leaving with edits asks first (`ConfirmModal`).
