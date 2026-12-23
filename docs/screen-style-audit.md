@@ -23,12 +23,12 @@ Small leftovers:
 
 - [x] **Edit capsule:** same form style as Create. Remove Archive and Delete, which are already in the ••• menu.
 - [ ] **Manage people:** fold into the new People sheet, which already lists the same people.
-- [ ] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
-- [ ] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
-- [ ] **Blocked users:** new header and buttons.
+- [x] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
+- [x] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
+- [x] **Blocked users:** new header and buttons.
 - [ ] **Camera:** new buttons and icons. The layout can stay.
-- [ ] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
-- [ ] **QR scanner:** new buttons, icons and sheet. The layout can stay.
+- [x] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
+- [x] **QR scanner:** new buttons, icons and sheet. The layout can stay.
 - [ ] **Welcome:** gradient look and pill buttons.
 - [ ] **Log in / Sign up:** gradient look and pill buttons.
 - [ ] **Reset password:** gradient look and pill buttons.
@@ -40,19 +40,19 @@ Shared pop-ups to move to the new sliding sheet:
 - [ ] Report
 - [ ] Info
 - [ ] Export progress
-- [ ] Join invite
-- [ ] Discard photo
+- [x] Join invite
+- [x] Discard photo
 
 The date picker, used by Edit capsule and Create's More options, also needs the new style.
 
 ## Bugs
 
-- [ ] **Blocking can fail silently.** If the block doesn't save, the pop-up closes as if it worked. `confirmBlock` in `PublicProfileScreen.tsx` ignores the error that `blockStore.block` returns.
-- [ ] **Friend requests can fail silently.** Adding, accepting or removing a friend just flips the button back with no message (`PublicProfileScreen.tsx`).
-- [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
-- [ ] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
+- [x] **Blocking can fail silently.** If the block doesn't save, the pop-up closes as if it worked. `confirmBlock` in `PublicProfileScreen.tsx` ignores the error that `blockStore.block` returns.
+- [x] **Friend requests can fail silently.** Adding, accepting or removing a friend just flips the button back with no message (`PublicProfileScreen.tsx`).
+- [x] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
+- [x] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [x] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Onboarding, Welcome, Log in, Sign up, Home's archived list, the date picker, and default awards.
 
 ## Judged from code only
 

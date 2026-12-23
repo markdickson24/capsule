@@ -1,41 +1,42 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator,
-  Dimensions,
+  AccessibilityInfo, ActivityIndicator, Animated, AppState, Linking, StyleSheet, Text, View,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
-import { supabase } from '../../lib/supabase';
-import { transformAvatarUrl } from '../../lib/avatarUrl';
+import JoinCard, { JoinButtons, JoinError, JoinPill } from '../../components/join/JoinCard';
+import PressableScale from '../../components/PressableScale';
+import { Camera, Close } from '../../components/capsule/CapsuleIcons';
+import { AlertCircle } from '../../components/PeopleIcons';
 import { sessionStore } from '../../lib/sessionStore';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
-import { cache } from '../../lib/cache';
+import { EASE_OUT, reduceMotion } from '../../lib/motion';
+import { FULL_MESSAGE, fetchJoinPreview, joinCapsule } from '../../lib/joinCapsule';
+import { JoinPreview, LOOKUP_ERRORS, LookupError } from '../../lib/joinPreview';
 import { AppStackParamList } from '../../types/navigation';
 
 type Nav = NativeStackNavigationProp<AppStackParamList>;
 
-type CapsulePreview = {
-  id: string;
-  title: string;
-  ownerName: string;
-  ownerAvatar: string | null;
-  memberCount: number;
-  alreadyMember: boolean;
-  /** Invited but never accepted. Joining is an UPDATE, not an INSERT. */
-  isPending: boolean;
+/** The panel under the camera while scanning; the camera card takes the rest. */
+const SCAN_PANEL = 152;
+/** The same with camera access off. */
+const OFF_PANEL = 232;
+/** Corner frame inside the camera card: its height and distance from the card top. */
+const FRAMES = {
+  scanning: { height: 420, top: 141 },
+  found: { height: 346, top: 78 },
+  joinError: { height: 302, top: 50 },
 };
-
-const { width: SW, height: SH } = Dimensions.get('window');
-const FINDER_SIZE = Math.min(SW, SH) * 0.64;
 
 export default function QRScannerScreen() {
   const navigation = useNavigation<Nav>();
-  const [permission, requestPermission] = useCameraPermissions();
+  const insets = useSafeAreaInsets();
+  const { width, height: windowHeight } = useWindowDimensions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   // onBarcodeScanned fires per camera frame. `scanned` state can't guard the
   // second call in the same tick — setState is async, so both invocations read
@@ -43,10 +44,30 @@ export default function QRScannerScreen() {
   // A ref flips synchronously, so the second frame sees it immediately.
   const scanLock = useRef(false);
   const rearmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [preview, setPreview] = useState<CapsulePreview | null>(null);
+  const [preview, setPreview] = useState<JoinPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [joining, setJoining] = useState(false);
-  const [scanError, setScanError] = useState('');
+  // Same reason as scanLock: a second tap can land before `joining` renders.
+  const joinLock = useRef(false);
+  const [scanError, setScanError] = useState<LookupError | null>(null);
+  const [joinError, setJoinError] = useState<{ message: string; full: boolean } | null>(null);
+  const [cardHeight, setCardHeight] = useState(windowHeight - insets.top - SCAN_PANEL);
+  const panelHeight = useRef(new Animated.Value(SCAN_PANEL)).current;
+  const panelMeasured = useRef(false);
+
+  // Coming back from Settings: the hook alone would not notice the new answer.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') getPermission();
+    });
+    return () => sub.remove();
+  }, [getPermission]);
+
+  function showScanError(error: LookupError) {
+    setScanError(error);
+    AccessibilityInfo.announceForAccessibility(`${error.title}. ${error.sub}`);
+    rearmAfterError();
+  }
 
   // On error paths where no confirmation sheet renders, `scanned` would
   // otherwise stay true forever — onBarcodeScanned becomes undefined and the
@@ -58,6 +79,7 @@ export default function QRScannerScreen() {
     rearmTimer.current = setTimeout(() => {
       scanLock.current = false;
       setScanned(prev => (prev ? false : prev));
+      setScanError(null);
     }, 2000);
   }
 
@@ -72,303 +94,226 @@ export default function QRScannerScreen() {
     scanLock.current = true;
     setScanned(true);
     haptics.selection();
-    // Clear any previous failure, or it renders inside the success sheet:
-    // scan a bad code then a good one and the sheet showed the stale error.
-    setScanError('');
+    // Clear any previous failure, or it renders over the next result:
+    // scan a bad code then a good one and the card showed the stale error.
+    setScanError(null);
+    setJoinError(null);
 
     const match = data.match(/(?:capsule:\/\/join\/|https:\/\/getcapsuleapp\.com\/join\/)([a-zA-Z0-9-]+)/);
     if (!match) {
-      setScanError('Not a valid Capsule invite. Try again.');
-      rearmAfterError();
+      showScanError(LOOKUP_ERRORS.badCode);
       return;
     }
 
-    const capsuleId = match[1];
-    const session = sessionStore.get();
-    if (!session) {
+    if (!sessionStore.get()) {
       // Previously a bare `return`: scanLock stayed set, onBarcodeScanned went
       // undefined, and the camera was dead for the rest of the screen's life
       // with no message explaining why.
-      setScanError('You need to be signed in to join a capsule.');
-      rearmAfterError();
+      showScanError(LOOKUP_ERRORS.signedOut);
       return;
     }
 
     setLoading(true);
     try {
-      // A user scanning to join is not yet a member, and the capsules SELECT
-      // policy is membership-gated — so read the preview via a SECURITY DEFINER
-      // RPC that returns only minimal, non-sensitive fields.
-      const { data, error } = await supabase.rpc('capsule_join_preview', { p_capsule_id: capsuleId });
-      const row = (data as any)?.[0];
-
-      if (error || !row) {
-        setScanError("This capsule doesn't exist or the invite has expired.");
-        rearmAfterError();
+      const found = await fetchJoinPreview(match[1]);
+      if (!found) {
+        showScanError(LOOKUP_ERRORS.notFound);
         return;
       }
-
-      setPreview({
-        id: row.id,
-        title: row.title,
-        ownerName: row.owner_name ?? 'Unknown',
-        ownerAvatar: row.owner_avatar ?? null,
-        memberCount: Number(row.member_count) || 0,
-        alreadyMember: !!row.already_member,
-        isPending: !!row.is_pending,
-      });
+      setPreview(found);
       setLoading(false);
     } catch {
-      setScanError('Something went wrong. Please try again.');
-      rearmAfterError();
+      showScanError(LOOKUP_ERRORS.other);
     }
   }, [scanned]);
 
-  async function joinCapsule() {
-    if (!preview) return;
+  function openCapsule(capsuleId: string) {
+    navigation.replace('CapsuleDetail', { capsuleId });
+  }
+
+  async function accept() {
+    if (!preview || joinLock.current) return;
     const session = sessionStore.get();
     if (!session) return;
 
+    joinLock.current = true;
     setJoining(true);
-    try {
-      if (preview.isPending) {
-        // An invite already exists but was never accepted. capsule_members has
-        // UNIQUE (capsule_id, user_id), so inserting would fail with 23505 —
-        // accepting is an UPDATE of joined_at, which is exactly the one column
-        // clients are granted on this table.
-        const { error } = await supabase
-          .from('capsule_members')
-          .update({ joined_at: new Date().toISOString() })
-          .eq('capsule_id', preview.id)
-          .eq('user_id', session.user.id);
-        if (error) throw error;
-        cache.invalidate('capsules', 'profile', 'notifications', 'home-invites');
-      } else if (!preview.alreadyMember) {
-        // Scanning a QR in person IS the consent act — join immediately
-        // (joined_at set), don't leave a pending invite the user has to
-        // accept a second time from Alerts. The notify_on_invite trigger
-        // already fires off this insert; no client-side notifications
-        // insert is needed (and it has no INSERT policy — it always errors).
-        const { error } = await supabase.from('capsule_members').insert({
-          capsule_id: preview.id,
-          user_id: session.user.id,
-          role: 'contributor',
-          joined_at: new Date().toISOString(),
-        });
-        if (error) throw error;
-        cache.invalidate('capsules', 'profile', 'home-invites');
-      }
+    setJoinError(null);
+    const result = await joinCapsule(preview, session.user.id);
+    if (result === 'joined') {
       haptics.success();
-      navigation.replace('CapsuleDetail', { capsuleId: preview.id });
-    } catch (e: any) {
-      const raw = `${e?.message ?? ''} ${e?.code ?? ''}`;
-
-      // enforce_member_limit fires on every join path, this one included.
-      // Without a specific message the user just sees "try again" and retries
-      // forever against a cap that will never move on its own.
-      if (raw.includes('MEMBER_LIMIT_REACHED')) {
-        setScanError('This capsule is full. Ask the owner to upgrade for more members.');
-        setJoining(false);
-        return;
-      }
-      // 23505 = unique violation: already a member. The preview said otherwise,
-      // so it went stale (joined on another device, or accepted an invite
-      // between the scan and the tap). Treat it as success — they're in.
-      if (raw.includes('23505') || raw.toLowerCase().includes('duplicate key')) {
-        cache.invalidate('capsules', 'profile', 'home-invites');
-        haptics.success();
-        navigation.replace('CapsuleDetail', { capsuleId: preview.id });
-        return;
-      }
-      setScanError('Could not join. Please try again.');
-      toast.error("Couldn't join — try again.");
-      setJoining(false);
+      openCapsule(preview.id);
+      return;
     }
+    const full = result === 'full';
+    const message = full ? FULL_MESSAGE : 'Could not join. Please try again.';
+    setJoinError({ message, full });
+    AccessibilityInfo.announceForAccessibility(message);
+    if (!full) toast.error("Couldn't join — try again.");
+    joinLock.current = false;
+    setJoining(false);
   }
 
-  function dismissSheet() {
+  function dismiss() {
     setPreview(null);
-    setScanError('');
+    setJoinError(null);
     scanLock.current = false;
     setScanned(false);
   }
 
-  if (!permission) return <View style={s.bg} />;
-
-  if (!permission.granted) {
-    return (
-      <View style={s.bg}>
-        <SafeAreaView style={s.permBox} edges={['top', 'bottom']}>
-          <TouchableOpacity style={s.closeBtn} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Close">
-            <Ionicons name="close" size={26} color="#fff" />
-          </TouchableOpacity>
-          <Ionicons name="camera-outline" size={52} color="#666" />
-          <Text style={s.permTitle}>Camera access needed</Text>
-          <Text style={s.permSub}>Allow camera access to scan Capsule QR codes.</Text>
-          <TouchableOpacity style={s.permBtn} onPress={requestPermission}>
-            <Text style={s.permBtnText}>Grant access</Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-      </View>
-    );
+  function openSettings() {
+    Linking.openSettings().catch(() => toast.error("Couldn't open Settings."));
   }
 
-  const hintText = loading
-    ? 'Looking up capsule…'
-    : scanError
-    ? scanError
-    : 'Point at a Capsule QR code';
+  function onPanelLayout(height: number) {
+    // The first measurement is where the screen starts, not a change to animate.
+    if (!panelMeasured.current || reduceMotion()) panelHeight.setValue(height);
+    else Animated.timing(panelHeight, { toValue: height, duration: 260, easing: EASE_OUT, useNativeDriver: false }).start();
+    panelMeasured.current = true;
+  }
+
+  const off = !!permission && !permission.granted;
+  const frame = preview ? (joinError ? FRAMES.joinError : FRAMES.found) : FRAMES.scanning;
+  // On small phones the frame shrinks to fit under the close button.
+  const frameHeight = off ? Math.min(260, cardHeight - 136) : Math.min(frame.height, cardHeight - 88);
+  const frameTop = off
+    ? (cardHeight - frameHeight) / 2
+    : Math.min(frame.top, cardHeight - frameHeight - 20);
+  const scale = { maxFontSizeMultiplier: 1.3 };
 
   return (
-    <View style={s.bg}>
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={!scanned ? handleScan : undefined}
-      />
+    <View style={[s.bg, { paddingTop: insets.top }]}>
+      <View
+        style={[s.card, off && s.cardOff]}
+        onLayout={e => setCardHeight(e.nativeEvent.layout.height)}
+      >
+        {permission?.granted ? (
+          <>
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+              onBarcodeScanned={!scanned ? handleScan : undefined}
+            />
+            <View style={[StyleSheet.absoluteFill, s.tint]} pointerEvents="none" />
+          </>
+        ) : null}
 
-      {/* Viewfinder overlay — 4 dark sections around a clear finder */}
-      <View style={s.overlayTop} pointerEvents="none" />
-      <View style={s.overlayMid} pointerEvents="none">
-        <View style={s.overlaySide} />
-        <View style={s.finder}>
-          <View style={[s.corner, s.cTL]} /><View style={[s.corner, s.cTR]} />
-          <View style={[s.corner, s.cBL]} /><View style={[s.corner, s.cBR]} />
-        </View>
-        <View style={s.overlaySide} />
-      </View>
-      <View style={s.overlayBot} pointerEvents="none" />
-
-      {/* Header */}
-      <SafeAreaView style={s.header} edges={['top']} pointerEvents="box-none">
-        <TouchableOpacity style={s.closeBtn} onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close scanner">
-          <Ionicons name="close" size={26} color="#fff" />
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Scan to Join</Text>
-        <View style={{ width: 44 }} />
-      </SafeAreaView>
-
-      {/* Hint */}
-      <View style={s.hintRow} pointerEvents="none">
-        {loading
-          ? <ActivityIndicator color="#fff" size="small" />
-          : <Text style={[s.hint, scanError ? s.hintErr : null]}>{hintText}</Text>
-        }
-      </View>
-
-      {/* Confirmation sheet */}
-      {preview && (
-        <View style={s.sheetBg} onStartShouldSetResponder={() => true}>
-          <View style={s.sheet}>
-            <View style={s.handle} />
-            {preview.alreadyMember && !preview.isPending ? (
-              <>
-                <Text style={s.sheetTitle}>Already a member</Text>
-                <Text style={s.capsuleTitle}>{preview.title}</Text>
-              </>
-            ) : (
-              <>
-                <Text style={s.sheetLabel}>You've been invited to join</Text>
-                <Text style={s.capsuleTitle}>{preview.title}</Text>
-                <View style={s.ownerRow}>
-                  {preview.ownerAvatar ? (
-                    <Image source={transformAvatarUrl(preview.ownerAvatar, 28)} style={s.ownerAv} contentFit="cover" />
-                  ) : (
-                    <View style={[s.ownerAv, s.ownerAvFallback]}>
-                      <Text style={s.ownerInitial}>{(preview.ownerName[0] ?? '?').toUpperCase()}</Text>
-                    </View>
-                  )}
-                  <Text style={s.ownerName}>by {preview.ownerName}</Text>
-                  <Text style={s.memberCount}> · {preview.memberCount} member{preview.memberCount !== 1 ? 's' : ''}</Text>
+        {permission ? (
+          <View style={[s.frameRow, { top: frameTop }]} pointerEvents="none">
+            <View style={[{ width: off ? 260 : Math.min(300, width - 48), height: frameHeight }, off && s.frameOff]}>
+              {[s.cTL, s.cTR, s.cBL, s.cBR].map((corner, i) => (
+                <View key={i} style={[s.corner, corner, { borderColor: off ? '#888888' : scanError ? '#FF3B30' : '#FFFFFF' }]} />
+              ))}
+              {off ? (
+                <View style={s.cameraIcon}>
+                  <Camera size={44} color="#888888" />
                 </View>
-              </>
-            )}
-
-            {scanError ? <Text style={s.sheetErr}>{scanError}</Text> : null}
-
-            <View style={s.sheetBtns}>
-              {!preview.alreadyMember && (
-                <TouchableOpacity style={s.acceptBtn} onPress={joinCapsule} disabled={joining}>
-                  {joining
-                    ? <ActivityIndicator color="#0a0a0a" />
-                    : <Text style={s.acceptText}>Accept Invite</Text>
-                  }
-                </TouchableOpacity>
-              )}
-              {preview.alreadyMember && (
-                <TouchableOpacity
-                  style={s.acceptBtn}
-                  onPress={() => navigation.replace('CapsuleDetail', { capsuleId: preview.id })}
-                >
-                  <Text style={s.acceptText}>Open capsule</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity style={s.cancelBtn} onPress={dismissSheet}>
-                <Text style={s.cancelText}>{preview.alreadyMember ? 'Done' : 'Cancel'}</Text>
-              </TouchableOpacity>
+              ) : null}
             </View>
           </View>
-        </View>
-      )}
+        ) : null}
+
+        <PressableScale
+          style={[s.close, off && s.closeOff]}
+          onPress={() => navigation.goBack()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Close scanner"
+        >
+          <Close size={20} color="#FFFFFF" />
+        </PressableScale>
+      </View>
+
+      <Animated.View style={{ height: panelHeight }}>
+        {permission ? (
+          <View onLayout={e => onPanelLayout(e.nativeEvent.layout.height)}>
+            {off ? (
+              <View style={[s.offPanel, { paddingBottom: Math.max(insets.bottom - 4, 16) }]}>
+                <View style={s.offText}>
+                  <Text style={s.heading} {...scale}>Camera access needed</Text>
+                  <Text style={s.sub} {...scale}>Allow camera access to scan Capsule QR codes.</Text>
+                </View>
+                <View style={s.offButton}>
+                  {permission.canAskAgain
+                    ? <JoinPill label="Allow camera" onPress={requestPermission} />
+                    : <JoinPill label="Open Settings" onPress={openSettings} />}
+                </View>
+              </View>
+            ) : preview ? (
+              <View style={[s.found, { paddingBottom: Math.max(insets.bottom - 4, 16) }]}>
+                <JoinCard preview={preview} />
+                {joinError ? <JoinError message={joinError.message} /> : null}
+                <JoinButtons
+                  member={preview.alreadyMember}
+                  joining={joining}
+                  full={!!joinError?.full}
+                  onAccept={accept}
+                  onOpen={() => openCapsule(preview.id)}
+                  onDismiss={dismiss}
+                />
+              </View>
+            ) : (
+              <View style={s.scanPanel}>
+                {scanError ? (
+                  <>
+                    <View style={s.headingRow}>
+                      <AlertCircle size={24} color="#FF3B30" />
+                      <Text style={s.errorTitle} {...scale}>{scanError.title}</Text>
+                    </View>
+                    <Text style={s.sub} {...scale}>{scanError.sub}</Text>
+                  </>
+                ) : loading ? (
+                  <View style={s.headingRow}>
+                    <Text style={s.heading} {...scale}>Looking up capsule…</Text>
+                    <ActivityIndicator color="#FFFFFF" />
+                  </View>
+                ) : (
+                  <>
+                    <Text style={s.heading} {...scale}>Scan to join</Text>
+                    <Text style={s.sub} {...scale}>Point at a Capsule QR code</Text>
+                  </>
+                )}
+              </View>
+            )}
+          </View>
+        ) : null}
+      </Animated.View>
     </View>
   );
 }
 
-const OVERLAY_V = (SH - FINDER_SIZE) / 2;
-const CORNER = 22;
-const BORDER_W = 3;
+const CORNER = 26;
+const STROKE = 4;
+const RADIUS = 14;
 
 const s = StyleSheet.create({
-  bg: { flex: 1, backgroundColor: '#000' },
+  bg: { flex: 1, backgroundColor: '#0A0A0A' },
 
-  // Overlay
-  overlayTop:  { position: 'absolute', top: 0, left: 0, right: 0, height: OVERLAY_V, backgroundColor: 'rgba(0,0,0,0.62)' },
-  overlayMid:  { position: 'absolute', top: OVERLAY_V, left: 0, right: 0, height: FINDER_SIZE, flexDirection: 'row' },
-  overlaySide: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)' },
-  overlayBot:  { position: 'absolute', bottom: 0, left: 0, right: 0, top: OVERLAY_V + FINDER_SIZE, backgroundColor: 'rgba(0,0,0,0.62)' },
-  finder:      { width: FINDER_SIZE, height: FINDER_SIZE },
+  card: { flex: 1, borderRadius: 28, overflow: 'hidden', backgroundColor: '#000000' },
+  cardOff: { backgroundColor: '#1A1A1A' },
+  tint: { backgroundColor: 'rgba(0,0,0,0.3)' },
+  close: {
+    position: 'absolute', left: 16, top: 12, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  closeOff: { backgroundColor: '#2A2A2A' },
 
-  // Corner brackets
+  frameRow: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  frameOff: { opacity: 0.45 },
   corner: { position: 'absolute', width: CORNER, height: CORNER },
-  cTL: { top: 0, left: 0,   borderTopWidth: BORDER_W, borderLeftWidth: BORDER_W,   borderColor: '#fff', borderTopLeftRadius: 4 },
-  cTR: { top: 0, right: 0,  borderTopWidth: BORDER_W, borderRightWidth: BORDER_W,  borderColor: '#fff', borderTopRightRadius: 4 },
-  cBL: { bottom: 0, left: 0,  borderBottomWidth: BORDER_W, borderLeftWidth: BORDER_W,  borderColor: '#fff', borderBottomLeftRadius: 4 },
-  cBR: { bottom: 0, right: 0, borderBottomWidth: BORDER_W, borderRightWidth: BORDER_W, borderColor: '#fff', borderBottomRightRadius: 4 },
+  cTL: { top: 0, left: 0, borderTopWidth: STROKE, borderLeftWidth: STROKE, borderTopLeftRadius: RADIUS },
+  cTR: { top: 0, right: 0, borderTopWidth: STROKE, borderRightWidth: STROKE, borderTopRightRadius: RADIUS },
+  cBL: { bottom: 0, left: 0, borderBottomWidth: STROKE, borderLeftWidth: STROKE, borderBottomLeftRadius: RADIUS },
+  cBR: { bottom: 0, right: 0, borderBottomWidth: STROKE, borderRightWidth: STROKE, borderBottomRightRadius: RADIUS },
+  cameraIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
 
-  // Header
-  header: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 8, zIndex: 10 },
-  closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 22 },
-  headerTitle: { color: '#fff', fontSize: 17, fontWeight: '600' },
-
-  // Hint
-  hintRow: { position: 'absolute', left: 0, right: 0, top: OVERLAY_V + FINDER_SIZE + 20, alignItems: 'center' },
-  hint: { color: 'rgba(255,255,255,0.8)', fontSize: 15, textAlign: 'center', paddingHorizontal: 32 },
-  hintErr: { color: '#FF6B6B' },
-
-  // Confirmation sheet
-  sheetBg: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { backgroundColor: '#1A1A1A', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 28, paddingBottom: 40 },
-  handle: { width: 36, height: 4, backgroundColor: '#3A3A3A', borderRadius: 2, alignSelf: 'center', marginBottom: 24 },
-  sheetLabel: { fontSize: 14, color: '#888', fontWeight: '500', marginBottom: 6 },
-  sheetTitle: { fontSize: 22, fontWeight: '700', color: '#fff', marginBottom: 4 },
-  capsuleTitle: { fontSize: 22, fontWeight: '700', color: '#fff', marginBottom: 16 },
-  ownerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 24, gap: 8 },
-  ownerAv: { width: 28, height: 28, borderRadius: 14 },
-  ownerAvFallback: { backgroundColor: '#333', alignItems: 'center', justifyContent: 'center' },
-  ownerInitial: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  ownerName: { color: '#aaa', fontSize: 14, fontWeight: '500' },
-  memberCount: { color: '#666', fontSize: 14 },
-  sheetErr: { color: '#FF6B6B', fontSize: 13, marginBottom: 12 },
-  sheetBtns: { gap: 10 },
-  acceptBtn: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
-  acceptText: { color: '#0a0a0a', fontSize: 16, fontWeight: '700' },
-  cancelBtn: { backgroundColor: '#2A2A2A', borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
-  cancelText: { color: '#aaa', fontSize: 16, fontWeight: '600' },
-
-  // Permission
-  permBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 },
-  permTitle: { color: '#fff', fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  permSub: { color: '#888', fontSize: 15, textAlign: 'center', lineHeight: 22 },
-  permBtn: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32, marginTop: 8 },
-  permBtnText: { color: '#0a0a0a', fontSize: 16, fontWeight: '700' },
+  scanPanel: { minHeight: SCAN_PANEL, paddingTop: 24, paddingHorizontal: 20 },
+  offPanel: { height: OFF_PANEL, paddingTop: 24 },
+  offText: { paddingHorizontal: 20 },
+  offButton: { marginTop: 'auto', marginHorizontal: 16 },
+  found: { paddingTop: 14, paddingHorizontal: 16 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heading: { fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.4, color: '#FFFFFF' },
+  errorTitle: { flex: 1, fontSize: 22, lineHeight: 27, fontWeight: '800', letterSpacing: -0.33, color: '#FFFFFF' },
+  sub: { marginTop: 9, fontSize: 15, lineHeight: 21, fontWeight: '500', color: '#888888' },
 });

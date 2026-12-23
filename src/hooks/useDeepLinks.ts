@@ -124,7 +124,7 @@ async function handleUrl(url: string | null) {
       // a PREVIEW, not consent: no capsule_members write happens here.
       // joinCapsuleConfirm fetches capsule_join_preview(...) and shows a
       // confirm sheet; the actual INSERT/UPDATE only runs if the user taps
-      // "Accept Invite" (see src/components/JoinCapsuleConfirm.tsx). F6 (CSRF).
+      // "Accept invite" (see src/components/JoinCapsuleConfirm.tsx). F6 (CSRF).
       const session = sessionStore.get();
       if (!session) {
         // Signed out: stash the id instead of dropping the link. useDeepLinks

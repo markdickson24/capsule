@@ -43,15 +43,20 @@ src/
                              # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
                              # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
                              # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
+    preview/                 # The Preview screen's parts: DestinationPill, CaptionPill, SheetButton, and its sheets
+                             # (capsule picker, discard, video too long)
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
     CapsuleCover.tsx         # A capsule's picture: its cover, else its gradient
     DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
+    join/JoinCard.tsx        # What you're about to join, and its buttons; shared by the QR scanner and JoinCapsuleConfirm
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
     RetryPrompt.tsx          # Inline "taking longer than expected" + Retry button, shown after useLoadingTimeout fires
+    alerts/                  # Alerts tab: AlertRow (with its capsule/person pictures), NeedsAnswerCard
+    PeopleIcons.tsx          # Outline icons for Alerts and profiles
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
     VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
@@ -101,12 +106,20 @@ src/
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
+    alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    publicProfile.ts        # Other people's profiles: shared-capsule order and wording
+    joinPreview.ts          # Join card: capsule_join_preview row parsing, wording, card measurements
+    joinCapsule.ts          # Preview fetch, the join write and the join-cover call
+    previewDestination.ts   # Preview screen: destination wording and picker order
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts
     purchases.ts             # TS-resolution fallback (re-exports the web stub), same split as usePushNotifications
+  components/profile/       # Profile parts; CircleButton, PersonAvatar, InlineError, CapsuleCoverCard,
+                            # InviteToCapsuleSheet and PublicProfileMenu serve other people's profiles
+                            # and Blocked users
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
     TabScene.tsx            # Settles a tab into place when selected
@@ -125,6 +138,8 @@ supabase/
     unlock-capsules/         # Edge function: marks active capsules with unlock_at <= now() as unlocked
                              # and pushes notifications. Auth: Bearer CRON_SECRET. Triggered every minute
                              # by a pg_cron job that reads the secret from Supabase Vault.
+    join-cover/              # Edge function (not deployed yet): signs a capsule's cover for a signed-in invite
+                             # holder. Decisions in _shared/joinCover.ts.
     send-invite-push/        # Edge function: sends the "you were invited" push. Reads the invitee's
                              # push_token with the service role so clients never need read access to it.
     send-superlative-pushes/ # Edge function: reads unpushed superlative_* notifications and sends Expo

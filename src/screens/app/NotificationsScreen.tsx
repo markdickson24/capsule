@@ -1,19 +1,24 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, Animated,
+  View, Text, StyleSheet, Animated,
   TouchableOpacity, RefreshControl,
+  NativeSyntheticEvent, NativeScrollEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
-import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList } from '../../types/navigation';
 import { useTheme } from '../../context/ThemeContext';
 import { SkeletonNotificationRow } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
+import TabSafeArea from '../../components/TabSafeArea';
+import AlertRow, { CapsulePicture, PersonPicture } from '../../components/alerts/AlertRow';
+import NeedsAnswerCard from '../../components/alerts/NeedsAnswerCard';
+import { Bell } from '../../components/PeopleIcons';
+import { Lock } from '../../components/capsule/CapsuleIcons';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
+import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
@@ -22,49 +27,20 @@ import { haptics } from '../../lib/haptics';
 import { useListItemEntrance, useFadeIn } from '../../lib/animations';
 import { limitsForTier } from '../../lib/tierLimits';
 import { proGateHit } from '../../lib/proGate';
-import { inviteFilterActive, visibleNotifications } from '../../lib/inviteFilter';
+import { reportError } from '../../lib/sentry';
+import {
+  alertSections,
+  coverRows,
+  inviteSubtitle,
+  type DisplayNotification,
+  type NotificationRow,
+} from '../../lib/alertsList';
 import {
   groupNotifications,
   isGroupedPerCapsule,
   notificationKey,
-  unlockReminderText,
+  sweptTypes,
 } from '../../lib/notificationGrouping';
-
-type Actor = { id: string; display_name: string; avatar_url: string | null };
-
-type NotificationRow = {
-  id: string;
-  capsule_id: string | null;
-  group_id: string | null;
-  actor_id: string | null;
-  type:
-    | 'invite'
-    | 'unlock'
-    | 'unlock_reminder'
-    | 'reaction'
-    | 'superlative_suggested'
-    | 'superlative_closing_soon'
-    | 'superlative_won'
-    | 'friend_request'
-    | 'friend_accept'
-    | 'group_capsule'
-    | 'group_capsule_upcoming'
-    | 'contribution_activity'
-    | 'contribution_nudge'
-    | 'capsule_started';
-  sent_at: string;
-  read_at: string | null;
-  count: number | null;
-  capsules: { title: string; unlock_at: string | null } | null;
-  groups: { name: string } | null;
-  actor: Actor | null;
-};
-
-const SUPERLATIVE_TYPES: NotificationRow['type'][] = [
-  'superlative_suggested',
-  'superlative_closing_soon',
-  'superlative_won',
-];
 
 function isCapsuleNav(type: NotificationRow['type']) {
   return (
@@ -81,8 +57,6 @@ function isCapsuleNav(type: NotificationRow['type']) {
   );
 }
 
-type DisplayNotification = NotificationRow & { reactionCount?: number; groupCount?: number };
-
 type PendingMember = {
   id: string;
   capsule_id: string;
@@ -93,7 +67,7 @@ type NotifData = {
   pendingMap: Record<string, string>;
 };
 
-// Reactions and unlock reminders collapse to one card per capsule — see
+// Some types collapse to one row per capsule — see
 // src/lib/notificationGrouping.ts.
 function processNotifications(raw: NotificationRow[]): DisplayNotification[] {
   return groupNotifications(raw);
@@ -105,33 +79,43 @@ function AnimatedNotificationCard({ index, children }: { index: number; children
 }
 
 export default function NotificationsScreen() {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
-  const [notifications, setNotifications] = useState<DisplayNotification[]>([]);
-  const [pendingMap, setPendingMap] = useState<Record<string, string>>({});
-  // Tapping the "N invites" pill narrows the list to pending invites; tapping
-  // again shows everything (src/lib/inviteFilter.ts).
-  const [inviteFilterRequested, setInviteFilterRequested] = useState(false);
-  const pendingInviteCount = Object.keys(pendingMap).length;
-  // Once the last invite is handled the pill disappears; drop the filter so a
-  // future invite doesn't reopen the tab already filtered.
-  useEffect(() => {
-    if (pendingInviteCount === 0) setInviteFilterRequested(false);
-  }, [pendingInviteCount]);
+  const [cached] = useState(() => cache.get<NotifData>('notifications'));
+  const [notifications, setNotifications] = useState<DisplayNotification[]>(cached?.notifications ?? []);
+  const [pendingMap, setPendingMap] = useState<Record<string, string>>(cached?.pendingMap ?? {});
+  // Once a list is up it stays up through refetches and failed ones.
+  const [loaded, setLoaded] = useState(!!cached);
+  const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const headerAnim = useFadeIn(0, 250);
 
-  const { loading, refresh } = useCachedFetch<NotifData>(
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [barShown, setBarShown] = useState(false);
+  const onScroll = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+    {
+      useNativeDriver: true,
+      listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => setBarShown(e.nativeEvent.contentOffset.y >= 46),
+    },
+  ), [scrollY]);
+
+  // Null on failure: cache.get reads it as a miss, so the next focus refetches
+  // instead of showing an empty "all caught up".
+  const { refresh } = useCachedFetch<NotifData | null>(
     'notifications',
     async () => {
       const session = sessionStore.get();
       const userId = session?.user?.id;
-      if (!userId) return { notifications: [], pendingMap: {} };
+      if (!userId) {
+        setLoaded(true);
+        return { notifications: [], pendingMap: {} };
+      }
 
       const [notifsRes, pendingRes] = await Promise.all([
         supabase
           .from('notifications')
-          .select('id, capsule_id, group_id, actor_id, type, sent_at, read_at, count, capsules(title, unlock_at), groups(name), actor:users!notifications_actor_id_fkey(id, display_name, avatar_url)')
+          .select('id, capsule_id, group_id, actor_id, type, sent_at, read_at, count, capsules(id, owner_id, title, unlock_at, status, cover_key, superlative_voting_closes_at, owner:users!capsules_owner_id_fkey(display_name)), groups(name), actor:users!notifications_actor_id_fkey(id, display_name, avatar_url)')
           .eq('user_id', userId)
           .is('read_at', null)
           .order('sent_at', { ascending: false })
@@ -144,7 +128,15 @@ export default function NotificationsScreen() {
           .neq('role', 'owner'),
       ]);
 
-      const notifs = processNotifications((notifsRes.data ?? []) as NotificationRow[]);
+      // Without the pending rows every invite would read as "Joined".
+      const error = notifsRes.error ?? pendingRes.error;
+      if (error) {
+        reportError(error, { where: 'NotificationsScreen.load' });
+        setFailed(true);
+        return null;
+      }
+
+      const notifs = processNotifications((notifsRes.data ?? []) as unknown as NotificationRow[]);
       const map: Record<string, string> = {};
       for (const m of (pendingRes.data ?? []) as PendingMember[]) {
         map[m.capsule_id] = m.id;
@@ -152,11 +144,14 @@ export default function NotificationsScreen() {
 
       setNotifications(notifs);
       setPendingMap(map);
+      setLoaded(true);
+      setFailed(false);
       return { notifications: notifs, pendingMap: map };
     },
   );
 
-  const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
+  const { timedOut, reset: resetTimeout } = useLoadingTimeout(!loaded && !failed);
+  const covers = useCapsuleCovers(coverRows(notifications));
 
   function dismiss(item: DisplayNotification) {
     // Optimistic remove
@@ -177,14 +172,14 @@ export default function NotificationsScreen() {
     const session = sessionStore.get();
     if (!session) return;
     const now = new Date().toISOString();
-    // A collapsed card (reactions, unlock reminders — one per capsule) stands
-    // for every unread row of its type for that capsule, so mark them all read.
+    // A collapsed row (one per capsule) stands for every unread row it folded
+    // or hid for that capsule, so mark them all read.
     const query = isGroupedPerCapsule(item) && item.capsule_id
       ? supabase.from('notifications')
           .update({ read_at: now })
           .eq('user_id', session.user.id)
           .eq('capsule_id', item.capsule_id)
-          .eq('type', item.type)
+          .in('type', sweptTypes(item))
           // Only sweep rows the user could actually have seen: the grouped
           // card is the NEWEST fetched row (its sent_at is the group's
           // ceiling), so a row arriving server-side after the last
@@ -389,381 +384,199 @@ export default function NotificationsScreen() {
     haptics.light();
     const snapshot = notifications;
     setNotifications(prev => prev.filter(isActionable));
-    supabase
-      .from('notifications')
-      .update({ read_at: new Date().toISOString() })
-      .eq('user_id', session.user.id)
-      .is('read_at', null)
-      .neq('type', 'invite')
-      .neq('type', 'friend_request')
-      .then(({ error }) => {
-        if (error) {
-          setNotifications(snapshot);
-          toast.error("Couldn't mark all read — try again.");
-        } else {
-          cache.invalidate('notifications');
-        }
-      });
-  }
-
-  function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
+    const now = new Date().toISOString();
+    // Accepted invites are safe to clear, but only by id: a pending one of the
+    // same type must never be swept up.
+    const joinedIds = toClear.filter(n => n.type === 'invite').map(n => n.id);
+    Promise.all([
+      supabase
+        .from('notifications')
+        .update({ read_at: now })
+        .eq('user_id', session.user.id)
+        .is('read_at', null)
+        .neq('type', 'invite')
+        .neq('type', 'friend_request'),
+      joinedIds.length > 0
+        ? supabase.from('notifications').update({ read_at: now }).in('id', joinedIds)
+        : { error: null },
+    ]).then(results => {
+      if (results.some(r => r.error)) {
+        setNotifications(snapshot);
+        toast.error("Couldn't mark all read — try again.");
+      } else {
+        cache.invalidate('notifications');
+      }
     });
   }
 
-  const pendingCount = pendingInviteCount;
-  const clearableCount = notifications.filter(n => !isActionable(n)).length;
-  const onlyInvites = inviteFilterActive(inviteFilterRequested, pendingCount);
-  const shown = visibleNotifications(notifications, pendingMap, onlyInvites);
+  function open(item: DisplayNotification) {
+    if (isCapsuleNav(item.type) && item.capsule_id) {
+      dismiss(item);
+      navigation.navigate('CapsuleDetail', { capsuleId: item.capsule_id });
+    } else if (item.type === 'invite' && item.capsule_id && !pendingMap[item.capsule_id]) {
+      // accepted invite — tap to open capsule and dismiss
+      dismiss(item);
+      navigation.navigate('CapsuleDetail', { capsuleId: item.capsule_id });
+    } else if (item.type === 'friend_accept' && item.actor_id) {
+      dismiss(item);
+      navigation.navigate('PublicProfile', { userId: item.actor_id });
+    } else if (item.type === 'group_capsule_upcoming' && item.group_id) {
+      dismiss(item);
+      navigation.navigate('GroupDetail', { groupId: item.group_id });
+    }
+  }
 
-  if (loading) {
-    if (timedOut) {
+  function renderCard(item: DisplayNotification) {
+    const cover = covers[item.capsule_id ?? ''];
+    if (item.type === 'friend_request') {
+      const name = item.actor?.display_name ?? 'Someone';
+      const actorId = item.actor_id;
       return (
-        <SafeAreaView style={styles.container}>
-          <RetryPrompt onRetry={() => { resetTimeout(); refresh(true); }} />
-        </SafeAreaView>
+        <NeedsAnswerCard
+          picture={<PersonPicture name={name} url={item.actor?.avatar_url} />}
+          title={name}
+          subtitle="Wants to be friends"
+          onOpen={actorId ? () => navigation.navigate('PublicProfile', { userId: actorId }) : undefined}
+          onAccept={() => acceptFriend(item)}
+          onDecline={() => declineFriend(item)}
+          acceptLabel={`Accept friend request from ${name}`}
+          declineLabel={`Decline friend request from ${name}`}
+        />
       );
     }
+    const title = item.capsules?.title ?? 'A capsule';
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <View style={{ width: 180, height: 28, borderRadius: 8, backgroundColor: '#1A1A1A' }} />
-        </View>
-        <View style={styles.list}>
-          <SkeletonNotificationRow />
-          <SkeletonNotificationRow />
-          <SkeletonNotificationRow />
-          <SkeletonNotificationRow />
-        </View>
-      </SafeAreaView>
+      <NeedsAnswerCard
+        picture={<CapsulePicture id={item.capsule_id ?? item.id} cover={cover} Glyph={Lock} />}
+        title={title}
+        subtitle={inviteSubtitle(item.capsules?.owner?.display_name)}
+        onAccept={() => accept(item)}
+        onDecline={() => declineInvite(item)}
+        acceptLabel={`Accept invite to ${title}`}
+        declineLabel="Decline invite"
+      />
     );
   }
 
+  if (!loaded && (failed || timedOut)) {
+    return (
+      <TabSafeArea style={styles.container}>
+        <RetryPrompt
+          message={failed ? "Couldn't load your alerts" : undefined}
+          onRetry={() => { resetTimeout(); setFailed(false); refresh(true); }}
+        />
+      </TabSafeArea>
+    );
+  }
+
+  const now = Date.now();
+  const sections = alertSections(notifications, isActionable, now);
+  const canClear = notifications.some(n => !isActionable(n));
+  let index = 0;
+
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={styles.scrollContent}
-        alwaysBounceVertical
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
-      >
-        <Animated.View style={[styles.header, headerAnim]}>
-          <Text style={styles.title}>Notifications</Text>
-          {pendingCount > 0 && (
-            <TouchableOpacity
-              style={[
-                styles.badge,
-                // Filled = showing everything; outlined with an × = filtered to invites.
-                onlyInvites
-                  ? { backgroundColor: `${accentColor}22`, borderColor: accentColor }
-                  : { backgroundColor: accentColor, borderColor: accentColor },
-              ]}
-              onPress={() => { haptics.light(); setInviteFilterRequested(v => !v); }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityState={{ selected: onlyInvites }}
-              accessibilityLabel={`${pendingCount} pending ${pendingCount === 1 ? 'invite' : 'invites'}`}
-              accessibilityHint={onlyInvites ? 'Shows all notifications' : 'Shows only pending invites'}
-            >
-              <Text
-                style={[styles.badgeText, { color: onlyInvites ? accentColor : onAccentColor }]}
-                maxFontSizeMultiplier={1.3}
-              >
-                {pendingCount} {pendingCount === 1 ? 'invite' : 'invites'}
-              </Text>
-              {onlyInvites && <Ionicons name="close" size={13} color={accentColor} />}
-            </TouchableOpacity>
-          )}
-          {!onlyInvites && clearableCount > 1 && (
-            <TouchableOpacity
-              style={styles.markAllBtn}
-              onPress={markAllRead}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Mark all notifications read"
-            >
-              <Text style={[styles.markAllText, { color: accentColor }]}>Mark all read</Text>
-            </TouchableOpacity>
-          )}
-        </Animated.View>
-        {shown.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyIconWrap}>
-              <Ionicons name="notifications-outline" size={40} color="#555555" />
-              <View style={styles.emptyIconCheck}>
-                <Ionicons name="checkmark-circle" size={22} color="#30D158" />
-              </View>
-            </View>
-            <Text style={styles.emptyText}>{onlyInvites ? 'No invite cards here' : "You're all caught up"}</Text>
-            <Text style={styles.emptySubtext}>
-              {onlyInvites
-                ? 'Tap the invites pill again to see all notifications.'
-                : 'Invites, unlocks, and reactions will show up here.'}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.list}>
-          {shown.map((item, idx) => {
-            const isPending = item.type === 'invite' && !!item.capsule_id && !!pendingMap[item.capsule_id];
-            const isAccepted = item.type === 'invite' && (!item.capsule_id || !pendingMap[item.capsule_id]);
-            const key = notificationKey(item);
-
-            return (
-              <AnimatedNotificationCard key={key} index={idx}>
+    <TabSafeArea style={styles.container}>
+      <View style={styles.fill}>
+        <Animated.ScrollView
+          style={styles.fill}
+          contentContainerStyle={styles.scrollContent}
+          alwaysBounceVertical
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        >
+          <Animated.View style={[styles.header, headerAnim]}>
+            <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>Alerts</Text>
+            {canClear && (
               <TouchableOpacity
-                style={styles.card}
-                activeOpacity={0.7}
-                onPress={() => {
-                  if (isCapsuleNav(item.type) && item.capsule_id) {
-                    dismiss(item);
-                    navigation.navigate('CapsuleDetail', { capsuleId: item.capsule_id });
-                  } else if (item.type === 'invite' && item.capsule_id && !pendingMap[item.capsule_id]) {
-                    // accepted invite — tap to open capsule and dismiss
-                    dismiss(item);
-                    navigation.navigate('CapsuleDetail', { capsuleId: item.capsule_id });
-                  } else if (item.type === 'friend_accept' && item.actor_id) {
-                    dismiss(item);
-                    navigation.navigate('PublicProfile', { userId: item.actor_id });
-                  } else if (item.type === 'group_capsule_upcoming' && item.group_id) {
-                    dismiss(item);
-                    navigation.navigate('GroupDetail', { groupId: item.group_id });
-                  }
-                }}
+                onPress={markAllRead}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Mark all notifications read"
               >
-                <Ionicons
-                  name={
-                    item.type === 'unlock' ? 'lock-open-outline'
-                    : item.type === 'unlock_reminder' ? 'hourglass-outline'
-                    : item.type === 'reaction' ? 'heart-outline'
-                    : item.type === 'superlative_won' ? 'trophy'
-                    : item.type === 'superlative_closing_soon' ? 'time-outline'
-                    : item.type === 'superlative_suggested' ? 'sparkles-outline'
-                    : item.type === 'friend_request' ? 'person-add-outline'
-                    : item.type === 'friend_accept' ? 'people'
-                    : item.type === 'group_capsule' ? 'people-circle-outline'
-                    : item.type === 'group_capsule_upcoming' ? 'calendar-outline'
-                    : item.type === 'contribution_activity' ? 'images-outline'
-                    : item.type === 'contribution_nudge' ? 'hourglass-outline'
-                    : item.type === 'capsule_started' ? 'camera-outline'
-                    : 'cube-outline'
-                  }
-                  size={28}
-                  color={
-                    item.type === 'unlock' ? '#30D158'
-                    : item.type === 'unlock_reminder' ? accentColor
-                    : item.type === 'friend_accept' ? '#30D158'
-                    : item.type === 'reaction' ? accentColor
-                    : item.type === 'friend_request' ? accentColor
-                    : item.type === 'group_capsule' ? accentColor
-                    : item.type === 'group_capsule_upcoming' ? accentColor
-                    : item.type === 'contribution_activity' ? accentColor
-                    : item.type === 'contribution_nudge' ? accentColor
-                    : item.type === 'capsule_started' ? accentColor
-                    : SUPERLATIVE_TYPES.includes(item.type) ? accentColor
-                    : '#888888'
-                  }
-                />
-                <View style={styles.cardBody}>
-                  <Text style={styles.cardText}>
-                    {item.type === 'unlock' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'A capsule'}</Text>
-                        {' '}just unlocked!
-                      </>
-                    ) : item.type === 'unlock_reminder' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'A capsule'}</Text>
-                        {' '}{unlockReminderText(item.capsules?.unlock_at, Date.now())}
-                      </>
-                    ) : item.type === 'reaction' ? (
-                      <>
-                        {(item.reactionCount ?? 1) > 1
-                          ? `${item.reactionCount} people reacted to your photos in `
-                          : 'Someone reacted to your photo in '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                      </>
-                    ) : item.type === 'superlative_won' ? (
-                      <>
-                        You won an award in{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                        {' '}🎉
-                      </>
-                    ) : item.type === 'superlative_closing_soon' ? (
-                      <>
-                        Voting closes in 2 hours in{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                      </>
-                    ) : item.type === 'superlative_suggested' ? (
-                      <>
-                        A new award category was suggested in{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                      </>
-                    ) : item.type === 'friend_request' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.actor?.display_name ?? 'Someone'}</Text>
-                        {' '}sent you a friend request
-                      </>
-                    ) : item.type === 'friend_accept' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.actor?.display_name ?? 'Someone'}</Text>
-                        {' '}accepted your friend request
-                      </>
-                    ) : item.type === 'group_capsule' ? (
-                      <>
-                        A new capsule was started in{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'your group'}</Text>
-                      </>
-                    ) : item.type === 'group_capsule_upcoming' ? (
-                      <>
-                        A new capsule for{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.groups?.name ?? 'your group'}</Text>
-                        {' '}starts soon
-                      </>
-                    ) : item.type === 'contribution_activity' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.actor?.display_name ?? 'Someone'}</Text>
-                        {` added ${item.count ?? 0} ${item.count === 1 ? 'photo' : 'photos'} to `}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'your capsule'}</Text>
-                      </>
-                    ) : item.type === 'contribution_nudge' ? (
-                      item.actor ? (
-                        <>
-                          <Text style={styles.cardCapsuleTitle}>{item.actor.display_name}</Text>
-                          {` has added ${item.count ?? 0} ${item.count === 1 ? 'photo' : 'photos'} to `}
-                          <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                          {' — you haven’t added any yet'}
-                        </>
-                      ) : (
-                        <>
-                          {'Don’t forget to add your photos to '}
-                          <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                        </>
-                      )
-                    ) : item.type === 'capsule_started' ? (
-                      <>
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'Your capsule'}</Text>
-                        {' is open for photos now'}
-                      </>
-                    ) : (
-                      <>
-                        You were invited to{' '}
-                        <Text style={styles.cardCapsuleTitle}>{item.capsules?.title ?? 'a capsule'}</Text>
-                      </>
-                    )}
-                  </Text>
-                  <Text style={styles.cardDate}>{formatDate(item.sent_at)}</Text>
-                </View>
-
-                {item.type === 'invite' && isPending && (
-                  <View style={styles.friendActions}>
-                    <TouchableOpacity
-                      style={[styles.acceptBtn, { backgroundColor: accentColor }]}
-                      onPress={() => accept(item)}
-                    >
-                      <Text style={[styles.acceptBtnText, { color: onAccentColor }]}>
-                        Accept
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.declineBtn}
-                      onPress={() => declineInvite(item)}
-                      accessibilityLabel="Decline invite"
-                      accessibilityRole="button"
-                    >
-                      <Ionicons name="close" size={18} color="#888888" />
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                {item.type === 'invite' && isAccepted && (
-                  <View style={styles.joinedBadge}>
-                    <Text style={styles.joinedText}>Joined</Text>
-                  </View>
-                )}
-
-                {item.type === 'friend_request' && (
-                  <View style={styles.friendActions}>
-                    <TouchableOpacity
-                      style={[styles.acceptBtn, { backgroundColor: accentColor }]}
-                      onPress={() => acceptFriend(item)}
-                      >
-                      <Text style={[styles.acceptBtnText, { color: onAccentColor }]}>Accept</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.declineBtn}
-                      onPress={() => declineFriend(item)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Decline friend request"
-                    >
-                      <Ionicons name="close" size={18} color="#888888" />
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                {isCapsuleNav(item.type) && (
-                  <Ionicons name="chevron-forward" size={18} color="#555555" />
-                )}
+                <Text style={[styles.markAllText, { color: accentColor }]} maxFontSizeMultiplier={1.3}>Mark all read</Text>
               </TouchableOpacity>
-              </AnimatedNotificationCard>
-            );
-          })}
-          </View>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+            )}
+          </Animated.View>
+          {!loaded ? (
+            <>
+              <SkeletonNotificationRow />
+              <SkeletonNotificationRow />
+              <SkeletonNotificationRow />
+              <SkeletonNotificationRow />
+            </>
+          ) : sections.length === 0 ? (
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Bell size={40} color="#888888" />
+              </View>
+              <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>You’re all caught up</Text>
+              <Text style={styles.emptySubtext} maxFontSizeMultiplier={1.3}>
+                Invites, unlocks and reactions will show up here.
+              </Text>
+            </View>
+          ) : (
+            // One flat list of keys, so a row changing section doesn't remount.
+            <View style={styles.list}>
+              {sections.flatMap(section => [
+                <Text key={section.title} style={styles.heading} accessibilityRole="header" maxFontSizeMultiplier={1.3}>
+                  {section.title}
+                </Text>,
+                ...section.items.map(item => (
+                  <AnimatedNotificationCard key={notificationKey(item)} index={index++}>
+                    {isActionable(item) ? renderCard(item) : (
+                      <AlertRow
+                        item={item}
+                        cover={covers[item.capsule_id ?? '']}
+                        now={now}
+                        onPress={() => open(item)}
+                      />
+                    )}
+                  </AnimatedNotificationCard>
+                )),
+              ])}
+            </View>
+          )}
+        </Animated.ScrollView>
+        <Animated.View
+          style={[styles.navBar, {
+            opacity: scrollY.interpolate({ inputRange: [40, 54], outputRange: [0, 1], extrapolate: 'clamp' }),
+          }]}
+          pointerEvents={barShown ? 'auto' : 'none'}
+          accessibilityElementsHidden={!barShown}
+          importantForAccessibility={barShown ? 'auto' : 'no-hide-descendants'}
+        >
+          <Text style={styles.navTitle} maxFontSizeMultiplier={1.3}>Alerts</Text>
+        </Animated.View>
+      </View>
+    </TabSafeArea>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  header: {
-    paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8,
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-  },
-  title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
-  badge: {
-    backgroundColor: '#FF6B35', borderRadius: 10,
-    paddingHorizontal: 10, paddingVertical: 3,
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    borderWidth: 1,
-  },
-  badgeText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  markAllBtn: { marginLeft: 'auto' },
-  markAllText: { fontSize: 14, fontWeight: '600' },
-  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, paddingHorizontal: 40, paddingBottom: 80 },
-  emptyIconWrap: {
-    width: 88, height: 88, borderRadius: 44, backgroundColor: '#1A1A1A',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 8,
-  },
-  emptyIconCheck: { position: 'absolute', bottom: 6, right: 6 },
-  emptyText: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
-  emptySubtext: { fontSize: 15, color: '#888888', textAlign: 'center', lineHeight: 22 },
   fill: { flex: 1 },
   scrollContent: { flexGrow: 1 },
-  list: { paddingHorizontal: 16, paddingBottom: 32, gap: 12 },
-  card: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#1A1A1A', borderRadius: 16,
-    padding: 16, gap: 14, borderWidth: 1, borderColor: '#2A2A2A',
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    minHeight: 54, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 8,
   },
-  cardBody: { flex: 1, gap: 4 },
-  cardText: { fontSize: 14, color: '#CCCCCC', lineHeight: 20 },
-  cardCapsuleTitle: { color: '#FFFFFF', fontWeight: '700' },
-  cardDate: { fontSize: 12, color: '#888888' },
-  acceptBtn: {
-    backgroundColor: '#FF6B35', borderRadius: 10,
-    paddingHorizontal: 16, paddingVertical: 9,
-  },
-  acceptBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  joinedBadge: {
-    backgroundColor: '#30D15820', borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 7,
-  },
-  joinedText: { color: '#30D158', fontWeight: '700', fontSize: 13 },
-  friendActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  declineBtn: {
-    width: 34, height: 34, borderRadius: 10, borderWidth: 1, borderColor: '#2A2A2A',
+  title: { fontSize: 30, fontWeight: '900', lineHeight: 40, letterSpacing: -0.9, color: '#FFFFFF' },
+  markAllText: { fontSize: 14, fontWeight: '600' },
+  navBar: {
+    position: 'absolute', top: 0, left: 0, right: 0, height: 52,
     alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#0A0A0A', borderBottomWidth: 1, borderBottomColor: '#2A2A2A',
   },
+  navTitle: { fontSize: 17, fontWeight: '600', lineHeight: 22, color: '#FFFFFF' },
+  // Clears the raised camera button, as Home does.
+  list: { paddingBottom: 48 },
+  heading: {
+    fontSize: 17, fontWeight: '700', lineHeight: 22, color: '#FFFFFF',
+    minHeight: 36, paddingLeft: 16, paddingTop: 10, paddingBottom: 4,
+  },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8, paddingHorizontal: 32, paddingBottom: 48 },
+  emptyIcon: { marginBottom: 8 },
+  emptyText: { fontSize: 24, fontWeight: '800', lineHeight: 32, color: '#FFFFFF', textAlign: 'center' },
+  emptySubtext: { fontSize: 15, fontWeight: '400', lineHeight: 20, color: '#888888', textAlign: 'center', maxWidth: 260 },
 });
