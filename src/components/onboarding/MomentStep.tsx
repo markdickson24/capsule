@@ -151,7 +151,7 @@ export default function MomentStep({
         onLayout={e => setRailCovered(lifted && e.nativeEvent.layout.y < railBottom.current)}
       >
         <ScrollView
-          style={lifted ? styles.hug : styles.fill}
+          style={styles.hug}
           keyboardShouldPersistTaps="handled"
           alwaysBounceVertical={false}
           showsVerticalScrollIndicator={false}
@@ -218,24 +218,28 @@ export default function MomentStep({
                 <EyeOff size={18} color="#888888" />
                 <Text style={styles.surpriseText}>It stays locked for everyone — even you — until that day.</Text>
               </View>
-
-              <View style={styles.createWrap}>{create}</View>
-              <TouchableOpacity
-                style={styles.skip}
-                onPress={onSkip}
-                disabled={saving}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Skip for now"
-                accessibilityState={{ busy: skipping, disabled: saving }}
-              >
-                {skipping
-                  ? <LoadingBrand size="small" color="#888888" />
-                  : <Text style={styles.skipText} maxFontSizeMultiplier={1.3}>Skip for now</Text>}
-              </TouchableOpacity>
             </>
           )}
         </ScrollView>
+        {/* Outside the scroll, so a short screen still shows both buttons. */}
+        {!typing && (
+          <>
+            <View style={styles.createWrap}>{create}</View>
+            <TouchableOpacity
+              style={styles.skip}
+              onPress={onSkip}
+              disabled={saving}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Skip for now"
+              accessibilityState={{ busy: skipping, disabled: saving }}
+            >
+              {skipping
+                ? <LoadingBrand size="small" color="#888888" />
+                : <Text style={styles.skipText} maxFontSizeMultiplier={1.3}>Skip for now</Text>}
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     </View>
   );

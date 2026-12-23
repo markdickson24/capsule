@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome6 } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
@@ -23,12 +23,14 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
 }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
+  // Without the lock tiles every way on fits a small phone, as on Welcome.
+  const short = useWindowDimensions().height < 740;
   const left = countdownParts(unlockDate, new Date());
   const lines = [[left.days, 'days'], [left.hrs, 'hours'], [left.min, 'minutes']] as const;
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 53, paddingBottom: insets.bottom + 16 }]}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + (short ? 45 : 53), paddingBottom: insets.bottom + 16 }]}
       alwaysBounceVertical={false}
       showsVerticalScrollIndicator={false}
     >
@@ -53,9 +55,11 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
         ))}
       </View>
 
-      <View style={styles.slots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {[0, 1, 2, 3].map(i => <View key={i} style={styles.slot}><Lock size={18} color="#FFFFFF" /></View>)}
-      </View>
+      {!short && (
+        <View style={styles.slots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {[0, 1, 2, 3].map(i => <View key={i} style={styles.slot}><Lock size={18} color="#FFFFFF" /></View>)}
+        </View>
+      )}
       <Text style={styles.nudge}>Capsules are better full. {nudge}</Text>
 
       <EntryButton label="Invite people" color={accentColor} textColor={onAccentColor} onPress={onInvite} style={styles.invite} />
