@@ -18,7 +18,7 @@ const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : 
 export const isSealed = (c: CapsuleTiming) => c.status !== 'unlocked';
 
 /** A proximity unlock_at is a placeholder; a 'both' capsule past its date only waits for people. */
-function waitsForPeople(c: CapsuleTiming, now: number): boolean {
+export function waitsForPeople(c: Pick<CapsuleTiming, 'unlock_at' | 'unlock_mode'>, now: number): boolean {
   return c.unlock_mode === 'proximity' || (c.unlock_mode === 'both' && ms(c.unlock_at) <= now);
 }
 
@@ -28,7 +28,7 @@ function openedAt(c: CapsuleTiming): string | null {
 }
 
 /** "Dec 27", with the year once it is 11 months away and the day alone could mislead. */
-function dayLabel(d: Date, now: number): string {
+export function dayLabel(d: Date, now: number): string {
   const today = new Date(now);
   const far = d >= new Date(today.getFullYear(), today.getMonth() + 11, today.getDate());
   const year = far ? `, ${d.getFullYear()}` : '';

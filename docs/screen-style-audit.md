@@ -27,7 +27,7 @@ Small leftovers:
 - [x] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
 - [x] **Blocked users:** new header and buttons.
 - [ ] **Camera:** new buttons and icons. The layout can stay.
-- [ ] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
+- [x] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
 - [ ] **QR scanner:** new buttons, icons and sheet. The layout can stay.
 - [ ] **Welcome:** gradient look and pill buttons.
 - [ ] **Log in / Sign up:** gradient look and pill buttons.
@@ -41,7 +41,7 @@ Shared pop-ups to move to the new sliding sheet:
 - [ ] Info
 - [ ] Export progress
 - [ ] Join invite
-- [ ] Discard photo
+- [x] Discard photo
 
 The date picker, used by Edit capsule and Create's More options, also needs the new style.
 
@@ -52,7 +52,7 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [x] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, Onboarding, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
 
 ## Judged from code only
 

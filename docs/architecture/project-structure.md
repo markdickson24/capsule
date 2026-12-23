@@ -38,6 +38,8 @@ src/
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
+    preview/                 # The Preview screen's parts: DestinationPill, CaptionPill, SheetButton, and its sheets
+                             # (capsule picker, discard, video too long)
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -95,6 +97,7 @@ src/
     alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
     publicProfile.ts        # Other people's profiles: shared-capsule order and wording
+    previewDestination.ts   # Preview screen: destination wording and picker order
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"

@@ -31,3 +31,5 @@ export const UserMinus = icon(24, 2, [
 ]);
 export const Flag = icon(24, 2, ['M5 21V4H17L15 8L17 12H5']);
 export const Ban = icon(24, 2, [CIRCLE, 'M5.7 5.7L18.3 18.3']);
+export const ChevronDown = icon(24, 2, ['M6 9L12 15L18 9']);
+export const Play = icon(24, 2, ['M8 5L19 12L8 19Z']);
