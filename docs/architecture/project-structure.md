@@ -96,7 +96,7 @@ src/
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
     TabScene.tsx            # Settles a tab into place when selected
-    AuthNavigator.tsx       # Welcome → Login → SignUp
+    AuthNavigator.tsx       # Welcome, with Login and SignUp as sheets over it
   screens/
     auth/  WelcomeScreen, LoginScreen, SignUpScreen
     app/   HomeScreen, CreateScreen, CapsuleDetailScreen, CameraScreen,

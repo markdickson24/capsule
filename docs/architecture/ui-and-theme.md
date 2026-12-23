@@ -8,7 +8,7 @@ Dark theme throughout.
 
 | Token | Value |
 |---|---|
-| Primary (accent) | `accentColor` from `useTheme()` — default `#FC6A5B` (brand reddish-coral; static `#FF6B35` fallbacks remain in `StyleSheet.create` blocks and auth screens) |
+| Primary (accent) | `accentColor` from `useTheme()` — default `#FC6A5B` (brand reddish-coral; static `#FF6B35` fallbacks remain in `StyleSheet.create` blocks; the signed-out screens use the static `#FC6A5B`) |
 | Background | `#0A0A0A` |
 | Surface | `#1A1A1A` |
 | Border | `#2A2A2A` |
@@ -67,7 +67,7 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 - **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
 - **Self-refresh at unlock:** an effect on the raw rows wakes at the soonest `unlock_at` (within 24h) and re-checks every 15s, because the cron flips `status` up to ~60s late. The `AppState` foreground refetch covers longer absences.
 
-**Auth screens (LoginScreen, SignUpScreen, WelcomeScreen) keep the static `#FF6B35`** — no user is loaded at that point.
+**The signed-out screens (Welcome, Log in, Sign up) use the static `#FC6A5B`** — no user is loaded at that point.
 
 **For StyleSheet.create():** keep `#FF6B35` as a static fallback in style definitions. Apply `accentColor` as an inline override in JSX: `style={[styles.btn, { backgroundColor: accentColor }]}`.
 
@@ -81,6 +81,18 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 - `DateTimePicker` with `display="spinner"` renders the native iOS wheel picker. Use `Platform.OS === 'web' ? 'default' : 'spinner'` for cross-platform.
 - Import `SafeAreaView` from `react-native-safe-area-context`, never from `react-native` (the latter is deprecated). For normal screens the provider is supplied by React Navigation's `NavigationContainer`, so no explicit `SafeAreaProvider` is needed. **Inside a React Native `<Modal>` it IS needed** — a `Modal` renders in a separate native view hierarchy the outer provider can't reach, so `SafeAreaView` returns zero insets and content slides under the notch. Wrap the modal's content in its own `<SafeAreaProvider>`.
 - **`KeyboardAvoidingView` is broken on iOS under the New Architecture** (this app has `newArchEnabled: true`) — it silently fails to move its content, leaving the input **under the keyboard**. This bit BOTH caption fields (a plain screen *and* a modal). **Don't use `KeyboardAvoidingView`; track the keyboard height yourself** and apply it as an offset: `Keyboard.addListener('keyboardWillShow'/'keyboardWillHide', e => setKbHeight(e.endCoordinates?.height ?? 0))` (use `keyboardDidShow/Hide` on Android), then lift the bottom bar/panel by that height — `transform: [{ translateY: -kbHeight }]` on `PreviewScreen`'s caption panel, or `paddingBottom: kbHeight` on a full-height `justifyContent:'flex-end'` overlay for `CapsuleDetailScreen`'s `MediaViewerModal` caption editor. (The modal case is doubly bad: KAV also can't measure its frame origin inside a `<Modal>`'s separate window — but the manual-height approach handles both.) Any new text field near the bottom of the screen needs this pattern, not KAV.
+
+---
+
+## Sign-in screens (`src/components/entry/`)
+
+Welcome, Log in, Sign up and Reset password. Figma: `FVEDvBfaBo6cZ3ywlTbIRB`, sections `23:2`, `23:305`, `23:1082`, option B.
+
+- **Welcome** is a full photo with a sample capsule counting down on it ("Sam & Jo's Wedding"). The sample is made up: `src/lib/entrySample.ts` (Tier 0 tested) works out its date from today, always a few days ahead.
+- **Log in and Sign up are sheets over the same photo** (`EntrySheet` + `EntryBackdrop`). They are routes that fade in while the sheet slides up, and they `replace` each other, so closing always lands on Welcome. Forgot password, "link sent" and the email code swap the sheet's contents in place.
+- `EntrySheet` is a plain view, **not a Modal**. It tracks the keyboard itself, scrolls when it doesn't fit, and drags closed only when it gets an `onClose` (not on the code step or Reset password). Tapping the photo only drops the keyboard, so typed text isn't lost.
+- **The photo is a stand-in.** `assets/entry/welcome.jpg` is a drawn picture and `entryPhoto.ts` is the only file that names it; see `assets/entry/README.md` to swap it.
+- On screens under 740pt high Welcome drops its photo tiles.
 
 ---
 
