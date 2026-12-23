@@ -30,7 +30,7 @@ Small leftovers:
 - [ ] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
 - [ ] **QR scanner:** new buttons, icons and sheet. The layout can stay.
 - [x] **Welcome:** gradient look and pill buttons.
-- [ ] **Log in / Sign up:** gradient look and pill buttons.
+- [x] **Log in / Sign up:** gradient look and pill buttons.
 - [ ] **Reset password:** gradient look and pill buttons.
 - [ ] **Onboarding:** gradient look and pill buttons.
 
