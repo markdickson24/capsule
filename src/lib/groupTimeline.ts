@@ -1,5 +1,6 @@
 // Pure decisions behind the group page. No react-native imports.
 import { computeUpcomingOccurrences, RecurrenceInterval } from './recurrence';
+import { dayLabel, MONTHS, seedAnchor } from './groupSchedule';
 import type { GroupRow } from './groups';
 
 export interface TimelineCapsule {
@@ -25,23 +26,21 @@ export type TimelineItem<C extends TimelineCapsule = TimelineCapsule> = { key: s
   | { kind: 'made'; label: string }
 );
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function nextOccurrence(group: GroupRow, now: number): Date | null {
   if (group.recurrence_paused_at !== null || group.recurrence_interval === 'manual') return null;
   const from = new Date(now);
   // Old or hand-edited rows can lack the field this interval needs, which makes
   // the call throw, on the render path with no error boundary above it.
-  const anchor = {
-    weekday: group.anchor_weekday ?? from.getUTCDay(),
-    dayOfMonth: group.anchor_day_of_month ?? from.getUTCDate(),
-    month: group.anchor_month ?? from.getUTCMonth() + 1,
-    day: group.anchor_day ?? from.getUTCDate(),
-    hour: group.anchor_hour ?? 9,
-    minute: group.anchor_minute ?? 0,
-  };
+  const anchor = seedAnchor({
+    weekday: group.anchor_weekday ?? undefined,
+    dayOfMonth: group.anchor_day_of_month ?? undefined,
+    month: group.anchor_month ?? undefined,
+    day: group.anchor_day ?? undefined,
+    hour: group.anchor_hour ?? undefined,
+    minute: group.anchor_minute ?? undefined,
+  }, from);
   try {
     return computeUpcomingOccurrences(group.recurrence_interval, anchor, from, 1)[0] ?? null;
   } catch {
@@ -66,13 +65,6 @@ export function nextCapsuleName(date: Date, interval: RecurrenceInterval): strin
 function shortDate(date: Date, now: number): string {
   const year = date.getFullYear() === new Date(now).getFullYear() ? '' : `, ${date.getFullYear()}`;
   return `${MONTHS[date.getMonth()]} ${date.getDate()}${year}`;
-}
-
-function nextLabel(date: Date, now: number): string {
-  const far = new Date(now);
-  far.setMonth(far.getMonth() + 11);
-  const year = date > far ? `, ${date.getFullYear()}` : '';
-  return `Next · ${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}${year}`;
 }
 
 export function capsulePhase(c: TimelineCapsule, now: number): CapsulePhase {
@@ -101,7 +93,7 @@ export function timelineItems<C extends TimelineCapsule>({ capsules, group, next
   const paused = group.recurrence_paused_at !== null;
   if (group.recurrence_interval !== 'manual' && (paused || nextDate)) {
     const date = paused ? null : nextDate;
-    items.push({ key: 'next', kind: 'next', date, label: date ? nextLabel(date, now) : 'Next · paused' });
+    items.push({ key: 'next', kind: 'next', date, label: date ? `Next · ${dayLabel(date, now)}` : 'Next · paused' });
   }
   if (showNudge) items.push({ key: 'nudge', kind: 'nudge', label: 'Today' });
 

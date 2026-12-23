@@ -12,7 +12,7 @@ export interface RecurrenceAnchor {
   // what keeps the client's computation (device-local runtime) and the Deno
   // cron's computation (UTC runtime; Supabase's Postgres session is also UTC,
   // confirmed via `show timezone`) in agreement. Do not reintroduce any local
-  // Date accessor/mutator here (client capture site: CreateGroupScreen.defaultAnchor,
+  // Date accessor/mutator here (client capture site: groupSchedule.defaultAnchor,
   // which must derive every field from UTC getters too).
   hour: number;        // 0-23, UTC
   minute: number;      // 0-59, UTC

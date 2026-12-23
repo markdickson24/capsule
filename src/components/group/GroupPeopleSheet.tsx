@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import Sheet from '../capsule/Sheet';
 import { useAfterClose } from '../capsule/SheetAfterClose';
 import { Avatar } from '../capsule/AwardsParts';
@@ -8,6 +8,7 @@ import PressableScale from '../PressableScale';
 import ConfirmButtons from './ConfirmButtons';
 import { useGroupPeople } from '../../hooks/useGroupPeople';
 import { useBlockedUsers } from '../../hooks/useBlockedUsers';
+import { useKeyboardHeight } from '../../hooks/useKeyboardHeight';
 import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { ownerFirst } from '../../lib/groupTimeline';
 import { sessionStore } from '../../lib/sessionStore';
@@ -29,19 +30,12 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
   const { closeThen, flush } = useAfterClose(onClose);
   const { members, search, setSearch, status, results, add, remove } = useGroupPeople(groupId, source);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
-  const [keyboard, setKeyboard] = useState(0);
+  const keyboard = useKeyboardHeight();
   const [wasVisible, setWasVisible] = useState(visible);
   if (visible !== wasVisible) {
     setWasVisible(visible);
     if (visible) { setRemoving(null); setSearch(''); }
   }
-
-  useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0));
-    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(0));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
 
   // The creator sees blocked members too, so they can remove them.
   const listed = ownerFirst(isCreator ? members : members.filter(m => !blocked.has(m.user_id)), creatorId);

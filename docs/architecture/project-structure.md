@@ -40,6 +40,8 @@ src/
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
     group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
                              # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
+                             # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
+                             # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
@@ -57,6 +59,8 @@ src/
     useAuth.ts              # Session listener, returns { session, loading }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
     useGroupPeople.ts       # A group's members with search, add and remove
+    useKeyboardHeight.ts    # How much of the screen the keyboard covers
+    usePeopleSearch.ts      # Debounced search of everyone by name (no self, no demo accounts)
     useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
     useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
@@ -73,6 +77,7 @@ src/
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
+    groupSchedule.ts        # Pure: the group forms' sentence, labels, "what happens next" and save patch
     groupTimeline.ts        # Pure: the group page's timeline, names and meta line
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo

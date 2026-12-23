@@ -1,6 +1,6 @@
 # Screen style audit (2026-12-21)
 
-Every screen compared with the new style from the Home, Profile and Capsule redesigns. 9 of 23 screens match or nearly match; 14 still have the old look.
+Every screen compared with the new style from the Home, Profile and Capsule redesigns. 11 of 23 screens match or nearly match; 12 still have the old look.
 
 ## Screens that match
 
@@ -9,6 +9,8 @@ Every screen compared with the new style from the Home, Profile and Capsule rede
 - [x] Edit profile
 - [x] Create
 - [x] Group page
+- [x] New group
+- [x] Manage group
 
 Small leftovers:
 
@@ -21,8 +23,6 @@ Small leftovers:
 
 - [ ] **Edit capsule:** same form style as Create. Remove Archive and Delete, which are already in the ••• menu.
 - [ ] **Manage people:** fold into the new People sheet, which already lists the same people.
-- [ ] **New group:** same form style as Create.
-- [ ] **Manage group:** same form style as Create.
 - [ ] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
 - [ ] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
 - [ ] **Blocked users:** new header and buttons.
@@ -52,7 +52,7 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [ ] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
 
 ## Judged from code only
 
@@ -60,7 +60,6 @@ Not seen running, so check these on screen before redesigning them:
 
 - Welcome, Log in, Sign up, Reset password
 - Onboarding
-- Manage group
 - Photo preview
 - Camera and QR scanner with camera access on (only the "Camera access needed" screens were seen)
 - Other people's profiles (only the test account's own was opened)

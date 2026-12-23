@@ -42,8 +42,7 @@ export default function DefaultAwardsCard(props: Props) {
   const occasion = props.occasion;
 
   const [manageAwards, setManageAwards] = useState<PresetAward[]>([]);
-  // Collapsed by default — same disclosure convention as CreateGroupScreen's
-  // "Schedule details": pre-seeded values that are fine to leave alone, so the
+  // Collapsed by default: pre-seeded values that are fine to leave alone, so the
   // default state costs the owner nothing. Not persisted.
   //
   // EXCEPT when there are no awards: collapsing hides "Shuffle all", which is
