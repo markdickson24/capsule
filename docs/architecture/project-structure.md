@@ -94,11 +94,15 @@ src/
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
     alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    publicProfile.ts        # Other people's profiles: shared-capsule order and wording
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts
     purchases.ts             # TS-resolution fallback (re-exports the web stub), same split as usePushNotifications
+  components/profile/       # Profile parts; CircleButton, PersonAvatar, InlineError, CapsuleCoverCard,
+                            # InviteToCapsuleSheet and PublicProfileMenu serve other people's profiles
+                            # and Blocked users
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
     TabScene.tsx            # Settles a tab into place when selected

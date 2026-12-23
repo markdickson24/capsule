@@ -22,15 +22,16 @@ function pairFilter(me: string, other: string): string {
   return `and(requester_id.eq.${me},addressee_id.eq.${other}),and(requester_id.eq.${other},addressee_id.eq.${me})`;
 }
 
-/** Where do I stand with this user? */
+/** Where do I stand with this user? Throws if the query fails, which must not read as "none". */
 export async function getFriendStatus(otherId: string): Promise<FriendStatus> {
   const me = myId();
   if (!me || me === otherId) return 'none';
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('friendships')
     .select('requester_id, addressee_id, status')
     .or(pairFilter(me, otherId))
     .maybeSingle();
+  if (error) throw error;
   if (!data) return 'none';
   if (data.status === 'accepted') return 'friends';
   // pending — incoming if they requested me, outgoing if I requested them.

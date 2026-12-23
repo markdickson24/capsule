@@ -24,8 +24,8 @@ Small leftovers:
 - [ ] **New group:** same form style as Create.
 - [ ] **Manage group:** same form style as Create.
 - [x] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
-- [ ] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
-- [ ] **Blocked users:** new header and buttons.
+- [x] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
+- [x] **Blocked users:** new header and buttons.
 - [ ] **Camera:** new buttons and icons. The layout can stay.
 - [ ] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
 - [ ] **QR scanner:** new buttons, icons and sheet. The layout can stay.
@@ -47,8 +47,8 @@ The date picker, used by Edit capsule and Create's More options, also needs the 
 
 ## Bugs
 
-- [ ] **Blocking can fail silently.** If the block doesn't save, the pop-up closes as if it worked. `confirmBlock` in `PublicProfileScreen.tsx` ignores the error that `blockStore.block` returns.
-- [ ] **Friend requests can fail silently.** Adding, accepting or removing a friend just flips the button back with no message (`PublicProfileScreen.tsx`).
+- [x] **Blocking can fail silently.** If the block doesn't save, the pop-up closes as if it worked. `confirmBlock` in `PublicProfileScreen.tsx` ignores the error that `blockStore.block` returns.
+- [x] **Friend requests can fail silently.** Adding, accepting or removing a friend just flips the button back with no message (`PublicProfileScreen.tsx`).
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [x] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).

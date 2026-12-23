@@ -23,19 +23,20 @@ export const blockStore = {
   },
 
   /** Reload the block list from the server for the signed-in user. */
-  async refresh(): Promise<void> {
+  async refresh(): Promise<{ error?: string }> {
     const uid = sessionStore.get()?.user?.id;
     if (!uid) {
       if (blockedIds.size) { blockedIds = new Set(); notify(); }
-      return;
+      return {};
     }
     const { data, error } = await supabase
       .from('blocked_users')
       .select('blocked_id')
       .eq('blocker_id', uid);
-    if (error) return;
+    if (error) return { error: 'Could not load blocked users.' };
     blockedIds = new Set((data ?? []).map(r => r.blocked_id));
     notify();
+    return {};
   },
 
   async block(id: string): Promise<{ error?: string }> {

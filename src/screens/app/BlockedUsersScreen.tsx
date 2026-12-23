@@ -1,159 +1,183 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
 import { blockStore } from '../../lib/blocks';
 import { useBlockedUsers } from '../../hooks/useBlockedUsers';
-import { useTheme } from '../../context/ThemeContext';
-import { toast } from '../../lib/toast';
-import { AppStackParamList } from '../../types/navigation';
-import { Avatar } from './ProfileScreen';
-import { SkeletonMemberRow } from '../../components/Skeleton';
-import RetryPrompt from '../../components/RetryPrompt';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
+import { toast } from '../../lib/toast';
+import { reportError } from '../../lib/sentry';
+import { AppStackParamList } from '../../types/navigation';
+import SkeletonBox, { SkeletonCircle } from '../../components/Skeleton';
+import RetryPrompt from '../../components/RetryPrompt';
+import PressableScale from '../../components/PressableScale';
+import CircleButton from '../../components/profile/CircleButton';
+import PersonAvatar from '../../components/profile/PersonAvatar';
+import { ChevronLeft } from '../../components/capsule/CapsuleIcons';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'BlockedUsers'>;
 
 type BlockedProfile = { id: string; display_name: string; avatar_url: string | null };
 
 export default function BlockedUsersScreen({ navigation }: Props) {
-  const { accentColor } = useTheme();
-  // blockStore only tracks IDs — resolve display_name/avatar for the list here.
+  const insets = useSafeAreaInsets();
   const blockedIds = useBlockedUsers();
-  const [profiles, setProfiles] = useState<BlockedProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [unblockingIds, setUnblockingIds] = useState<Set<string>>(new Set());
-  const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
+  /** The block list itself: asked for again on each visit. */
+  const [list, setList] = useState<'checking' | 'ok' | 'failed'>('checking');
+  // blockStore only tracks IDs, so names and pictures are looked up here. Kept
+  // after an unblock, so a failed one puts the person straight back.
+  const [known, setKnown] = useState<ReadonlyMap<string, BlockedProfile>>(() => new Map());
+  const knownRef = useRef(known);
+  knownRef.current = known;
+  const [namesFailed, setNamesFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  // Stable string of the actual blocked ids (not just the count) — a same-size
-  // swap (unblock A, block C between visits) must still invalidate `load`'s
-  // memoized closure, or it keeps serving the stale pre-swap id list.
+  // Stable string of the ids: a same-size swap must still look the names up.
   const blockedKey = Array.from(blockedIds).sort().join(',');
 
-  const load = useCallback(async () => {
+  const check = useCallback(() => {
+    blockStore.refresh().then(({ error }) => setList(error ? 'failed' : 'ok'));
+  }, []);
+  useFocusEffect(check);
+
+  useEffect(() => {
     const ids = blockedKey ? blockedKey.split(',') : [];
-    if (ids.length === 0) {
-      setProfiles([]);
-      setLoading(false);
-      return;
-    }
-    const { data } = await supabase
+    if (ids.every(id => knownRef.current.has(id))) return;
+    let live = true;
+    supabase
       .from('users')
       .select('id, display_name, avatar_url')
-      .in('id', ids);
-    setProfiles((data ?? []) as BlockedProfile[]);
-    setLoading(false);
-  }, [blockedKey]);
-
-  useFocusEffect(useCallback(() => {
-    setLoading(true);
-    load();
-  }, [load]));
-
-  function unblock(profile: BlockedProfile) {
-    setUnblockingIds(prev => new Set(prev).add(profile.id));
-    setProfiles(prev => prev.filter(p => p.id !== profile.id));
-    blockStore.unblock(profile.id).then(({ error }) => {
-      setUnblockingIds(prev => {
-        const next = new Set(prev);
-        next.delete(profile.id);
-        return next;
+      .in('id', ids)
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (error) {
+          reportError(error, { where: 'BlockedUsersScreen.names' });
+          setNamesFailed(true);
+          return;
+        }
+        const rows = new Map((data as BlockedProfile[] ?? []).map(p => [p.id, p]));
+        setNamesFailed(false);
+        setKnown(prev => new Map([
+          ...prev,
+          // An account with no profile row can still be unblocked.
+          ...ids.map(id => [id, rows.get(id) ?? { id, display_name: 'Member', avatar_url: null }] as const),
+        ]));
       });
-      if (error) {
-        setProfiles(prev => prev.some(p => p.id === profile.id) ? prev : [...prev, profile]);
-        toast.error("Couldn't unblock — try again.");
-      }
+    return () => { live = false; };
+  }, [blockedKey, attempt]);
+
+  const unknown = [...blockedIds].some(id => !known.has(id));
+  const rows = [...blockedIds]
+    .flatMap(id => known.get(id) ?? [])
+    .sort((a, b) => (a.display_name ?? '').localeCompare(b.display_name ?? '') || a.id.localeCompare(b.id));
+
+  // An empty store after a failed refresh is not "no one".
+  const failed = (list === 'failed' && blockedIds.size === 0) || (unknown && namesFailed);
+  const loading = !failed && ((list === 'checking' && blockedIds.size === 0) || unknown);
+  const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
+
+  function retry() {
+    resetTimeout();
+    setList('checking');
+    setNamesFailed(false);
+    setAttempt(n => n + 1);
+    check();
+  }
+
+  function unblock(id: string) {
+    blockStore.unblock(id).then(({ error }) => {
+      if (error) toast.error('Couldn’t unblock — try again.');
     });
   }
 
-  if (loading) {
-    if (timedOut) {
-      return (
-        <SafeAreaView style={styles.container}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-            <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-          </TouchableOpacity>
-          <RetryPrompt onRetry={() => { resetTimeout(); setLoading(true); load(); }} />
-        </SafeAreaView>
-      );
-    }
-    return (
-      <SafeAreaView style={styles.container}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Blocked Users</Text>
-        <View style={styles.list}>
-          <SkeletonMemberRow />
-          <View style={styles.sep} />
-          <SkeletonMemberRow />
-        </View>
-      </SafeAreaView>
+  let body: React.ReactNode;
+  if (failed || (loading && timedOut)) {
+    body = <RetryPrompt onRetry={retry} message={failed ? 'Couldn’t load your blocked users.' : undefined} />;
+  } else if (loading) {
+    body = (
+      <View style={styles.skeletons}>
+        {[0, 1, 2].map(i => (
+          <View key={i} style={styles.row}>
+            <SkeletonCircle size={48} />
+            <View style={styles.fill}><SkeletonBox width="55%" height={14} borderRadius={6} /></View>
+            <SkeletonBox width={90} height={43} borderRadius={22} />
+          </View>
+        ))}
+      </View>
+    );
+  } else if (rows.length === 0) {
+    body = (
+      <View style={styles.empty}>
+        <Text style={styles.emptyTitle} accessibilityRole="header">No one’s blocked</Text>
+        <Text style={styles.emptyText}>If you block someone from their profile, they’ll show here. They aren’t told.</Text>
+      </View>
+    );
+  } else {
+    body = (
+      <FlatList
+        data={rows}
+        keyExtractor={item => item.id}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        ListHeaderComponent={
+          <Text style={styles.intro}>They aren’t told. You won’t see their photos or reactions anywhere in the app.</Text>
+        }
+        renderItem={({ item }) => {
+          const name = item.display_name ?? 'Member';
+          return (
+            <View style={styles.row}>
+              <PersonAvatar id={item.id} name={name} url={item.avatar_url} size={48} fontSize={19} />
+              <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{name}</Text>
+              <PressableScale
+                style={styles.unblock}
+                onPress={() => unblock(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Unblock ${name}`}
+              >
+                <Text style={styles.unblockText} maxFontSizeMultiplier={1.3}>Unblock</Text>
+              </PressableScale>
+            </View>
+          );
+        }}
+      />
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-        <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.title}>Blocked Users</Text>
-      <Text style={styles.subtitle}>
-        Blocked users are never notified — you won't see their photos or reactions anywhere in the app.
-      </Text>
-
-      {profiles.length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name="shield-checkmark-outline" size={40} color="#555555" />
-          <Text style={styles.emptyText}>No blocked users</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={profiles}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          ItemSeparatorComponent={() => <View style={styles.sep} />}
-          renderItem={({ item }) => (
-            <View style={styles.row}>
-              <Avatar url={item.avatar_url} name={item.display_name ?? '?'} size={40} />
-              <Text style={styles.name}>{item.display_name ?? 'Member'}</Text>
-              <TouchableOpacity
-                style={styles.unblockBtn}
-                onPress={() => unblock(item)}
-                disabled={unblockingIds.has(item.id)}
-              >
-                <Text style={[styles.unblockBtnText, { color: accentColor }]}>Unblock</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        />
-      )}
-    </SafeAreaView>
+    <View style={styles.container}>
+      <View style={[styles.bar, { marginTop: insets.top + 4 }]}>
+        <CircleButton label="Back" onPress={() => navigation.goBack()}>
+          <ChevronLeft size={20} color="#FFFFFF" />
+        </CircleButton>
+        <Text style={styles.barTitle} maxFontSizeMultiplier={1.3} accessibilityRole="header">Blocked users</Text>
+        {/* Balances the back button, so the title is centred. */}
+        <View style={styles.spacer} />
+      </View>
+      {body}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
-  backText: { fontSize: 16, fontWeight: '600' },
-  title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', paddingHorizontal: 24, marginTop: 8 },
-  subtitle: { fontSize: 13, color: '#888888', paddingHorizontal: 24, marginTop: 6, marginBottom: 16, lineHeight: 18 },
-  list: { paddingHorizontal: 20, paddingBottom: 40 },
-  sep: { height: 1, backgroundColor: '#1A1A1A' },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12,
+  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
+  barTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: '#FFFFFF' },
+  spacer: { width: 44 },
+  intro: {
+    marginTop: 20, marginBottom: 18, paddingHorizontal: 16,
+    fontSize: 14, fontWeight: '500', lineHeight: 20, color: '#888888',
   },
+  skeletons: { marginTop: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 68, paddingHorizontal: 16 },
+  fill: { flex: 1 },
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
-  unblockBtn: {
-    borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8,
-    backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A',
+  unblock: {
+    height: 43, paddingHorizontal: 18, borderRadius: 22, backgroundColor: '#1A1A1A',
+    alignItems: 'center', justifyContent: 'center',
   },
-  unblockBtnText: { fontSize: 13, fontWeight: '700' },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingBottom: 80 },
-  emptyText: { fontSize: 16, color: '#888888', fontWeight: '600' },
+  unblockText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
+  empty: { marginTop: 28, paddingHorizontal: 16, gap: 12 },
+  emptyTitle: { fontSize: 24, fontWeight: '800', letterSpacing: -0.36, color: '#FFFFFF' },
+  emptyText: { fontSize: 14, fontWeight: '500', lineHeight: 20, color: '#888888' },
 });
