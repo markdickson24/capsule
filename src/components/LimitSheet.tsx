@@ -6,7 +6,8 @@ import { SPRING } from '../lib/motion';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
-import { limitSheet, LimitAction, LimitSheetConfig } from '../lib/limitSheet';
+import { limitSheet, LimitSheetConfig } from '../lib/limitSheet';
+import { useAfterClose } from './capsule/SheetAfterClose';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 
@@ -88,20 +89,12 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
     }),
   ).current;
 
-  function fire(action: LimitAction) {
-    // Dismiss FIRST, then run the action once the sheet is gone. If the action
-    // presents a native modal (the RevenueCat paywall via presentPaywall),
-    // presenting it while this RN <Modal> is still animating out glitches on
-    // iOS ("attempt to present while presenting"/flicker) — the reported bug on
-    // the video-length and recurring-group upgrade sheets. Deferring past the
-    // ~240ms dismiss (instant under Reduce Motion) avoids the conflict; every
-    // action tolerates the small delay.
-    onDismiss();
-    setTimeout(() => action.onPress(), reduceMotion ? 0 : 280);
-  }
+  // The action often presents native UI (the paywall), and iOS silently refuses
+  // that until this Modal is really gone, so wait for its onDismiss, not a delay.
+  const { closeThen, flush } = useAfterClose(onDismiss);
 
   return (
-    <Modal visible={modalVisible} transparent animationType="none" onRequestClose={onDismiss} onShow={() => { translateY.setValue(travel); rise(); }}>
+    <Modal visible={modalVisible} transparent animationType="none" onRequestClose={onDismiss} onDismiss={flush} onShow={() => { translateY.setValue(travel); rise(); }}>
       {/* A Modal renders in its own native view hierarchy, unreachable by the
           root SafeAreaProvider — see CLAUDE.md "iOS / Web Layout Gotchas". */}
       <SafeAreaProvider>
@@ -135,7 +128,7 @@ export function LimitSheet({ config, onDismiss }: LimitSheetProps) {
                         (!action.style || action.style === 'destructive') && styles.actionBtnGhost,
                         pressed && styles.actionBtnPressed,
                       ]}
-                      onPress={() => fire(action)}
+                      onPress={() => closeThen(action.onPress)}
                       accessibilityRole="button"
                     >
                       <Text
