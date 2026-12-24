@@ -50,8 +50,10 @@ export function ensureSharedCover(userId: string, capsuleId: string, cover: Sign
 }
 
 /**
- * The Live Activity's picture: the owner's cover unless the owner is blocked.
- * Null on any failure or when it takes too long; the card starts without it.
+ * The Live Activity's picture: the owner's cover, or null without one or when
+ * the owner is blocked. A failed or slow download still returns the name: the
+ * card draws the file if an earlier pass saved it, else the gradient, so a bad
+ * connection can't take the picture off a running card.
  */
 export async function sharedOwnerCover(
   userId: string,
@@ -73,7 +75,8 @@ export async function sharedOwnerCover(
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), CARD_COVER_TIMEOUT_MS); });
-  return Promise.race([file, late]).finally(() => clearTimeout(timer));
+  await Promise.race([file, late]).finally(() => clearTimeout(timer));
+  return coverFileName(activity.capsuleId, key);
 }
 
 export function resetSharedCovers(): void {

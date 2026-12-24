@@ -668,8 +668,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const canUpload = !!capsule && !notStartedYet && (isOwner || (myRole === 'contributor' && !contributionLocked));
 
   // The toggle shows exactly when the sync would run a card (a proximity
-  // capsule without a lock date has no deadline, so none).
-  const liveActivity = capsule && isJoined
+  // capsule without a lock date has no deadline, so none; nor has one I archived).
+  const liveActivity = capsule && isJoined && !myMember?.archived_at
     ? planActivity({ ...capsule, role: myRole, live_activity_override: null } as unknown as LiveActivityCapsuleRow, new Date())
     : null;
   const liveActivityShown = isLiveActivitySupported() && !!liveActivity;
