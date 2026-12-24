@@ -763,10 +763,8 @@ export default function CameraScreen() {
             {isRecording ? (
               <View style={styles.timer}>
                 <View style={styles.timerDot} />
-                <Text style={styles.timerText} maxFontSizeMultiplier={1.3}>
-                  {formatTime(recordSeconds)}
-                  <Text style={styles.timerLimit}> / {formatTime(limit)}</Text>
-                </Text>
+                <Text style={styles.timerText} maxFontSizeMultiplier={1.3}>{formatTime(recordSeconds)}</Text>
+                <Text style={[styles.timerText, styles.timerLimit]} maxFontSizeMultiplier={1.3}>/ {formatTime(limit)}</Text>
               </View>
             ) : (
               <DestinationPill
@@ -829,7 +827,7 @@ export default function CameraScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                   >
-                    <Icon size={16} color={color} />
+                    <Icon size={16} strokeWidth={2} color={color} />
                     <Text style={[styles.layoutOptionLabel, { color }]} maxFontSizeMultiplier={1.2}>{label}</Text>
                   </TouchableOpacity>
                 );

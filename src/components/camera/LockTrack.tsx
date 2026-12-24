@@ -15,7 +15,7 @@ export default function LockTrack({ armed, locked }: { armed: boolean; locked: b
     <View style={[styles.box, !locked && styles.track]} accessible accessibilityLabel={label}>
       {locked ? (
         <View style={[styles.lockedCircle, { backgroundColor: accentColor }]}>
-          <Lock size={20} color={onAccentColor} />
+          <Lock size={20} strokeWidth={2} color={onAccentColor} />
         </View>
       ) : (
         <>
@@ -27,7 +27,7 @@ export default function LockTrack({ armed, locked }: { armed: boolean; locked: b
             ))}
           </View>
           <View style={[styles.target, armed && { backgroundColor: accentColor }]}>
-            {armed ? <Lock size={18} color={onAccentColor} /> : <LockOpen size={18} />}
+            {armed ? <Lock size={18} strokeWidth={2} color={onAccentColor} /> : <LockOpen size={18} strokeWidth={2} />}
           </View>
         </>
       )}

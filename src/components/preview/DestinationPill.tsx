@@ -20,6 +20,8 @@ export default function DestinationPill({ title, sub, loading, badge, chevron, m
   glass?: boolean;
 }) {
   const { accentColor, onAccentColor } = useTheme();
+  // The camera's Figma keeps 2pt strokes on these small icons.
+  const stroke = glass ? 2 : undefined;
   if (loading) return <SkeletonBox width={Math.min(180, maxWidth)} height={glass ? 44 : 47} borderRadius={24} />;
   return (
     <PressableScale
@@ -30,14 +32,14 @@ export default function DestinationPill({ title, sub, loading, badge, chevron, m
     >
       <View style={[styles.badge, { backgroundColor: badge === 'lock' ? accentColor : '#2A2A2A' }]}>
         {badge === 'none'
-          ? <PlusIcon size={16} color="#FFFFFF" />
-          : <Lock size={16} color={badge === 'lock' ? onAccentColor : '#FFFFFF'} />}
+          ? <PlusIcon size={16} strokeWidth={stroke} color="#FFFFFF" />
+          : <Lock size={16} strokeWidth={stroke} color={badge === 'lock' ? onAccentColor : '#FFFFFF'} />}
       </View>
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{title}</Text>
         {sub ? <Text style={[styles.sub, glass && styles.glassSub]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{sub}</Text> : null}
       </View>
-      {chevron ? <ChevronDown size={16} color="#FFFFFF" /> : null}
+      {chevron ? <ChevronDown size={16} strokeWidth={stroke} color={glass ? 'rgba(255,255,255,0.7)' : '#FFFFFF'} /> : null}
     </PressableScale>
   );
 }
