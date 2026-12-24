@@ -54,7 +54,7 @@ assert.equal(sealProgress({ startAt: null, createdAt: null, unlockAt: unlock, no
 assert.deepEqual(gridHeading({ opened: false, count: 14, mine: 3 }), { title: '14 sealed so far', detail: 'You added 3' });
 assert.equal(gridHeading({ opened: false, count: 1, mine: null }).title, '1 sealed so far');
 assert.deepEqual(gridHeading({ opened: false, count: 0, mine: 0 }), { title: 'Nothing sealed yet', detail: 'You haven’t added any' });
-assert.deepEqual(gridHeading({ opened: true, count: 4, mine: 1 }), { title: 'All memories', detail: 'Newest' });
+assert.deepEqual(gridHeading({ opened: true, count: 4, mine: 1 }), { title: 'All memories', detail: null });
 assert.deepEqual(gridHeading({ opened: true, count: 0, mine: 0 }), { title: 'No memories yet', detail: null });
 
 assert.equal(statLabel('memories', 1), 'memory');
