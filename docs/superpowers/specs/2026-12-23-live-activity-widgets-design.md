@@ -144,6 +144,8 @@ enum CapsuleLink { static func capsule(_ id: String) -> URL; static func camera(
 | Closed, `both` with a future date | `Sealed` | `Adding has closed · opens Jan 3, once you’re together` | full, white | none |
 | Closed, `together`, or `both` past its date | `Sealed` | `Adding has closed · opens when you’re together` | full, white | none |
 | Closed, unknown (old card) | `Sealed` | `Adding has closed` | full, white | none |
+| `both` with no lock date (deadline = `opensAt`), counting down | time left | `until you can open it · 86 inside` (Island caption `until opening`) | white, self-advancing | camera, "Add" if they can add |
+| `both` with no lock date, date passed (`waiting`) | `Get together` (Island `Together`) | `opens when you’re together · 86 inside` | full, white | camera, "Add" if they can add (Island: `Add photos`, else `View capsule`) |
 
 Island: compact = cover in accent ring + accent time (`It’s time` / `Sealed` afterwards); minimal = ring; expanded = 52 pt tile, title, `86 inside · 42 people`, accent time over `left to add`, full-width white button: `Add photos`, `Open`, or `View capsule`.
 
