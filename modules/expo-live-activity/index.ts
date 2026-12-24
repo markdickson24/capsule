@@ -1,19 +1,30 @@
 import { Platform } from 'react-native';
 
-export type StartConfig = {
+export type OpenMode = 'time' | 'together' | 'both';
+
+export type LiveActivityState = {
+  /** Null keeps the running card's number on update, and is 0 on start. */
+  photoCount: number | null;
+  memberCount: number | null;
+  coverFile: string | null;
+  openMode: OpenMode;
+  opensAtMs: number | null;
+  canAdd: boolean;
+  deadlineMs: number;
+};
+
+export type StartConfig = LiveActivityState & {
   capsuleId: string;
   title: string;
   accentHex: string;
   windowStartMs: number;
-  deadlineMs: number;
-  photoCount: number;
-  memberCount: number;
+  gradient: string[];
 };
 
 type NativeLiveActivity = {
   isSupported: () => boolean;
   start: (config: StartConfig) => Promise<string | null>;
-  update: (capsuleId: string, photoCount: number, memberCount: number) => Promise<void>;
+  update: (capsuleId: string, state: LiveActivityState) => Promise<void>;
   end: (capsuleId: string, immediate: boolean) => Promise<void>;
   listActive: () => Promise<string[]>;
 };
@@ -51,13 +62,9 @@ export async function startLiveActivity(config: StartConfig): Promise<string | n
   return nativeModule.start(config);
 }
 
-export async function updateLiveActivity(
-  capsuleId: string,
-  photoCount: number,
-  memberCount: number
-): Promise<void> {
+export async function updateLiveActivity(capsuleId: string, state: LiveActivityState): Promise<void> {
   if (!nativeModule) return;
-  await nativeModule.update(capsuleId, photoCount, memberCount);
+  await nativeModule.update(capsuleId, state);
 }
 
 export async function endLiveActivity(capsuleId: string, immediate = false): Promise<void> {
