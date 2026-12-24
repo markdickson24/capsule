@@ -3,7 +3,7 @@ import type { ViewProps } from 'react-native';
 /**
  * How the two lenses are arranged in the preview + composite frame.
  * - `sideBySide` — back | front halves.
- * - `pip` — full-frame back with a small rounded front bubble in the top-right corner.
+ * - `pip` — full-frame back with a small rounded front bubble in the top-left corner.
  */
 export type DualCameraLayout = 'sideBySide' | 'pip';
 
