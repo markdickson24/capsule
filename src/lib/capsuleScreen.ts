@@ -98,7 +98,7 @@ export function sealProgress(a: { startAt: string | null; createdAt: string | nu
 
 export function gridHeading(a: { opened: boolean; count: number; mine: number | null }): { title: string; detail: string | null } {
   if (a.opened) {
-    return { title: a.count === 0 ? 'No memories yet' : 'All memories', detail: a.count === 0 ? null : 'Newest' };
+    return { title: a.count === 0 ? 'No memories yet' : 'All memories', detail: null }; // the sort goes here
   }
   return {
     title: a.count === 0 ? 'Nothing sealed yet' : `${a.count} sealed so far`,
