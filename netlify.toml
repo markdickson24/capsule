@@ -23,3 +23,7 @@
 [[edge_functions]]
   path = "/join/*"
   function = "join"
+
+[[edge_functions]]
+  path = "/g/*"
+  function = "group"
