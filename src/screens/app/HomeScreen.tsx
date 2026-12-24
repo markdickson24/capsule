@@ -6,7 +6,7 @@ import {
 import TabSafeArea from '../../components/TabSafeArea';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
@@ -25,7 +25,8 @@ import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import CreateMenu from '../../components/home/CreateMenu';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
-import { consumeTourPending, tourSeen } from '../../lib/tourStorage';
+import { consumeTourPending, tourSeen, tourPending } from '../../lib/tourStorage';
+import { evaluateReviewPrompt, requestNativeReview } from '../../lib/reviewPromptStore';
 import { useHomeCapsules, type HomeCapsuleRow } from '../../hooks/useHomeCapsules';
 import { heroList, paletteFor, sortCapsules, trayOrder } from '../../lib/homeCapsules';
 import { joinCapsuleConfirm } from '../../components/JoinCapsuleConfirm';
@@ -140,7 +141,9 @@ function MenuSheet({ children }: { children: React.ReactNode }) {
 
 export default function HomeScreen() {
   const { accentColor, onAccentColor } = useTheme();
-  const { startTour } = useTour();
+  const { startTour, active: tourActive } = useTour();
+  // Set on the first Home visit after onboarding; blocks the rating ask (below).
+  const reviewBlockedRef = useRef(false);
   const capsuleCardRef = useTourTarget('capsule-card');
   const scanRef = useTourTarget('home-scan');
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
@@ -213,6 +216,9 @@ export default function HomeScreen() {
     let cancelled = false;
     (async () => {
       if (!(await consumeTourPending())) return;   // read-and-clear; runs at most once
+      // First Home visit after onboarding: the notification prompt just showed
+      // and the tour may start, so no rating ask until Home is left and re-entered.
+      reviewBlockedRef.current = true;
       if (await tourSeen()) return;
       if (cancelled) return;
       // Single-shot branch pick: consumeTourPending() already cleared the flag, so
@@ -232,6 +238,26 @@ export default function HomeScreen() {
     const id = setTimeout(() => { entered.current = true; }, 600);
     return () => clearTimeout(id);
   }, [loading]);
+
+  // Post-unlock rating ask. CapsuleDetail records each unlocked capsule the
+  // user opens; arriving back on Home afterwards may open the native rating
+  // sheet (eligibility + cooldown: src/lib/reviewPrompt.ts).
+  // Settles for a beat first so the tour effect above has decided, and never
+  // stacks on the tour or on the post-onboarding notification prompt.
+  // Leaving Home ends the post-onboarding visit.
+  useFocusEffect(useCallback(() => () => { reviewBlockedRef.current = false; }, []));
+  useFocusEffect(useCallback(() => {
+    if (loading || !userId || !allCapsules || Platform.OS === 'web') return;
+    let cancelled = false;
+    const unlockedIds = allCapsules.filter(c => c.status === 'unlocked').map(c => c.id);
+    const timer = setTimeout(async () => {
+      const blocked = reviewBlockedRef.current || tourActive || (await tourPending());
+      if (cancelled) return;
+      const show = await evaluateReviewPrompt(userId, unlockedIds, blocked);
+      if (!cancelled && show) await requestNativeReview();
+    }, 1200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [loading, userId, allCapsules, tourActive]));
 
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
 

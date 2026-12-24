@@ -27,3 +27,8 @@ export async function markTourSeen(): Promise<void> {
 export async function tourSeen(): Promise<boolean> {
   try { return (await AsyncStorage.getItem(SEEN_KEY)) === '1'; } catch { return false; }
 }
+
+/** Peek (without clearing) whether onboarding just armed the tour. */
+export async function tourPending(): Promise<boolean> {
+  try { return !!(await AsyncStorage.getItem(PENDING_KEY)); } catch { return false; }
+}
