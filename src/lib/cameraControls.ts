@@ -31,9 +31,11 @@ export function cameraTarget(
   remembered: string | undefined,
   load: LoadState,
   capsules: Destination[],
+  opened = false,
 ): string | undefined {
-  // Without a list there's nothing to check the choice against.
-  if (load !== 'ready') return remembered;
+  // Without a list there's nothing to check the choice against, and an opened
+  // capsule is never in it.
+  if (load !== 'ready' || (opened && remembered)) return remembered;
   if (capsules.some(c => c.id === remembered)) return remembered;
   return capsules.length === 1 ? capsules[0].id : undefined;
 }
@@ -44,8 +46,10 @@ export function cameraPill(
   capsules: Destination[],
   count: number | undefined,
   now: number,
+  openedTitle?: string,
 ): { title: string; sub: string } {
   if (load === 'error') return { title: 'Couldn’t load capsules', sub: 'Tap to try again' };
+  if (openedTitle !== undefined) return { title: openedTitle, sub: 'Already open' };
   const c = capsules.find(x => x.id === target);
   if (c) return { title: c.title, sub: capsuleSub(c, count, now) };
   if (load === 'ready' && capsules.length === 0) return { title: 'No capsule yet', sub: 'Make one for your shots' };

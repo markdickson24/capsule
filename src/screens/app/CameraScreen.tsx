@@ -101,19 +101,23 @@ export default function CameraScreen() {
   // The route param is the remembered destination: CapsuleDetail's "Open Camera"
   // or the picker sheet sets it, and it lasts until the close button.
   const remembered = route.params?.targetCapsuleId;
-  const { load, capsules, counts, reload } = useDestinations(remembered);
+  // Set only for a capsule that was already open when chosen. The list leaves
+  // those out, so its absence there means nothing.
+  const openedTitle = route.params?.openedTitle;
+  const opened = openedTitle !== undefined;
+  const { load, capsules, counts, reload } = useDestinations(opened ? undefined : remembered);
   useEffect(() => {
     if (isFocused) reload();
   }, [isFocused, reload]);
   // Forget a remembered capsule that a loaded list doesn't have (unlocked since).
   useEffect(() => {
-    if (load === 'ready' && remembered && !capsules.some(c => c.id === remembered)) {
+    if (load === 'ready' && remembered && !opened && !capsules.some(c => c.id === remembered)) {
       navigation.setParams({ targetCapsuleId: undefined } as any);
     }
     // Not on `remembered`: a just-created capsule arrives over a list that doesn't have it yet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, capsules]);
-  const target = cameraTarget(remembered, load, capsules);
+  const target = cameraTarget(remembered, load, capsules, opened);
   // goToPreview runs from long-lived closures (a recording can outlast many
   // renders and a list load), so it reads the destination as it is by then.
   const targetRef = useRef(target);
@@ -548,7 +552,7 @@ export default function CameraScreen() {
   }
 
   function close() {
-    navigation.setParams({ targetCapsuleId: undefined } as any);
+    navigation.setParams({ targetCapsuleId: undefined, openedTitle: undefined } as any);
     if (navigation.canGoBack()) navigation.goBack();
     else navigation.navigate('Tabs', { screen: 'Home' });
   }
@@ -702,8 +706,8 @@ export default function CameraScreen() {
   const formatTime = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
   const chosen = capsules.find(c => c.id === target);
   const limit = recordLimit(chosen, sessionStore.get()?.user.id, isPro, entitlementsLoading);
-  const pill = cameraPill(target, load, capsules, target ? counts[target] : undefined, Date.now());
-  const noCapsules = load === 'ready' && capsules.length === 0;
+  const pill = cameraPill(target, load, capsules, target ? counts[target] : undefined, Date.now(), openedTitle);
+  const noCapsules = load === 'ready' && capsules.length === 0 && !opened;
   const flashHidden = isDual || (isRecording && facing === 'front');
 
   function onPillPress() {
@@ -713,7 +717,8 @@ export default function CameraScreen() {
   }
 
   function chooseCapsule(id: string) {
-    if (id !== target) navigation.setParams({ targetCapsuleId: id } as any);
+    // setParams merges, so the opened capsule's title has to be cleared by name.
+    if (id !== target) navigation.setParams({ targetCapsuleId: id, openedTitle: undefined } as any);
     setShowPicker(false);
   }
 
@@ -771,7 +776,7 @@ export default function CameraScreen() {
                 glass
                 title={pill.title}
                 sub={pill.sub}
-                loading={load === 'loading'}
+                loading={load === 'loading' && !opened}
                 badge={noCapsules ? 'none' : load === 'error' || !target ? 'muted' : 'lock'}
                 chevron={load === 'ready' && !noCapsules}
                 // Clear of the 44pt button and its margin on each side.

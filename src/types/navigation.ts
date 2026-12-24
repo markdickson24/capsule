@@ -24,7 +24,9 @@ export type AppTabParamList = {
   Create: undefined;
   // targetCapsuleId: where the camera's shots go. Set by CapsuleDetail's "Open
   // Camera" or the camera's own picker, remembered until its close button.
-  Camera: { targetCapsuleId?: string } | undefined;
+  // openedTitle: set with it for a capsule that was already open, which the
+  // camera's list of active capsules doesn't have.
+  Camera: { targetCapsuleId?: string; openedTitle?: string } | undefined;
   Notifications: undefined;
   Profile: undefined;
 };

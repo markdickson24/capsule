@@ -63,4 +63,13 @@ assert.equal(recordLimit(lake, 'u1', false, true), 120);
 // Pro host's capsule.
 assert.equal(recordLimit(ski, 'u1', false, false), 120);
 
+// "Add photos" on an opened capsule: it is never in the active list, but stays the target.
+assert.equal(cameraTarget('old', 'ready', [lake], true), 'old');
+assert.equal(cameraTarget('old', 'ready', [], true), 'old');
+assert.deepEqual(cameraPill('old', 'ready', [lake], undefined, now, 'Last Summer'), { title: 'Last Summer', sub: 'Already open' });
+// No active capsules at all: still the opened one, not "No capsule yet".
+assert.deepEqual(cameraPill('old', 'ready', [], undefined, now, 'Last Summer'), { title: 'Last Summer', sub: 'Already open' });
+// Offline: the list still needs a retry, like any other target.
+assert.deepEqual(cameraPill('old', 'error', [], undefined, now, 'Last Summer'), { title: 'Couldn’t load capsules', sub: 'Tap to try again' });
+
 console.log('cameraControls: all assertions passed');

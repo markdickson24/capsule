@@ -220,3 +220,33 @@ test('a tap while locked stops the recording and takes no photo', async () => {
   expect(mockCamera.stopRecording).toHaveBeenCalledTimes(1);
   expect(mockCamera.takePictureAsync).not.toHaveBeenCalled();
 });
+
+test('an opened capsule stays the destination across shots', async () => {
+  mockRows = [lake];
+  await open({ targetCapsuleId: 'old', openedTitle: 'Last Summer' });
+  await waitFor(() => screen.getByText('Already open'));
+  expect(screen.getByLabelText('Choose capsules, Last Summer')).toBeTruthy();
+  await takePhoto();
+  await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
+  expect(sentTo()).toBe('old');
+
+  mockNav.navigate.mockClear();
+  await act(async () => { mockNav.focused = false; mockNav.emit(); });
+  await act(async () => { mockNav.focused = true; mockNav.emit(); });
+  await takePhoto();
+  await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
+  expect(sentTo()).toBe('old');
+});
+
+test('choosing another capsule replaces an opened one', async () => {
+  mockRows = [lake];
+  await open({ targetCapsuleId: 'old', openedTitle: 'Last Summer' });
+  await fireEvent.press(await screen.findByLabelText('Choose capsules, Last Summer'));
+  await fireEvent.press(screen.getByLabelText(/^Lake Weekend,/));
+
+  await waitFor(() => screen.getByLabelText('Choose capsules, Lake Weekend'));
+  expect(mockNav.params).toEqual({ targetCapsuleId: 'lake', openedTitle: undefined });
+  await takePhoto();
+  await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
+  expect(sentTo()).toBe('lake');
+});

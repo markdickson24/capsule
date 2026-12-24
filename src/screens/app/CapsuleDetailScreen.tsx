@@ -886,7 +886,11 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   // "Open Camera" routes to the in-app camera (the product surface), with this
   // capsule preselected.
   function openInAppCamera() {
-    navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } });
+    navigation.navigate('Tabs', {
+      screen: 'Camera',
+      // The camera's list has no opened capsules, so it needs the name from here.
+      params: { targetCapsuleId: capsuleId, openedTitle: capsule?.status === 'unlocked' ? capsule.title : undefined },
+    });
   }
 
   function openInvite(qr: boolean) {
