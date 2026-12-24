@@ -12,7 +12,7 @@ Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the s
 - **•••:** edit, cover photo, default awards, manage people, lock-screen countdown, archive, delete. Non-owners get only the countdown and archive.
 - **People** opens a sheet of joined and invited members; the count is joined members only. The awards count opens the awards sheet, or Default awards for the owner while locked.
 
-**Grid** (`capsuleMosaic.ts`) — repeats every nine tiles: large left + two small, three small, two small + large right. Leftovers are small, left-aligned. One block is one `FlatList` row. Locked capsules draw the same tiles with locks. "Newest", or a long-press on a tile, opens `MediaGallery`, a plain three-column grid.
+**Grid** (`capsuleMosaic.ts`) — repeats every nine tiles: large left + two small, three small, two small + large right. Leftovers are small, left-aligned. One block is one `FlatList` row. Locked capsules draw the same tiles with locks. A long-press on a tile opens `MediaGallery`, a plain three-column grid. Once opened, the "Newest" label switches the order to "Oldest" and back; the grid, gallery and viewer all use the `ordered` list, because they open photos by position.
 
 **Countdown** (`CapsuleCountdown`) — ticks per second under a day out, per minute beyond. With a `contribution_start_at` in the future it counts down to the start, then flips live to the unlock countdown.
 
