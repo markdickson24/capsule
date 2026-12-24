@@ -1,6 +1,6 @@
 # Groups rework
 
-Status: waiting for Mark's approval. Date: 2026-12-23.
+Status: approved by Mark on 2026-12-24. Date: 2026-12-23.
 Screens: https://www.figma.com/design/Jl4dbSimCVnKKjfuKHb5zl
 
 ## Intent
@@ -120,7 +120,7 @@ The first use is marketing on campus. Mark will put posters up in dorms ("Join t
 | `unlock-capsules`, `dispatch-contribution-activity`, `contribution-nudges` | the notification rules above |
 | `netlify/edge-functions` | `/g/*` page, same hardening as `/join/*` |
 
-The new `groups` columns must **not** be client-updatable: `groups` updates are granted column by column, so leaving them out of the grants is enough. `invite_code`, `member_limit`, `photo_limit` and `owner_early_look` need read access for members.
+The new `groups` columns must **not** be client-updatable. `groups` has a table-wide UPDATE grant in production today, so the migration has to revoke it and grant back only the columns the apps write. `invite_code`, `member_limit`, `photo_limit` and `owner_early_look` need read access for members.
 
 **Older app versions** can't open group links; the web page tells people to update. They still see each week as a normal group capsule. If the owner edits a schedule from an old version, its times would be saved in UTC, so dorm groups should only be edited from the new version.
 
