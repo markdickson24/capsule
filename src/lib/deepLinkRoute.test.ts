@@ -65,6 +65,12 @@ async function main() {
     'join/<id>',
   );
 
+  // The widgets' "Start a capsule" link. It takes no params, so any are ignored.
+  assert.deepEqual(parseDeepLink('capsule://create'), { kind: 'create' }, 'create');
+  assert.deepEqual(parseDeepLink('capsule://create?title=x'), { kind: 'create' }, 'create carries nothing from the query');
+  assert.equal(parseDeepLink('capsule://create/x'), null, 'create with an extra segment');
+  assert.equal(parseDeepLink('https://getcapsuleapp.com/create'), null, 'https create is not capsule://');
+
   // Non-capsule schemes, and look-alike schemes, must all be rejected.
   assert.equal(parseDeepLink('https://getcapsuleapp.com/join/x'), null, 'https is not capsule://');
   assert.equal(parseDeepLink('evil://reset-password?code=x'), null, 'evil scheme rejected');
