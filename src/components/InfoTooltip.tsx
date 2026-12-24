@@ -23,6 +23,8 @@ export default function InfoTooltip({ title, body, size = 17, color = '#555555' 
         hitSlop={10}
         activeOpacity={0.6}
         style={styles.trigger}
+        accessibilityRole="button"
+        accessibilityLabel={`About ${title}`}
       >
         <Ionicons name="information-circle-outline" size={size} color={color} />
       </TouchableOpacity>

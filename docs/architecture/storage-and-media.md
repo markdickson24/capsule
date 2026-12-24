@@ -119,8 +119,7 @@ incidentally gives web capsules with videos a real thumbnail for the first time.
 **Resize before upload:** `runTask`'s `prepareForUpload` step runs every photo
 (main + `altUri`) through `resizeForUpload()` (`src/lib/imageResize.ts`) before
 `uploadFile`. This is the one place all photo uploads converge — library
-picker, share-intent, and camera — so it's also where `CameraScreen.processPhoto`
-delegates to the same helper. `resizeForUpload` checks width via `Image.getSize`
+picker, share-intent, and camera. `resizeForUpload` checks width via `Image.getSize`
 (a header read, not a decode) and only resizes down to 1920px/compress 0.82 if
 the source is wider; it never upscales and is a no-op for already-camera-sized
 images. Without this, library-picked photos uploaded at full device

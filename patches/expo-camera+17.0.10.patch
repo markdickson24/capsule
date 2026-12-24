@@ -1,0 +1,205 @@
+diff --git a/node_modules/expo-camera/build/Camera.types.d.ts b/node_modules/expo-camera/build/Camera.types.d.ts
+index 639cebd..01c229c 100644
+--- a/node_modules/expo-camera/build/Camera.types.d.ts
++++ b/node_modules/expo-camera/build/Camera.types.d.ts
+@@ -198,6 +198,11 @@ export type AvailableLensesChangedListener = (event: {
+ }) => void;
+ export type AvailableLenses = {
+     lenses: string[];
++    /**
++     * Smallest `zoomFactor` the current camera supports (0.5 with an ultra-wide lens, otherwise 1).
++     * @platform ios
++     */
++    minZoomFactor?: number;
+ };
+ /**
+  * @hidden
+@@ -311,6 +316,11 @@ export type CameraViewProps = ViewProps & {
+      * @default 0
+      */
+     zoom?: number;
++    /**
++     * Real zoom factor, where `1` is the main lens. Overrides `zoom` on iOS; ignored elsewhere.
++     * @platform ios
++     */
++    zoomFactor?: number;
+     /**
+      * Used to select image or video output.
+      * @default 'picture'
+@@ -478,6 +488,7 @@ export type CameraNativeProps = {
+     autoFocus?: FocusMode;
+     mute?: boolean;
+     zoom?: number;
++    zoomFactor?: number;
+     ratio?: CameraRatio;
+     barcodeScannerSettings?: BarcodeSettings;
+     barcodeScannerEnabled?: boolean;
+diff --git a/node_modules/expo-camera/ios/CameraViewModule.swift b/node_modules/expo-camera/ios/CameraViewModule.swift
+index 6410204..1346472 100644
+--- a/node_modules/expo-camera/ios/CameraViewModule.swift
++++ b/node_modules/expo-camera/ios/CameraViewModule.swift
+@@ -138,6 +138,12 @@ public final class CameraViewModule: Module, ScannerResultHandler {
+         }
+       }
+ 
++      Prop("zoomFactor") { (view, zoomFactor: Double?) in
++        if view.zoomFactor != zoomFactor {
++          view.zoomFactor = zoomFactor
++        }
++      }
++
+       Prop("mode") { (view, mode: CameraMode?) in
+         if let mode, view.mode != mode {
+           view.mode = mode
+diff --git a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
+index dc2a548..b9af2f3 100644
+--- a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
++++ b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
+@@ -14,6 +14,7 @@ protocol CameraSessionManagerDelegate: AnyObject {
+   var torchEnabled: Bool { get }
+   var autoFocus: AVCaptureDevice.FocusMode { get }
+   var zoom: CGFloat { get }
++  var zoomFactor: Double? { get }
+   var onMountError: EventDispatcher { get }
+   var onCameraReady: EventDispatcher { get }
+   var permissionsManager: EXPermissionsInterface? { get }
+@@ -65,6 +66,7 @@ class CameraSessionManager: NSObject {
+         session.sessionPreset = .high
+       }
+     }
++    reapplyZoomFactor()
+ #endif
+   }
+ 
+@@ -84,10 +86,17 @@ class CameraSessionManager: NSObject {
+     if let selectedDevice {
+       addDevice(selectedDevice)
+     } else {
+-      let device = delegate.presetCamera == .back
++      var device = delegate.presetCamera == .back
+       ? deviceDiscovery.defaultBackCamera
+       : deviceDiscovery.defaultFrontCamera
+ 
++      // A combined camera zooms smoothly across the ultra-wide and main lenses.
++      if delegate.zoomFactor != nil && delegate.presetCamera == .back {
++        device = lenses.first { $0.deviceType == .builtInTripleCamera }
++        ?? lenses.first { $0.deviceType == .builtInDualWideCamera }
++        ?? device
++      }
++
+       if let device {
+         addDevice(device)
+       }
+@@ -197,13 +206,40 @@ class CameraSessionManager: NSObject {
+ 
+     do {
+       try device.lockForConfiguration()
+-      let minZoom = 1.0
+-      device.videoZoomFactor = minZoom * pow(device.activeFormat.videoMaxZoomFactor / minZoom, delegate.zoom)
++      defer { device.unlockForConfiguration() }
++      if let zoomFactor = delegate.zoomFactor {
++        let wanted = CGFloat(zoomFactor) * mainLensZoom(device)
++        device.videoZoomFactor = min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
++      } else {
++        let minZoom = 1.0
++        device.videoZoomFactor = minZoom * pow(device.activeFormat.videoMaxZoomFactor / minZoom, delegate.zoom)
++      }
+     } catch {
+       log.info("\(#function): \(error.localizedDescription)")
+     }
++  }
+ 
+-    device.unlockForConfiguration()
++  // Changing the preset or input resets videoZoomFactor, which on a combined camera is the ultra-wide.
++  private func reapplyZoomFactor() {
++    if delegate?.zoomFactor != nil {
++      updateZoom()
++    }
++  }
++
++  // Device zoom that shows the main lens at 1×.
++  private func mainLensZoom(_ device: AVCaptureDevice) -> CGFloat {
++    guard device.constituentDevices.contains(where: { $0.deviceType == .builtInUltraWideCamera }),
++      let first = device.virtualDeviceSwitchOverVideoZoomFactors.first else {
++      return 1
++    }
++    return CGFloat(truncating: first)
++  }
++
++  func getMinZoomFactor() -> Double? {
++    guard let device = captureDeviceInput?.device else {
++      return nil
++    }
++    return Double(device.minAvailableVideoZoomFactor / mainLensZoom(device))
+   }
+ 
+   func getAvailableLenses() -> [String] {
+@@ -296,9 +332,19 @@ class CameraSessionManager: NSObject {
+       return
+     }
+ 
++    // Same camera already attached: don't tear it down (mount, or a phone with no ultra-wide).
++    if delegate.zoomFactor != nil, let captureDeviceInput, captureDeviceInput.device == device,
++      session.inputs.contains(captureDeviceInput) {
++      updateZoom()
++      delegate.emitAvailableLenses()
++      return
++    }
++
+     session.beginConfiguration()
+     defer {
+       session.commitConfiguration()
++      reapplyZoomFactor()
++      enableTorch()
+       delegate.emitAvailableLenses()
+     }
+     if let captureDeviceInput {
+@@ -346,6 +392,7 @@ class CameraSessionManager: NSObject {
+     : delegate.pictureSize.toCapturePreset()
+ 
+     session.commitConfiguration()
++    reapplyZoomFactor()
+     addErrorNotification()
+     delegate.changePreviewOrientation()
+     delegate.barcodeScanner?.maybeStartBarcodeScanning()
+diff --git a/node_modules/expo-camera/ios/Current/CameraView.swift b/node_modules/expo-camera/ios/Current/CameraView.swift
+index b2e7f9e..6a55d9d 100644
+--- a/node_modules/expo-camera/ios/Current/CameraView.swift
++++ b/node_modules/expo-camera/ios/Current/CameraView.swift
+@@ -130,6 +130,20 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+     }
+   }
+ 
++  // 1 = the main lens. Overrides `zoom` when set.
++  var zoomFactor: Double? {
++    didSet {
++      // Turning it on or off changes which back camera is used.
++      if (oldValue == nil) != (zoomFactor == nil) {
++        sessionQueue.async {
++          self.sessionManager.updateDevice()
++        }
++      } else {
++        sessionManager.updateZoom()
++      }
++    }
++  }
++
+   // MARK: - Events
+ 
+   let onCameraReady = EventDispatcher()
+@@ -224,9 +238,13 @@ public class CameraView: ExpoView, EXAppLifecycleListener, EXCameraInterface, Ca
+       guard let self else {
+         return
+       }
+-      self.onAvailableLensesChanged([
++      var event: [String: Any] = [
+         "lenses": self.sessionManager.getAvailableLenses()
+-      ])
++      ]
++      if let minZoomFactor = self.sessionManager.getMinZoomFactor() {
++        event["minZoomFactor"] = minZoomFactor
++      }
++      self.onAvailableLensesChanged(event)
+     }
+   }
+ 

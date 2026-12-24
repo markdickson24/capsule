@@ -70,7 +70,7 @@ RootNavigator (App.tsx)
     Tabs (CustomTabBar)
       Home
       Create
-      Camera          ← large center button, translates up 10px
+      Camera          ← large center button, translates up 10px; full screen, no tab bar
       Notifications   ← labeled "Alerts"
       Profile
     CapsuleDetail     { capsuleId: string }
@@ -83,6 +83,8 @@ RootNavigator (App.tsx)
     Settings          (no params — accent color picker, animation: 'slide_from_bottom')
     Onboarding        (no params — 4-step flow, animation: 'fade')
 ```
+
+**The camera has no tab bar** (`CustomTabBar` returns null on `Camera`); its close button is the way out. `Tab.Navigator` has `backBehavior="history"`, so `goBack()` returns to the previously visited tab (this applies to Android's back button on every tab). Opening the camera from a capsule pushes a new `Tabs` whose history is only `Camera`, so `goBack()` pops back to the capsule. With nothing to go back to (e.g. onboarding's "Add the first photo"), close goes to `Home`.
 
 The `Create` tab is only a button: it opens the stack's `CreateCapsule` (`CreateScreen`), a full screen with no tab bar. It takes optional `{ presetTitle, presetDescription, groupId, groupUnlockHours, pendingMedia }`. `groupId` comes from the group page. `pendingMedia` is a `PendingMedia[]` from `PreviewScreen`, enqueued onto the background `uploadQueue` (see "Background Upload Queue") once the capsule exists, so failures show and can be retried. It is a card, not a modal, so `CapsuleMorph` can draw over it; its swipe back is off, because leaving with edits asks first (`ConfirmModal`).
 

@@ -6,7 +6,6 @@ import {
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,10 +20,9 @@ import { haptics } from '../../lib/haptics';
 import { reportError } from '../../lib/sentry';
 import { blockStore } from '../../lib/blocks';
 import { limitsForTier } from '../../lib/tierLimits';
-import { assetDurationMs } from '../../lib/mediaDuration';
+import { pickMedia } from '../../lib/pickMedia';
 import { proGateHit } from '../../lib/proGate';
 import { presentPaywall } from '../../lib/purchases';
-import { pickerErrorMessage, isICloudPickerError } from '../../lib/mediaErrors';
 import { exportCapsule, isExportSupported, ExportItem } from '../../lib/exportCapsule';
 import { mergeCapsuleUpdate } from '../../lib/mergeCapsuleUpdate';
 import { recordUnlockedView } from '../../lib/reviewPromptStore';
@@ -43,7 +41,7 @@ import { useCapsuleAwards } from '../../hooks/useCapsuleAwards';
 import { useTheme } from '../../context/ThemeContext';
 import { useTour, useTourTarget } from '../../context/TourContext';
 import { Capsule } from '../../types/database';
-import { AppStackParamList } from '../../types/navigation';
+import { AppStackParamList, PendingMedia } from '../../types/navigation';
 import { capsuleMorph } from '../../components/CapsuleMorph';
 import Enter, { Late } from '../../components/Enter';
 import RollingText from '../../components/RollingText';
@@ -857,12 +855,12 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   // Route picks through the same Preview carousel camera/share uploads use —
   // per-item captions and the shared resize pipeline. targetCapsuleId
   // preselects (not locks) this capsule. Videos are offered too (GAPS.md #1).
-  function goToPreview(assets: ImagePicker.ImagePickerAsset[]) {
-    if (assets.length === 0) return;
+  function goToPreview(media: PendingMedia[]) {
+    if (media.length === 0) return;
     // Pro gate: this screen only ever targets its own capsule, so the whole
     // batch is blocked up front. Keyed off the OWNER's tier — see proGateHit.
     const photoCap = limitsForTier(ownerTier).photosPerCapsule;
-    if (mediaCount + assets.length > photoCap) {
+    if (mediaCount + media.length > photoCap) {
       proGateHit({
         currentUserIsHost: isOwner,
         guestMessage: `This capsule is full — free capsules hold up to ${photoCap} photos.`,
@@ -872,44 +870,27 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       return;
     }
     navigation.navigate('Preview', {
-      media: assets.map(a => ({
-        uri: a.uri,
-        mediaType: a.type === 'video' ? ('video' as const) : ('photo' as const),
-        // Real picker mimeType, when present — lets uploadQueue derive a
-        // coherent storage-key extension/Content-Type.
-        mimeType: a.mimeType ?? undefined,
-        // Video length when known, so Preview can length-gate.
-        durationMs: a.type === 'video' ? assetDurationMs(a) : undefined,
-      })),
+      media,
       source: 'camera',
       targetCapsuleId: capsuleId,
     });
   }
 
   async function pickFromLibrary() {
-    // No permission prompt: launchImageLibraryAsync uses the iOS PHPicker (and the
-    // Android Photo Picker), which run out-of-process.
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    }).catch((err: unknown) => {
-      // iCloud-only items reject with PHPhotosErrorDomain 3164 when they can't
-      // be downloaded (REACT-NATIVE-3). Tell the user; only report the rest.
-      if (!isICloudPickerError(err)) reportError(err, { where: 'CapsuleDetail.pickFromLibrary' });
-      toast.error(pickerErrorMessage(err));
-      return null;
-    });
-    if (!result || result.canceled) return;
+    const media = await pickMedia('CapsuleDetail.pickFromLibrary');
     // Over-cap videos pass through to Preview, where the length gate + trim
     // sheet handle them.
-    goToPreview(result.assets);
+    if (media) goToPreview(media);
   }
 
   // "Open Camera" routes to the in-app camera (the product surface), with this
   // capsule preselected.
   function openInAppCamera() {
-    navigation.navigate('Tabs', { screen: 'Camera', params: { targetCapsuleId: capsuleId } });
+    navigation.navigate('Tabs', {
+      screen: 'Camera',
+      // The camera's list has no opened capsules, so it needs the name from here.
+      params: { targetCapsuleId: capsuleId, openedTitle: capsule?.status === 'unlocked' ? capsule.title : undefined },
+    });
   }
 
   function openInvite(qr: boolean) {

@@ -48,7 +48,8 @@ src/
                              # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
                              # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
                              # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
-    preview/                 # The Preview screen's parts: DestinationPill, CaptionPill, SheetButton, and its sheets
+    camera/                  # The camera's controls: GlassButton, ZoomStops, RecordShutter, LockTrack, CameraIcons
+    preview/                 # The Preview screen's parts: DestinationPill (also on the camera), CaptionPill, SheetButton, and its sheets
                              # (capsule picker, discard, video too long)
     entry/                   # Welcome, Log in, Sign up and Reset password: EntrySheet, EntryBackdrop, EntryField,
                              # EntryButton, AppleButton, and entryPhoto (the one swappable picture)
@@ -72,6 +73,7 @@ src/
   hooks/
     useAuth.ts              # Session listener, returns { session, loading, sessionKnown }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
+    useDestinations.ts      # Capsules a shot can go to, with counts (camera and Preview)
     useGroupPeople.ts       # A group's members with search, add and remove
     useKeyboardHeight.ts    # How much of the screen the keyboard covers
     usePeopleSearch.ts      # Debounced search of everyone by name (no self, no demo accounts)
@@ -124,6 +126,8 @@ src/
     joinPreview.ts          # Join card: capsule_join_preview row parsing, wording, card measurements
     joinCapsule.ts          # Preview fetch, the join write and the join-cover call
     previewDestination.ts   # Preview screen: destination wording and picker order
+    cameraControls.ts       # Pure: zoom stops, a shot's destination, pill wording, recording limit
+    pickMedia.ts            # Library picker → PendingMedia[] (camera and capsule screen)
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
