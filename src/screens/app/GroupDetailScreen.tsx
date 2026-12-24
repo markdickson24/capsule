@@ -27,10 +27,10 @@ import { DashedCard, FailedCard, LoadingCards, NudgeCard } from '../../component
 import { LockedCard, OpenedCard } from '../../components/group/GroupCapsuleCard';
 import {
   getGroup, getGroupMembers, deleteGroup, removeGroupMember,
-  unlockDurationLabel, GroupRow, GroupMemberProfile,
+  GroupRow, GroupMemberProfile,
 } from '../../lib/groups';
 import {
-  capsuleName, metaLine, nextCapsuleName, nextOccurrence, ownerFirst,
+  capsuleName, metaLine, nextCapsuleName, ownerFirst,
   timelineItems, TimelineCapsule, TimelineItem,
 } from '../../lib/groupTimeline';
 import { AppStackParamList } from '../../types/navigation';
@@ -79,7 +79,7 @@ export default function GroupDetailScreen() {
       // not yet accepted.
       const { data, error } = await supabase
         .from('capsules')
-        .select('id, title, status, unlock_at, unlock_mode, unlocked_at, contribution_start_at, created_at, owner_id, cover_key, group_id, capsule_members!inner(joined_at)')
+        .select('id, title, status, unlock_at, unlock_mode, unlocked_at, contribution_start_at, created_at, from_schedule, owner_id, cover_key, group_id, capsule_members!inner(joined_at)')
         .eq('group_id', groupId)
         .eq('capsule_members.user_id', session.user.id)
         .not('capsule_members.joined_at', 'is', null)
@@ -141,14 +141,16 @@ export default function GroupDetailScreen() {
   const items = timelineItems({
     capsules,
     group,
-    nextDate: nextOccurrence(group, now),
     now,
+    viewerJoinedAt: members?.find(m => m.user_id === userId)?.joined_at ?? null,
+    isOwner: isCreator,
+    ownerLapsed: false, // needs its card, which comes with the page redesign
     // The unfiltered roster: a group whose only other member is blocked isn't empty.
     showNudge: !!justCreated && !nudgeDismissed && members?.length === 1,
   });
   const hasDot = (item: TimelineItem<GroupCapsule>) => 'label' in item;
   const firstDot = items.findIndex(hasDot);
-  const lastDot = items.length - 1; // "Group made" always closes the list
+  const lastDot = items.length - 1; // "Group made" or "You joined" always closes the list
 
   function openCapsule(id: string, origin: MorphOrigin) {
     capsuleMorph.open(id, origin, fromCard => navigation.navigate('CapsuleDetail', { capsuleId: id, fromCard }));
@@ -161,7 +163,7 @@ export default function GroupDetailScreen() {
         return item.date ? (
           <DashedCard
             title={capsules?.length === 0 ? 'Your first capsule' : nextCapsuleName(item.date, g.recurrence_interval)}
-            line={`Starts by itself · stays locked ${unlockDurationLabel(g.unlock_duration_hours)}`}
+            line="Starts by itself"
           />
         ) : (
           <DashedCard
@@ -174,7 +176,7 @@ export default function GroupDetailScreen() {
       case 'capsule': {
         const props = {
           capsule: item.capsule,
-          name: capsuleName(item.capsule.title, g.name),
+          name: capsuleName(item.capsule.title, g.name, item.capsule.from_schedule),
           cover: covers[item.capsule.id],
           onPress: (origin: MorphOrigin) => openCapsule(item.capsule.id, origin),
         };
@@ -187,6 +189,8 @@ export default function GroupDetailScreen() {
       case 'empty':
         return <DashedCard title="No capsules yet" line="Start one to capture memories with this group." />;
       case 'made':
+      case 'joinedLater':
+      case 'lapsed':
         return null;
     }
   }

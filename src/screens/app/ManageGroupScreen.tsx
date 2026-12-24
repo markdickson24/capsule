@@ -8,9 +8,9 @@ import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import {
   getGroup, getGroupMembers, updateGroup, pauseGroupRecurrence, resumeGroupRecurrence,
-  anchorFromGroup, GroupMemberProfile,
+  GroupMemberProfile,
 } from '../../lib/groups';
-import { atLocalNoon, groupPatch, seedAnchor, ScheduleDraft } from '../../lib/groupSchedule';
+import { deviceTimeZone, editableSchedule, groupPatch, ScheduleDraft } from '../../lib/groupSchedule';
 import { ownerFirst } from '../../lib/groupTimeline';
 import { paletteFor } from '../../lib/homeCapsules';
 import type { RecurrenceInterval } from '../../lib/recurrence';
@@ -77,7 +77,7 @@ export default function ManageGroupScreen() {
       name: group.name,
       draft: {
         recurrence: group.recurrence_interval,
-        anchor: seedAnchor(anchorFromGroup(group), new Date()),
+        ...editableSchedule(group, deviceTimeZone(), new Date()),
         unlockDays: Math.max(1, Math.round(group.unlock_duration_hours / 24)),
         reminderLeadHours: group.reminder_lead_hours,
       },
@@ -186,7 +186,7 @@ export default function ManageGroupScreen() {
       return;
     }
     const back = recurrence === saved!.draft.recurrence;
-    setDraft({ ...draft, recurrence, anchor: back ? saved!.draft.anchor : atLocalNoon(draft.anchor, new Date()) });
+    setDraft({ ...draft, recurrence, anchor: back ? saved!.draft.anchor : draft.anchor });
   }
 
   return (

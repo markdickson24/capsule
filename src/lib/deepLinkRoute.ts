@@ -32,10 +32,14 @@ const SCHEME = 'capsule://';
 // string).
 const ID_PATTERN = /^[a-zA-Z0-9-]+$/;
 
+// Group invite codes, after lowercasing (the groups_invite_code_format check).
+const CODE_PATTERN = /^[a-z0-9-]{3,32}$/;
+
 export type DeepLinkRoute =
   | { kind: 'reset'; code: string | null }
   | { kind: 'open'; capsuleId: string; camera: boolean }
   | { kind: 'join'; capsuleId: string }
+  | { kind: 'group'; code: string }
   | { kind: 'create' };
 
 /**
@@ -140,6 +144,12 @@ export function parseDeepLink(url: string | null | undefined): DeepLinkRoute | n
       const capsuleId = segments[1];
       if (!ID_PATTERN.test(capsuleId)) return null;
       return { kind: 'join', capsuleId };
+    }
+    case 'group': {
+      if (segments.length !== 2) return null;
+      const code = segments[1].toLowerCase();
+      if (!CODE_PATTERN.test(code)) return null;
+      return { kind: 'group', code };
     }
     // The widgets' "Start a capsule" tap.
     case 'create': {

@@ -23,6 +23,19 @@ export function limitsForTier(tier: string | null | undefined): TierLimits {
   return TIER_LIMITS[tier as Tier] ?? TIER_LIMITS.free;
 }
 
+/** A capsule's limits: a group (a dorm) can raise people and items; the rest follows the tier. */
+export function limitsForCapsule(
+  tier: string | null | undefined,
+  group?: { member_limit: number | null; photo_limit: number | null } | null,
+): TierLimits {
+  const limits = limitsForTier(tier);
+  return {
+    ...limits,
+    membersPerCapsule: group?.member_limit ?? limits.membersPerCapsule,
+    photosPerCapsule: group?.photo_limit ?? limits.photosPerCapsule,
+  };
+}
+
 export function tierFromIsPro(isPro: boolean): Tier {
   return isPro ? 'pro' : 'free';
 }

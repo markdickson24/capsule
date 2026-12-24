@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {
   entitlementsResolved,
+  limitsForCapsule,
   limitsForTier,
   resolveIsPro,
   tierFromIsPro,
@@ -20,6 +21,15 @@ assert.deepEqual(limitsForTier(null), TIER_LIMITS.free);
 assert.deepEqual(limitsForTier('premium'), TIER_LIMITS.free);
 assert.equal(tierFromIsPro(true), 'pro');
 assert.equal(tierFromIsPro(false), 'free');
+
+// A dorm group raises people and items; everything else still follows the tier.
+assert.deepEqual(limitsForCapsule('pro', { member_limit: 200, photo_limit: 3000 }),
+  { ...TIER_LIMITS.pro, membersPerCapsule: 200, photosPerCapsule: 3000 });
+assert.deepEqual(limitsForCapsule('free', { member_limit: null, photo_limit: null }), TIER_LIMITS.free);
+assert.deepEqual(limitsForCapsule('free', { member_limit: 200, photo_limit: null }),
+  { ...TIER_LIMITS.free, membersPerCapsule: 200 });
+assert.deepEqual(limitsForCapsule('pro'), TIER_LIMITS.pro);
+assert.deepEqual(limitsForCapsule(null, null), TIER_LIMITS.free);
 
 // resolveIsPro: either source alone is sufficient. The two can legitimately
 // disagree — a server-granted tier has no RevenueCat purchase behind it, and a

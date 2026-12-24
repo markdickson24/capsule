@@ -10,7 +10,7 @@ import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { haptics } from '../../lib/haptics';
 import { createGroup } from '../../lib/groups';
-import { defaultAnchor, ScheduleDraft } from '../../lib/groupSchedule';
+import { defaultAnchor, deviceTimeZone, ScheduleDraft } from '../../lib/groupSchedule';
 import { NEW_GROUP_PALETTE } from '../../lib/homeCapsules';
 import { TIER_LIMITS } from '../../lib/tierLimits';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
@@ -42,7 +42,7 @@ export default function CreateGroupScreen() {
 
   const [name, setName] = useState('');
   const [draft, setDraft] = useState<ScheduleDraft>(() => ({
-    recurrence: 'manual', anchor: defaultAnchor(), unlockDays: 30, reminderLeadHours: 24,
+    recurrence: 'manual', anchor: defaultAnchor(), timeZone: deviceTimeZone(), unlockDays: 30, reminderLeadHours: 24,
   }));
   const [added, setAdded] = useState<CardPerson[]>([]);
   const [choosing, setChoosing] = useState(false);
@@ -78,6 +78,7 @@ export default function CreateGroupScreen() {
       memberIds: added.map(p => p.id),
       recurrence: draft.recurrence,
       anchor: repeats ? draft.anchor : undefined,
+      timeZone: draft.timeZone,
       unlockDurationHours: draft.unlockDays * 24,
       reminderLeadHours: repeats ? draft.reminderLeadHours : null,
     });
