@@ -46,7 +46,7 @@ Both are mounted in `RootNavigator` and take `userId`: **`undefined` = session n
 
 **An edited deadline reaches a running card** at the next pass (`ContentState.deadline` overrides the attribute). **`title`, `accentHex`, `gradient` and `windowStart` are attributes** and stay as started. On a cold launch a card can start with the default accent if `ThemeContext` hasn't loaded.
 
-**`staleDate` is the next moment the text changes** (the whole-day number dropping, else the deadline; `CapsuleTime.liveActivityStaleDate`). iOS re-renders then but **does not remove a stale card**. The view compares dates with now, never `context.isStale`. Once time is up it stays on screen until the next pass ends it:
+**`staleDate` is the next moment the text changes** (the whole-day number dropping, else the deadline; `CapsuleTime.liveActivityStaleDate`). iOS re-renders then but **does not remove a stale card**. The view compares dates with now, never `context.isStale`. In the iOS 26.2 simulator, iOS schedules this no sooner than two minutes after the card starts, so a test card with a 20 s deadline sits at 0:00: use at least 150 s. Once time is up it stays on screen until the next pass ends it:
 
 | Phase | When | Headline |
 |---|---|---|
