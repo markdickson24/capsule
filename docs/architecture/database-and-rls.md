@@ -44,7 +44,7 @@ The `contribution_start_at` half was added in `20260716120000_capsule_start_date
 
 **`friend_shared_capsules()`** (`20261221120000_profile_redesign.sql`) — `SECURITY INVOKER`, `authenticated` only. Per accepted friend: how many opened capsules you have both joined, and the newest `thumbnail_key` in them, skipping uploaders you blocked (the count doesn't skip them). Friends you share nothing with return no row. Test: `friendSharedCapsules.test.ts`.
 
-**`capsule_join_preview(p_capsule_id)`** — `SECURITY DEFINER`, `anon` + `authenticated` + `service_role`. What a non-member holding the id may see before joining; see [auth-and-navigation](auth-and-navigation.md), "QR scan-to-join". ⚠️ `20261223120000_join_preview_cover_and_date.sql` (date, mode, opened, has-cover; no cover path) is **not applied yet**. It drops and recreates the function, so it re-grants all three roles. Test: `joinPreviewMigration.test.ts`.
+**`capsule_join_preview(p_capsule_id)`** — `SECURITY DEFINER`, `anon` + `authenticated` + `service_role`. What a non-member holding the id may see before joining; see [auth-and-navigation](auth-and-navigation.md), "QR scan-to-join". `20261223120000_join_preview_cover_and_date.sql` added the date, mode, opened and has-cover fields (no cover path). ⚠️ It drops and recreates the function, so it re-grants all three roles. Test: `joinPreviewMigration.test.ts`.
 
 ## Database Schema
 
