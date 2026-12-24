@@ -76,3 +76,18 @@ test('each reload gets the full timeout', async () => {
   expect(result.current.load).toBe('error');
   jest.useRealTimers();
 });
+
+test('a target the known list lacks reloads from scratch', async () => {
+  const { result, rerender } = await renderHook(
+    ({ target }: { target?: string }) => useDestinations(target),
+    { initialProps: {} as { target?: string } },
+  );
+  await act(async () => { result.current.reload(); });
+  await reply(0, lake);
+  // Just created: not in the list on screen.
+  await rerender({ target: 'ski' });
+  await act(async () => { result.current.reload(); });
+  expect(result.current.load).toBe('loading');
+  await reply(1, lake, ski);
+  expect(result.current.load).toBe('ready');
+});

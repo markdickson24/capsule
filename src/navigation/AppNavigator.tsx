@@ -110,6 +110,9 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     return () => { active = false; unsubscribe(); };
   }, []);
 
+  // The camera is full screen; its close button is the way back.
+  if (state.routes[state.index].name === 'Camera') return null;
+
   return (
     <View style={[styles.wrapper, { paddingBottom: insets.bottom }]}>
       <View style={styles.bar}>
@@ -284,6 +287,8 @@ function TabNavigator() {
     <Animated.View ref={backdropRef} collapsable={false} style={backdropStyle}>
     <Tab.Navigator
       tabBar={props => <CustomTabBar {...props} />}
+      // So the camera's close button returns to the tab you came from.
+      backBehavior="history"
       screenOptions={{ headerShown: false }}
       screenLayout={({ route, navigation, children }) => {
         // Camera opens instantly: a moving preview costs shots.

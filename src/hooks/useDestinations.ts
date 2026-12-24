@@ -8,7 +8,9 @@ import { useLoadingTimeout } from './useLoadingTimeout';
 /**
  * The capsules a shot can go to, in picker order, with their media counts.
  * Loads only when `reload()` is called. A reload over a list that is already up
- * keeps that list on screen, and keeps it if the reload fails.
+ * keeps that list on screen, and keeps it if the reload fails, unless the list
+ * lacks `targetCapsuleId` (just created, or unlocked since): then it is out of
+ * date and loads afresh.
  */
 export function useDestinations(targetCapsuleId?: string, onLoaded?: (preselected: Set<string>) => void) {
   const [capsules, setCapsules] = useState<Destination[]>([]);
@@ -21,8 +23,8 @@ export function useDestinations(targetCapsuleId?: string, onLoaded?: (preselecte
   useEffect(() => () => { latest.current++; }, []);
 
   // `reload` is stable, so it reads these as they are when the answer arrives.
-  const current = useRef({ targetCapsuleId, onLoaded, load });
-  current.current = { targetCapsuleId, onLoaded, load };
+  const current = useRef({ targetCapsuleId, onLoaded, load, capsules });
+  current.current = { targetCapsuleId, onLoaded, load, capsules };
 
   // After the list is up: a count that fails is just left out.
   function loadCounts(list: Destination[], request: number) {
@@ -39,7 +41,8 @@ export function useDestinations(targetCapsuleId?: string, onLoaded?: (preselecte
 
   async function fetchCapsules() {
     const request = ++latest.current;
-    if (current.current.load !== 'ready') {
+    const { load, capsules, targetCapsuleId: target } = current.current;
+    if (load !== 'ready' || (target !== undefined && !capsules.some(c => c.id === target))) {
       // A request already waiting doesn't shorten this one's timeout.
       resetTimeout();
       setLoad('loading');

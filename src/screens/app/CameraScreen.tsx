@@ -1,18 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, PanResponder,
-  TouchableOpacity, Animated, Dimensions, Platform,
+  TouchableOpacity, Animated, Dimensions, StyleProp, ViewStyle, useWindowDimensions,
 } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { haptics } from '../../lib/haptics';
 import { useIsFocused, useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList, AppTabParamList } from '../../types/navigation';
 import { useTheme } from '../../context/ThemeContext';
 import InfoTooltip from '../../components/InfoTooltip';
+import GlassButton from '../../components/camera/GlassButton';
+import LockTrack from '../../components/camera/LockTrack';
+import RecordShutter from '../../components/camera/RecordShutter';
+import ZoomStops from '../../components/camera/ZoomStops';
+import { Dual, Flash, FlashOff, Flip, Split } from '../../components/camera/CameraIcons';
+import { Close, ImageIcon } from '../../components/capsule/CapsuleIcons';
+import CapsulePickerSheet from '../../components/preview/CapsulePickerSheet';
+import DestinationPill from '../../components/preview/DestinationPill';
+import { useDestinations } from '../../hooks/useDestinations';
+import { useEntitlements } from '../../hooks/useEntitlements';
+import { cameraPill, cameraTarget, clampZoom, recordLimit } from '../../lib/cameraControls';
+import { pickMedia } from '../../lib/pickMedia';
+import { sessionStore } from '../../lib/sessionStore';
 import { stitchVideos } from '../../../modules/expo-video-stitcher';
 import {
   DualCameraView,
@@ -24,10 +38,10 @@ import {
 type CameraMode = 'back' | 'front' | 'dual';
 
 // Live layout options for Dual mode, shown as a switcher over the dual preview.
-const DUAL_LAYOUTS: { value: DualCameraLayout; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { value: 'sideBySide', label: 'Split', icon: 'copy-outline' },
-  { value: 'pip', label: 'PiP', icon: 'albums-outline' },
-];
+const DUAL_LAYOUTS = [
+  { value: 'sideBySide', label: 'Split', Icon: Split },
+  { value: 'pip', label: 'PiP', Icon: Dual },
+] satisfies { value: DualCameraLayout; label: string; Icon: typeof Split }[];
 
 const CAMERA_COACH_SEEN_KEY = 'cap_camera_coach_seen';
 const CAMERA_CAPTURES_KEY = 'cap_camera_captures';
@@ -39,20 +53,17 @@ const HINT_HIDE_AFTER = 3;
 const MAX_RECORD_SECONDS = 120;
 const HOLD_THRESHOLD_MS = 300;
 const DOUBLE_TAP_MS = 300;
-// Snapchat-style drag-to-zoom: dragging up ~75% of the screen height covers the
-// full 1×–5× zoom range while recording.
+// Snapchat-style drag-to-zoom: dragging up ~75% of the screen height adds 4× of
+// zoom while recording.
 const ZOOM_DRAG_FACTOR = 0.75;
+const ZOOM_DRAG_RANGE = 4;
 // Slide the shutter right by this many px while recording to arm the hands-free lock.
 const LOCK_DRAG_X = 90;
 // Horizontal movement beyond this suppresses vertical zoom to prevent accidental zooming
 // while the finger starts a rightward lock-swipe.
 const LOCK_DEADZONE_X = 20;
 
-// Height of the custom tab bar on web (no safe area inset on web)
-const WEB_TAB_BAR_HEIGHT = 60;
-
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('screen');
-const SCREEN_RATIO = SCREEN_H / SCREEN_W;
+const { height: SCREEN_H } = Dimensions.get('screen');
 
 function getPinchDistance(touches: ArrayLike<{ pageX: number; pageY: number }>) {
   const t = Array.from(touches);
@@ -61,22 +72,54 @@ function getPinchDistance(touches: ArrayLike<{ pageX: number; pageY: number }>) 
   return Math.sqrt(dx * dx + dy * dy);
 }
 
+/** A control that keeps its space while hidden, so nothing around it moves. */
+function Slot({ hidden, style, children }: {
+  hidden: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  return (
+    <View
+      style={[style, hidden && styles.hidden]}
+      pointerEvents={hidden ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+    >
+      {children}
+    </View>
+  );
+}
+
 export default function CameraScreen() {
   const { accentColor, onAccentColor } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const route = useRoute<RouteProp<AppTabParamList, 'Camera'>>();
   const isFocused = useIsFocused();
-  // Set when CapsuleDetail's "Open Camera" routed here — threads through to
-  // Preview so that capsule arrives preselected. Read at capture time (before
-  // the blur below can clear it), cleared whenever the camera loses focus so
-  // a later direct tab visit doesn't stick to a stale capsule.
-  const targetCapsuleId = route.params?.targetCapsuleId;
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+
+  // The route param is the remembered destination: CapsuleDetail's "Open Camera"
+  // or the picker sheet sets it, and it lasts until the close button.
+  const remembered = route.params?.targetCapsuleId;
+  const { load, capsules, counts, reload } = useDestinations(remembered);
   useEffect(() => {
-    if (!isFocused && route.params?.targetCapsuleId) {
+    if (isFocused) reload();
+  }, [isFocused, reload]);
+  // Forget a remembered capsule that a loaded list doesn't have (unlocked since).
+  useEffect(() => {
+    if (load === 'ready' && remembered && !capsules.some(c => c.id === remembered)) {
       navigation.setParams({ targetCapsuleId: undefined } as any);
     }
+    // Not on `remembered`: a just-created capsule arrives over a list that doesn't have it yet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFocused]);
+  }, [load, capsules]);
+  const target = cameraTarget(remembered, load, capsules);
+  // goToPreview runs from long-lived closures (a recording can outlast many
+  // renders and a list load), so it reads the destination as it is by then.
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const [showPicker, setShowPicker] = useState(false);
+  const { isPro, loading: entitlementsLoading } = useEntitlements();
 
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
@@ -87,7 +130,10 @@ export default function CameraScreen() {
   const [capturing, setCapturing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
-  const [zoom, setZoom] = useState(0);
+  // Display factor: 1 is the main lens.
+  const [zoom, setZoom] = useState(1);
+  // Lowest factor the back camera reports; only iOS with an ultra-wide goes below 1.
+  const [backMinZoom, setBackMinZoom] = useState(1);
   // Hands-free lock: true once the user slides right and releases while recording.
   const [locked, setLocked] = useState(false);
   // lockArmed: finger has slid past LOCK_DRAG_X but hasn't released yet (shows affordance highlight).
@@ -122,12 +168,13 @@ export default function CameraScreen() {
       AsyncStorage.setItem(CAMERA_CAPTURES_KEY, String(next)).catch(() => {});
       return next;
     });
-    navigation.navigate('Preview', { ...params, targetCapsuleId });
+    navigation.navigate('Preview', { ...params, targetCapsuleId: targetRef.current });
   }
 
   // The single-camera CameraView only knows front/back; Dual swaps in DualCameraView.
   const facing: 'front' | 'back' = cameraMode === 'front' ? 'front' : 'back';
   const isDual = cameraMode === 'dual';
+  const minZoom = facing === 'back' ? backMinZoom : 1;
 
   const cameraRef = useRef<CameraView>(null);
   const dualRef = useRef<DualCameraViewRef>(null);
@@ -185,18 +232,17 @@ export default function CameraScreen() {
   const flipCameraRef = useRef<() => void>(() => {});
 
   // Zoom refs — used inside PanResponder closure (no re-render needed for raw tracking)
-  const zoomRef = useRef(0);
+  const zoomRef = useRef(1);
+  const minZoomRef = useRef(1);
+  minZoomRef.current = minZoom;
   const lastPinchDistance = useRef<number | null>(null);
   const isPinching = useRef(false);
   // Zoom level captured when the shutter is pressed, so drag-to-zoom is relative.
-  const dragStartZoom = useRef(0);
+  const dragStartZoom = useRef(1);
+  // True for a shutter touch that began while locked: it only stops the recording.
+  const stopTouch = useRef(false);
 
-  const shutterAnim = useRef(new Animated.Value(0)).current;
   const flashOpacity = useRef(new Animated.Value(0)).current;
-  const zoomOpacity = useRef(new Animated.Value(0)).current;
-  const zoomFadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Drives the lock-pill scale (0 = idle, 1 = armed/locked). Uses native driver.
-  const lockAnim = useRef(new Animated.Value(0)).current;
 
   // After facing changes (triggered by flipCameraDuringRecording), signal the
   // segment loop that the CameraView has re-rendered with the new camera.
@@ -210,32 +256,21 @@ export default function CameraScreen() {
     setTimeout(resolve, 400);
   }, [facing]);
 
-  function animateShutter(toValue: number) {
-    Animated.timing(shutterAnim, { toValue, duration: 150, useNativeDriver: false }).start();
-  }
-
-  // Apply a new zoom level (clamped 0–1) and flash the zoom badge. Only touches
-  // refs / stable setters / Animated values, so it's safe to call from the
-  // single-creation PanResponders without stale-closure risk.
-  function bumpZoom(target: number) {
-    const z = Math.min(1, Math.max(0, target));
+  // Clamp and apply a zoom factor. Only touches refs and stable setters, so it's
+  // safe to call from the single-creation PanResponders.
+  function applyZoom(factor: number) {
+    const z = clampZoom(factor, minZoomRef.current);
     zoomRef.current = z;
     setZoom(z);
-    zoomOpacity.setValue(1);
-    if (zoomFadeTimer.current) clearTimeout(zoomFadeTimer.current);
-    zoomFadeTimer.current = setTimeout(() => {
-      Animated.timing(zoomOpacity, { toValue: 0, duration: 400, useNativeDriver: true }).start();
-    }, 800);
   }
 
-  const innerSize = shutterAnim.interpolate({ inputRange: [0, 1], outputRange: [64, 26] });
-  const innerRadius = shutterAnim.interpolate({ inputRange: [0, 1], outputRange: [32, 6] });
-  const innerColor = shutterAnim.interpolate({
-    inputRange: [0, 1], outputRange: ['#FFFFFF', '#FF3B30'],
-  });
-  const outerBorderColor = shutterAnim.interpolate({
-    inputRange: [0, 1], outputRange: ['rgba(255,255,255,0.9)', '#FF3B30'],
-  });
+  // Every camera change goes through here: each camera starts again at 1×.
+  function changeCamera(next: CameraMode) {
+    setCameraMode(next);
+    zoomRef.current = 1;
+    dragStartZoom.current = 1;
+    setZoom(1);
+  }
 
   function triggerCaptureFlash() {
     flashOpacity.setValue(1);
@@ -295,7 +330,6 @@ export default function CameraScreen() {
     recordedMsRef.current = 0;
     setIsRecording(true);
     setRecordSeconds(0);
-    animateShutter(1);
     recordInterval.current = setInterval(() => {
       setRecordSeconds(s => {
         const next = s + 1;
@@ -387,7 +421,7 @@ export default function CameraScreen() {
       flipReadyRef.current = resolve;
     });
     cameraRef.current?.stopRecording(); // current recordAsync resolves → segment saved
-    setCameraMode(m => (m === 'back' ? 'front' : 'back'));
+    changeCamera(facingRef.current === 'back' ? 'front' : 'back');
     haptics.light();
   }
 
@@ -405,7 +439,6 @@ export default function CameraScreen() {
     recordSecondsRef.current = 0;
     setIsRecording(true);
     setRecordSeconds(0);
-    animateShutter(1);
     recordInterval.current = setInterval(() => {
       setRecordSeconds(s => {
         const next = s + 1;
@@ -432,7 +465,7 @@ export default function CameraScreen() {
 
   // Called when the user taps the shutter while recording is locked hands-free.
   function handleLockedStop() {
-    if (isDual) stopDualRecording();
+    if (isDualRef.current) stopDualRecording();
     else stopRecording();
   }
 
@@ -478,8 +511,6 @@ export default function CameraScreen() {
     setLocked(false);
     setLockArmed(false);
     setRecordSeconds(0);
-    animateShutter(0);
-    Animated.timing(lockAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start();
     if (recordInterval.current) { clearInterval(recordInterval.current); recordInterval.current = null; }
     if (maxDurationTimer.current) { clearTimeout(maxDurationTimer.current); maxDurationTimer.current = null; }
   }
@@ -508,7 +539,23 @@ export default function CameraScreen() {
 
   function toggleDual() {
     setDualError(null);
-    setCameraMode(m => (m === 'dual' ? 'back' : 'dual'));
+    changeCamera(isDual ? 'back' : 'dual');
+  }
+
+  function flipCamera() {
+    if (isRecording) flipCameraDuringRecording();
+    else changeCamera(facing === 'back' ? 'front' : 'back');
+  }
+
+  function close() {
+    navigation.setParams({ targetCapsuleId: undefined } as any);
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Tabs', { screen: 'Home' });
+  }
+
+  async function pickFromLibrary() {
+    const media = await pickMedia('Camera.pickFromLibrary');
+    if (media) navigation.navigate('Preview', { media, source: 'camera', targetCapsuleId: targetRef.current });
   }
 
   // Handles both pinch-to-zoom and double-tap-to-flip on the viewfinder.
@@ -532,8 +579,7 @@ export default function CameraScreen() {
         isPinching.current = true;
         const dist = getPinchDistance(touches);
         if (lastPinchDistance.current !== null) {
-          const delta = (dist - lastPinchDistance.current) / 250;
-          bumpZoom(zoomRef.current + delta);
+          applyZoom(zoomRef.current * (dist / lastPinchDistance.current));
         }
         lastPinchDistance.current = dist;
       }
@@ -554,7 +600,7 @@ export default function CameraScreen() {
             // During recording, double-tap flips the camera mid-segment.
             flipCameraRef.current();
           } else {
-            setCameraMode(m => (m === 'back' ? 'front' : 'back'));
+            changeCamera(facingRef.current === 'back' ? 'front' : 'back');
           }
           lastTapRef.current = 0;
         } else {
@@ -570,23 +616,27 @@ export default function CameraScreen() {
   const onPressOutRef = useRef(onPressOut);
   onPressInRef.current = onPressIn;
   onPressOutRef.current = onPressOut;
+  const lockedStopRef = useRef(handleLockedStop);
+  lockedStopRef.current = handleLockedStop;
   flipCameraRef.current = flipCameraDuringRecording;
 
   // Shutter gesture: press/hold drives photo vs. video (via onPressIn/onPressOut),
-  // dragging up/down while recording zooms in/out (Snapchat-style, 1×–5× over 75% screen),
+  // dragging up/down while recording zooms in/out (Snapchat-style),
   // and dragging right ≥ LOCK_DRAG_X arms the hands-free lock — releasing while armed
-  // locks recording instead of stopping it.
+  // locks recording instead of stopping it. Once locked, a tap stops it.
   const shutterResponder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: () => {
+      stopTouch.current = lockedRef.current;
+      if (stopTouch.current) return;
       dragStartZoom.current = zoomRef.current;
       willLockRef.current = false;
       hasFiredLockHapticRef.current = false;
       onPressInRef.current();
     },
     onPanResponderMove: (_e, gesture) => {
-      if (!isRecordingRef.current) return;
+      if (stopTouch.current || !isRecordingRef.current) return;
       // Horizontal right: arm / disarm the lock affordance.
       if (gesture.dx >= LOCK_DRAG_X) {
         if (!willLockRef.current) {
@@ -596,23 +646,23 @@ export default function CameraScreen() {
             hasFiredLockHapticRef.current = true;
             haptics.selection();
           }
-          Animated.timing(lockAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
         }
       } else {
         if (willLockRef.current) {
           willLockRef.current = false;
           setLockArmed(false);
-          Animated.timing(lockAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start();
         }
         // Vertical drag = zoom, but only when the finger hasn't moved noticeably
         // rightward — prevents accidental zoom while starting a lock swipe.
         if (gesture.dx < LOCK_DEADZONE_X) {
-          bumpZoom(dragStartZoom.current - gesture.dy / (SCREEN_H * ZOOM_DRAG_FACTOR));
+          applyZoom(dragStartZoom.current - (gesture.dy / (SCREEN_H * ZOOM_DRAG_FACTOR)) * ZOOM_DRAG_RANGE);
         }
       }
     },
     onPanResponderRelease: () => {
-      if (isRecordingRef.current && willLockRef.current) {
+      if (stopTouch.current) {
+        lockedStopRef.current();
+      } else if (isRecordingRef.current && willLockRef.current) {
         // Commit the lock: keep recording, switch to hands-free mode.
         lockedRef.current = true;
         setLocked(true);
@@ -620,65 +670,225 @@ export default function CameraScreen() {
         setLockArmed(false);
         hasFiredLockHapticRef.current = false;
         haptics.success();
-        // lockAnim stays at 1 (locked indicator remains highlighted).
       } else {
         onPressOutRef.current();
       }
     },
-    onPanResponderTerminate: () => { onPressOutRef.current(); },
+    onPanResponderTerminate: () => { if (!stopTouch.current) onPressOutRef.current(); },
   })).current;
 
   if (!cameraPermission) return <View style={styles.container} />;
 
+  const closeButton = (
+    <GlassButton label="Close camera" onPress={close}>
+      <Close size={24} color="#FFFFFF" />
+    </GlassButton>
+  );
+
   if (!cameraPermission.granted) {
     return (
-      <SafeAreaView style={styles.permContainer}>
+      <View style={styles.permContainer}>
+        <View style={[styles.permClose, { top: insets.top + 12 }]}>{closeButton}</View>
         <Ionicons name="camera-outline" size={52} color={accentColor} />
         <Text style={styles.permTitle}>Camera access needed</Text>
         <Text style={styles.permSubtext}>Allow Capsule to use your camera</Text>
         <TouchableOpacity style={[styles.permBtn, { backgroundColor: accentColor }]} onPress={requestCameraPermission}>
           <Text style={[styles.permBtnText, { color: onAccentColor }]}>Grant Access</Text>
         </TouchableOpacity>
-      </SafeAreaView>
+      </View>
     );
   }
 
   const formatTime = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
-  const zoomDisplay = `${(zoom * 4 + 1).toFixed(1)}×`;
+  const chosen = capsules.find(c => c.id === target);
+  const limit = recordLimit(chosen, sessionStore.get()?.user.id, isPro, entitlementsLoading);
+  const pill = cameraPill(target, load, capsules, target ? counts[target] : undefined, Date.now());
+  const noCapsules = load === 'ready' && capsules.length === 0;
+  const flashHidden = isDual || (isRecording && facing === 'front');
+
+  function onPillPress() {
+    if (load === 'error') reload();
+    else if (noCapsules) navigation.navigate('CreateCapsule');
+    else if (load === 'ready') setShowPicker(true);
+  }
+
+  function chooseCapsule(id: string) {
+    if (id !== target) navigation.setParams({ targetCapsuleId: id } as any);
+    setShowPicker(false);
+  }
 
   return (
-    <View style={styles.container}>
-      {isFocused && !isDual && (
-        <CameraView
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing={facing}
-          flash={flash}
-          mode="video"
-          zoom={zoom}
-          mirror={facing === 'front'}
-        />
-      )}
-      {isFocused && isDual && (
-        <DualCameraView
-          ref={dualRef}
-          style={StyleSheet.absoluteFill}
-          layout={dualLayout}
-          mirrorFront
-          onInitError={(e) => {
-            // Hardware/permission failure — fall back to the single back camera.
-            setDualError(e.nativeEvent.message);
-            setCameraMode('back');
-          }}
-        />
-      )}
+    <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom || 16 }]}>
+      <View style={[styles.card, { maxHeight: (width * 16) / 9 }]}>
+        {isFocused && !isDual && (
+          <CameraView
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing={facing}
+            flash={flash}
+            enableTorch={flash === 'on' && isRecording && facing === 'back'}
+            mode="video"
+            // iOS takes the real factor; Android and web only know 0–1.
+            zoomFactor={zoom}
+            zoom={Math.max(0, (zoom - 1) / 4)}
+            onAvailableLensesChanged={({ minZoomFactor }) => {
+              if (minZoomFactor !== undefined) setBackMinZoom(minZoomFactor);
+            }}
+            mirror={facing === 'front'}
+          />
+        )}
+        {isFocused && isDual && (
+          <DualCameraView
+            ref={dualRef}
+            style={StyleSheet.absoluteFill}
+            layout={dualLayout}
+            mirrorFront
+            onInitError={(e) => {
+              // Hardware/permission failure — fall back to the single back camera.
+              setDualError(e.nativeEvent.message);
+              changeCamera('back');
+            }}
+          />
+        )}
+
+        <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.55)', 'transparent']} style={styles.topScrim} />
+        <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,0.62)']} style={styles.bottomScrim} />
+
+        {/* Viewfinder, under the controls — double-tap flips camera (single) or view format (dual); pinch zooms (single only) */}
+        <View style={StyleSheet.absoluteFill} {...viewfinderResponder.panHandlers} />
+
+        <View style={styles.topBar} pointerEvents="box-none">
+          <Slot hidden={isRecording}>{closeButton}</Slot>
+          <View style={styles.topCentre} pointerEvents="box-none">
+            {isRecording ? (
+              <View style={styles.timer}>
+                <View style={styles.timerDot} />
+                <Text style={styles.timerText} maxFontSizeMultiplier={1.3}>
+                  {formatTime(recordSeconds)}
+                  <Text style={styles.timerLimit}> / {formatTime(limit)}</Text>
+                </Text>
+              </View>
+            ) : (
+              <DestinationPill
+                glass
+                title={pill.title}
+                sub={pill.sub}
+                loading={load === 'loading'}
+                badge={noCapsules ? 'none' : load === 'error' || !target ? 'muted' : 'lock'}
+                chevron={load === 'ready' && !noCapsules}
+                // Clear of the 44pt button and its margin on each side.
+                maxWidth={width - 2 * 72}
+                onPress={onPillPress}
+              />
+            )}
+          </View>
+          <Slot hidden={flashHidden}>
+            <GlassButton
+              label={flash === 'on' ? 'Turn flash off' : 'Turn flash on'}
+              onPress={() => setFlash(f => f === 'off' ? 'on' : 'off')}
+            >
+              {flash === 'on' ? <Flash size={24} /> : <FlashOff size={24} />}
+            </GlassButton>
+          </Slot>
+        </View>
+
+        {/* Single Dual-camera toggle (only where multi-cam is supported) */}
+        {isDualCameraSupported && (
+          <Slot hidden={isRecording} style={styles.dualRow}>
+            <InfoTooltip
+              title="Dual Camera"
+              body={"Captures front and back cameras at the same time — like BeReal or Snapchat's dual-lens mode.\n\nSide-by-side shows both feeds next to each other. PiP (picture-in-picture) puts the front camera in a small bubble over the back camera.\n\nIn PiP mode, tap the swap icon in preview to flip which camera is the main view."}
+              size={16}
+              color="rgba(255,255,255,0.5)"
+            />
+            <GlassButton label={isDual ? 'Turn Dual camera off' : 'Turn Dual camera on'} active={isDual} onPress={toggleDual}>
+              <Dual size={24} color={isDual ? onAccentColor : '#FFFFFF'} />
+            </GlassButton>
+          </Slot>
+        )}
+
+        <View style={styles.bottom} pointerEvents="box-none">
+          {dualError && <Text style={styles.dualError}>{dualError}</Text>}
+
+          {isDual ? (
+            /* Live layout switcher — disabled during recording */
+            <View
+              style={[styles.layoutSwitch, isRecording && { opacity: 0.35 }]}
+              pointerEvents={isRecording ? 'none' : 'auto'}
+            >
+              {DUAL_LAYOUTS.map(({ value, label, Icon }) => {
+                const active = value === dualLayout;
+                const color = active ? onAccentColor : '#FFFFFF';
+                return (
+                  <TouchableOpacity
+                    key={value}
+                    style={[styles.layoutOption, active && { backgroundColor: accentColor }]}
+                    activeOpacity={0.85}
+                    disabled={isRecording}
+                    onPress={() => setDualLayout(value)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Icon size={16} color={color} />
+                    <Text style={[styles.layoutOptionLabel, { color }]} maxFontSizeMultiplier={1.2}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : (
+            <ZoomStops zoom={zoom} min={minZoom} onChange={applyZoom} />
+          )}
+
+          <View style={styles.shutterRow} pointerEvents="box-none">
+            {/* One wrapper in every state, so the recording ring never remounts. */}
+            <View
+              {...shutterResponder.panHandlers}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={locked ? 'Stop recording' : 'Shutter — tap for photo, hold for video'}
+            >
+              <RecordShutter
+                state={!isRecording ? 'idle' : locked ? 'locked' : 'recording'}
+                seconds={recordSeconds}
+                limit={limit}
+              />
+            </View>
+            {isRecording && (
+              <View style={styles.lockTrack}>
+                <LockTrack armed={lockArmed} locked={locked} />
+              </View>
+            )}
+          </View>
+
+          <Text style={styles.hint} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            {isRecording
+              ? (locked ? 'Hands-free · Tap to stop' : 'Slide right to lock · Release to stop')
+              // Idle hint retires after a few captures; a space keeps the row
+              // height stable so the shutter doesn't jump when it goes.
+              : captureCount >= HINT_HIDE_AFTER ? ' '
+                : isDual ? 'Double-tap to swap views' : 'Tap for photo · Hold for video'}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.belowCard}>
+        <Slot hidden={isRecording}>
+          <GlassButton label="Choose from library" style={styles.solidButton} onPress={pickFromLibrary}>
+            <ImageIcon size={24} color="#FFFFFF" />
+          </GlassButton>
+        </Slot>
+        <Slot hidden={isDual}>
+          <GlassButton label="Flip camera" style={styles.solidButton} onPress={flipCamera}>
+            <Flip size={24} />
+          </GlassButton>
+        </Slot>
+      </View>
 
       {/* White flash on capture */}
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.captureFlash, { opacity: flashOpacity }]}
       />
-
 
       {/* First-run gesture coach — tap anywhere to dismiss, shown once per install. */}
       {showCoach && (
@@ -696,171 +906,23 @@ export default function CameraScreen() {
         </TouchableOpacity>
       )}
 
-      <SafeAreaView edges={['top', 'bottom']} style={styles.layout}>
-        {/* Top bar */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => setFlash(f => f === 'off' ? 'on' : 'off')}
-            accessibilityRole="button"
-            accessibilityLabel={flash === 'on' ? 'Turn flash off' : 'Turn flash on'}
-          >
-            <Ionicons name={flash === 'on' ? 'flash-outline' : 'flash-off-outline'} size={26} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          {isRecording ? (
-            <View style={styles.recBadge}>
-              <View style={styles.recDot} />
-              <Text style={styles.recTime}>{formatTime(recordSeconds)}</Text>
-            </View>
-          ) : (
-            <Text style={styles.doubleTapHint}>{isDual ? 'Double tap to switch view' : 'Double tap to flip'}</Text>
-          )}
-
-          {isDual ? (
-            <View style={styles.iconBtn} />
-          ) : (
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={() => {
-                if (isRecording) flipCameraDuringRecording();
-                else setCameraMode(m => (m === 'back' ? 'front' : 'back'));
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Flip camera"
-            >
-              <Ionicons name="camera-reverse-outline" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Single Dual-camera toggle (only where multi-cam is supported) */}
-        {isDualCameraSupported && (
-          <View style={styles.modeDropdown}>
-            <TouchableOpacity
-              style={[styles.modeChip, isDual && { backgroundColor: accentColor }]}
-              activeOpacity={0.8}
-              onPress={toggleDual}
-            >
-              <Ionicons name="copy-outline" size={18} color={isDual ? onAccentColor : '#FFFFFF'} />
-              <Text style={[styles.modeChipLabel, isDual && { color: onAccentColor }]}>{isDual ? 'Dual on' : 'Dual'}</Text>
-            </TouchableOpacity>
-            <InfoTooltip
-              title="Dual Camera"
-              body={"Captures front and back cameras at the same time — like BeReal or Snapchat's dual-lens mode.\n\nSide-by-side shows both feeds next to each other. PiP (picture-in-picture) puts the front camera in a small bubble over the back camera.\n\nIn PiP mode, tap the swap icon in preview to flip which camera is the main view."}
-              size={16}
-              color="rgba(255,255,255,0.5)"
-            />
-          </View>
-        )}
-
-        {/* Viewfinder — double-tap flips camera (single) or view format (dual); pinch zooms (single only) */}
-        <View style={styles.viewfinder} {...viewfinderResponder.panHandlers}>
-          {!isDual && (
-            <Animated.View style={[styles.zoomBadge, { opacity: zoomOpacity }]}>
-              <Text style={styles.zoomText}>{zoomDisplay}</Text>
-            </Animated.View>
-          )}
-
-          {/* Live layout switcher (Dual mode only) — disabled during recording */}
-          {isDual && (
-            <View style={[styles.layoutSwitch, isRecording && { opacity: 0.35 }]}
-                  pointerEvents={isRecording ? 'none' : 'auto'}>
-              {DUAL_LAYOUTS.map(({ value, label, icon }) => {
-                const active = value === dualLayout;
-                return (
-                  <TouchableOpacity
-                    key={value}
-                    style={[styles.layoutOption, active && { backgroundColor: accentColor }]}
-                    activeOpacity={0.85}
-                    onPress={() => setDualLayout(value)}
-                  >
-                    <Ionicons name={icon} size={16} color={active ? onAccentColor : '#FFFFFF'} />
-                    <Text style={[styles.layoutOptionLabel, active && { color: onAccentColor }]}>{label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-        </View>
-
-        {/* Bottom shutter — extra padding on web so it clears the tab bar */}
-        <View style={[styles.bottomBar, Platform.OS === 'web' && styles.bottomBarWeb]}>
-          {dualError && <Text style={styles.dualError}>{dualError}</Text>}
-          <Text style={styles.hint}>
-            {isRecording
-              ? (locked ? 'Tap to stop · Locked' : 'Release to stop · Slide ▶ to lock')
-              // Idle hint retires after a few captures; a space keeps the row
-              // height stable so the shutter doesn't jump when it goes.
-              : (captureCount < HINT_HIDE_AFTER ? 'Tap for photo · Hold for video' : ' ')}
-          </Text>
-
-          {/* Shutter row: spacer | shutter | lock pill (spacer keeps shutter centred) */}
-          <View style={styles.shutterRow}>
-            {/* Left spacer mirrors lock pill width to keep shutter centred */}
-            <View style={styles.lockPillSpace} />
-
-            {locked ? (
-              /* Locked: tap the red stop button to end recording */
-              <TouchableOpacity
-                onPress={handleLockedStop}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Stop recording"
-              >
-                <View style={[styles.shutterOuter, { borderColor: '#FF3B30' }]}>
-                  <View style={styles.stopSquare} />
-                </View>
-              </TouchableOpacity>
-            ) : (
-              <View
-                {...shutterResponder.panHandlers}
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel="Shutter — tap for photo, hold for video"
-              >
-                <Animated.View style={[styles.shutterOuter, { borderColor: outerBorderColor }]}>
-                  <Animated.View
-                    style={[styles.shutterInner, {
-                      width: innerSize, height: innerSize,
-                      borderRadius: innerRadius, backgroundColor: innerColor,
-                    }]}
-                  />
-                </Animated.View>
-              </View>
-            )}
-
-            {/* Right: lock pill — shown while recording (armed highlight or locked state) */}
-            {isRecording ? (
-              <Animated.View
-                style={[
-                  styles.lockPill,
-                  {
-                    backgroundColor: locked || lockArmed ? accentColor : 'rgba(255,255,255,0.15)',
-                    transform: [{ scale: lockAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
-                  },
-                ]}
-                accessible
-                accessibilityLabel={locked ? 'Recording locked' : lockArmed ? 'Slide to lock — release to lock recording' : 'Slide shutter right to record hands-free'}
-              >
-                <Ionicons
-                  name={locked || lockArmed ? 'lock-closed' : 'lock-open-outline'}
-                  size={20}
-                  color="#FFFFFF"
-                />
-              </Animated.View>
-            ) : (
-              <View style={styles.lockPillSpace} />
-            )}
-          </View>
-        </View>
-      </SafeAreaView>
+      <CapsulePickerSheet
+        visible={showPicker}
+        capsules={capsules}
+        counts={counts}
+        selected={new Set(target ? [target] : [])}
+        newSub="Your shots can go in once it’s made"
+        onToggle={chooseCapsule}
+        onNew={() => navigation.navigate('CreateCapsule')}
+        onClose={() => setShowPicker(false)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000000' },
+  container: { flex: 1, backgroundColor: '#0A0A0A' },
+  card: { flex: 1, borderRadius: 28, overflow: 'hidden', backgroundColor: '#000000' },
   captureFlash: { backgroundColor: '#FFFFFF' },
   coachOverlay: {
     backgroundColor: 'rgba(0,0,0,0.7)',
@@ -871,11 +933,11 @@ const styles = StyleSheet.create({
   coachCard: { alignItems: 'center', gap: 12, paddingHorizontal: 32 },
   coachLine: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
   coachDismiss: { color: 'rgba(255,255,255,0.6)', fontSize: 14, marginTop: 16 },
-  layout: { flex: 1 },
   permContainer: {
     flex: 1, backgroundColor: '#0A0A0A',
     justifyContent: 'center', alignItems: 'center', gap: 12, paddingHorizontal: 40,
   },
+  permClose: { position: 'absolute', left: 16 },
   permTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
   permSubtext: { fontSize: 15, color: '#888888', textAlign: 'center' },
   permBtn: {
@@ -883,68 +945,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32, paddingVertical: 14,
   },
   permBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  hidden: { opacity: 0 },
+  topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: 150 },
+  bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 280 },
   topBar: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8,
+    position: 'absolute', top: 12, left: 16, right: 16, height: 44,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
   },
-  iconBtn: { padding: 10 },
-  doubleTapHint: { color: 'rgba(255,255,255,0.45)', fontSize: 12 },
-  modeDropdown: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 4 },
-  modeChip: {
+  topCentre: { flex: 1, alignItems: 'center' },
+  timer: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 8,
+    backgroundColor: '#FF3B30', borderRadius: 18,
+    paddingVertical: 8, paddingLeft: 12, paddingRight: 14,
   },
-  modeChipLabel: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  modeMenu: {
-    marginTop: 6, backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 10,
-    paddingVertical: 4, overflow: 'hidden',
-  },
-  modeItem: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingHorizontal: 12, paddingVertical: 9,
-  },
-  modeItemActive: { backgroundColor: 'rgba(255,255,255,0.08)' },
-  modeItemLabel: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  dualError: { color: '#FF3B30', fontSize: 12, textAlign: 'center', paddingHorizontal: 24 },
-  recBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12,
-    paddingHorizontal: 12, paddingVertical: 5,
-  },
-  recDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF3B30' },
-  recTime: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  viewfinder: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 16 },
+  timerDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FFFFFF' },
+  timerText: { color: '#FFFFFF', fontWeight: '600', fontSize: 15, fontVariant: ['tabular-nums'] },
+  timerLimit: { color: 'rgba(255,255,255,0.7)', fontWeight: '400' },
+  dualRow: { position: 'absolute', top: 68, right: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 36, alignItems: 'center' },
+  dualError: { color: '#FF3B30', fontSize: 12, textAlign: 'center', paddingHorizontal: 24, marginBottom: 8 },
   layoutSwitch: {
-    flexDirection: 'row', gap: 6, backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 14, padding: 4,
+    flexDirection: 'row', gap: 2, padding: 4,
+    borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.32)',
   },
   layoutOption: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10,
+    height: 36, borderRadius: 18, paddingLeft: 12, paddingRight: 14,
   },
-  layoutOptionLabel: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  zoomBadge: {
-    backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 5,
-  },
-  zoomText: { color: '#FFFFFF', fontWeight: '600', fontSize: 15, letterSpacing: 0.5 },
-  bottomBar: { alignItems: 'center', gap: 16, paddingVertical: 16 },
-  bottomBarWeb: { paddingBottom: 16 + WEB_TAB_BAR_HEIGHT },
-  hint: { color: 'rgba(255,255,255,0.65)', fontSize: 13 },
+  layoutOptionLabel: { fontWeight: '600', fontSize: 13 },
   shutterRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    alignSelf: 'stretch', height: 96, marginTop: 24, marginBottom: 8,
+    alignItems: 'center', justifyContent: 'center',
   },
-  shutterOuter: {
-    width: 84, height: 84, borderRadius: 42,
-    borderWidth: 4, justifyContent: 'center', alignItems: 'center',
+  // Centred on the shutter: (96 - 44) / 2.
+  lockTrack: { position: 'absolute', right: 20, top: 26 },
+  hint: { color: 'rgba(255,255,255,0.78)', fontSize: 13, fontWeight: '500', lineHeight: 16 },
+  belowCard: {
+    height: 44, marginTop: 18, paddingHorizontal: 24,
+    flexDirection: 'row', justifyContent: 'space-between',
   },
-  shutterInner: { backgroundColor: '#FFFFFF' },
-  stopSquare: { width: 28, height: 28, borderRadius: 6, backgroundColor: '#FF3B30' },
-  lockPill: {
-    width: 48, height: 48, borderRadius: 24,
-    marginLeft: 18,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  lockPillSpace: { width: 48 + 18, height: 48 }, // matches lockPill + marginLeft
+  solidButton: { backgroundColor: '#1A1A1A', borderColor: '#2A2A2A' },
 });
