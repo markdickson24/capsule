@@ -92,6 +92,16 @@ runtime off-thread)`. Current patches:
   expo/expo#44606) — when bumping React Native, check whether the void path
   got the `isSync`-gated treatment and drop the patch only if it did.
 
+- **`expo-camera+17.0.10.patch`** (iOS) — stock `zoom` is an exponential 0–1
+  value on the wide-angle camera, so it can't express "2×" or reach 0.5×. Adds a
+  `zoomFactor` prop (1 = main lens) that overrides `zoom` and, on the back
+  camera, selects the triple or dual-wide camera where there is one;
+  `onAvailableLensesChanged` also reports `minZoomFactor`. The factor is
+  reapplied after preset and input changes, which reset a combined camera to the
+  ultra-wide, and the torch is re-enabled after a camera swap. Without
+  `zoomFactor` (the QR scanner) zoom works as before; Android and web ignore it.
+  Also patches the types. Re-check when bumping `expo-camera`.
+
 ---
 
 ## Environment
