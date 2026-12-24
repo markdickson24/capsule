@@ -18,7 +18,7 @@ import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { haptics } from '../../lib/haptics';
 import { blockStore } from '../../lib/blocks';
-import { shouldMountVideoPlayer } from '../../lib/viewerWindow';
+import { mountedSlides, shouldMountVideoPlayer } from '../../lib/viewerWindow';
 import { viewerClaimsTouch } from '../../lib/viewerGestures';
 import { clampPan, distanceBetween, scaleFromPinch, shouldSnapBack } from '../../lib/zoomMath';
 
@@ -653,13 +653,24 @@ export default function MediaViewerModal({
     <Modal testID="media-viewer" visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <Animated.View style={{ flex: 1, backgroundColor: '#000', opacity: bgOpacity }}>
         <Animated.View
+          testID="viewer-surface"
           style={{ flex: 1, transform: [{ translateY }] }}
           {...panResponder.panHandlers}
         >
-          {/* Slide row — all items side by side, moved with translateX */}
-          <Animated.View style={{ flexDirection: 'row', width: SCREEN_WIDTH * items.length, flex: 1, transform: [{ translateX }] }}>
-            {items.map((item, index) => (
-              <View key={item.id} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}>
+          {/* Slide row — items side by side, moved with translateX. Only those
+              near the current one are mounted, each placed by its index so
+              nothing shifts as the window moves. The viewed item's own index is
+              included because `items` can change a render before currentIndex
+              catches up (see the resync effect). */}
+          <Animated.View style={{ width: SCREEN_WIDTH * items.length, flex: 1, transform: [{ translateX }] }}>
+            {mountedSlides(items.length, currentIndex, items.findIndex(i => i.id === currentItemId)).map(index => {
+              const item = items[index];
+              return (
+              <View
+                key={item.id}
+                testID={`viewer-slide-${item.id}`}
+                style={{ position: 'absolute', top: 0, left: index * SCREEN_WIDTH, width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}
+              >
                 {item.mediaType === 'video' ? (
                   shouldMountVideoPlayer(index, currentIndex) ? (
                     <VideoSlide item={item} isActive={index === currentIndex} />
@@ -687,7 +698,7 @@ export default function MediaViewerModal({
                       style={{
                         width: SCREEN_WIDTH,
                         height: SCREEN_HEIGHT,
-                        // Applied to every photo cell, not just the current one,
+                        // Applied to every mounted photo cell, not just the current one,
                         // which avoids swapping a native-driven transform on and
                         // off a mounted view. Only safe because each cell clips
                         // to its own bounds (overflow above) — the neighbours
@@ -734,7 +745,7 @@ export default function MediaViewerModal({
                         // loadPlaceholderIfNecessary -> imageManager.loadImage), and
                         // fetchPhotos' `Image.prefetch` warm-up does NOT cover it —
                         // prefetch takes no cacheKey, so it fills the URL-keyed slot,
-                        // never the `:thumb` slot this reads. Set on all N cells, opening
+                        // never the `:thumb` slot this reads. Set on every cell (all N were mounted then), opening
                         // a capsule fired one thumbnail request per photo, queued ahead
                         // of the full-res bytes for the photo actually on screen in
                         // SDWebImage's 6-slot downloader (making the tapped photo
@@ -797,7 +808,8 @@ export default function MediaViewerModal({
                   </View>
                 ) : null}
               </View>
-            ))}
+              );
+            })}
           </Animated.View>
 
           {/* Reactions */}
