@@ -128,6 +128,8 @@ language sql stable security definer set search_path = ''
 as $$
   select id from public.capsules
    where group_id = p_group_id and from_schedule and status = 'active' and unlock_at > now()
+     -- proximity and both keep a placeholder unlock_at that would stall the schedule
+     and unlock_mode = 'time'
    order by unlock_at
    limit 1
 $$;

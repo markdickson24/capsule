@@ -323,6 +323,23 @@ try {
   // branch is only reachable through a manual group, which the cycle skips.
   refused(() => psql(`update public.groups set anchor_weekday = null where id = '${house}';`), /groups_anchor_weekday_check/, 'anchor');
 
+  // A scheduled capsule switched to proximity or both has a placeholder unlock_at: the schedule carries on.
+  for (const mode of ['proximity', 'both']) {
+    const owner = user('pro');
+    const g = weekly(owner);
+    const parked = scheduled(g);
+    psql(`update public.capsules set unlock_mode = '${mode}', unlock_at = now() + interval '50 years' where id = '${parked}';`);
+    as(owner, `update public.groups set anchor_hour = 19 where id = '${g}';`);
+    assert.equal(psql(`select next_capsule_at <= now() from public.groups where id = '${g}';`), 't',
+      `${mode}: a schedule edit does not copy the placeholder date`);
+    due(g);
+    assert.notEqual(cycle(g), '', `${mode}: the next capsule is still made`);
+    assert.equal(capsuleCount(g), 2);
+    const joiner = user();
+    assert.equal(joinAs(joiner, code(g)), 'joined');
+    assert.ok(inCapsule(parked, joiner), `${mode}: joining still reaches it while it is unopened`);
+  }
+
   // ── joining ─────────────────────────────────────────────────────────────
   const dormOwner = user('pro');
   const dorm = weekly(dormOwner);
