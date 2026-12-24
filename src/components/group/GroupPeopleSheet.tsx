@@ -100,7 +100,7 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
     >
       {removing ? (
         <ConfirmButtons
-          message={`Remove ${removing.name} from this group? They won’t be added to future capsules.`}
+          message={`Remove ${removing.name} from this group? They won’t be added to future capsules, and can’t rejoin with the group’s code.`}
           label="Remove"
           onConfirm={() => { setRemoving(null); remove(removing.id); }}
           onCancel={() => setRemoving(null)}
