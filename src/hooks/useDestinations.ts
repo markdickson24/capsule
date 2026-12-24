@@ -52,7 +52,7 @@ export function useDestinations(targetCapsuleId?: string, onLoaded?: (preselecte
       if (!session) throw new Error('No session');
       const { data, error } = await supabase
         .from('capsule_members')
-        .select('capsule_id, capsules(id, title, status, owner_id, cover_key, unlock_at, unlock_mode, owner:users!capsules_owner_id_fkey(subscription_tier))')
+        .select('capsule_id, capsules(id, title, status, owner_id, cover_key, unlock_at, unlock_mode, from_schedule, group:groups!capsules_group_id_fkey(member_limit, photo_limit), owner:users!capsules_owner_id_fkey(subscription_tier))')
         .eq('user_id', session.user.id)
         .not('joined_at', 'is', null)
         .in('role', ['owner', 'contributor']);

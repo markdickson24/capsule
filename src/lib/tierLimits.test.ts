@@ -2,6 +2,7 @@
 // Mirrors the src/lib/recurrence.test.ts precedent (no jest in this repo).
 import assert from 'node:assert/strict';
 import {
+  capsuleCap,
   entitlementsResolved,
   limitsForCapsule,
   limitsForTier,
@@ -76,5 +77,20 @@ assert.equal(limitsForTier(videoCapTier('free', false, false, true)).videoSecond
 assert.equal(limitsForTier(videoCapTier('pro', false, false, false)).videoSeconds, 120);
 // Missing owner embed still fails safe to free for someone else's capsule.
 assert.equal(limitsForTier(videoCapTier(undefined, false, true, false)).videoSeconds, 30);
+
+// A capsule's cap. A normal one follows its owner's tier, as before.
+assert.deepEqual(capsuleCap({ owner: { subscription_tier: 'free' } }, 'photosPerCapsule'), { cap: 20, fromGroup: false });
+assert.deepEqual(capsuleCap(null, 'membersPerCapsule'), { cap: 10, fromGroup: false });
+// A dorm week: the group's number, which the app never names or sells.
+const dorm = { from_schedule: true, owner: { subscription_tier: 'pro' }, group: { member_limit: 200, photo_limit: 3000 } };
+assert.deepEqual(capsuleCap(dorm, 'membersPerCapsule'), { cap: 200, fromGroup: true });
+assert.deepEqual(capsuleCap(dorm, 'photosPerCapsule'), { cap: 3000, fromGroup: true });
+// An ordinary group's week has no limits of its own.
+assert.deepEqual(
+  capsuleCap({ ...dorm, group: { member_limit: null, photo_limit: null } }, 'membersPerCapsule'),
+  { cap: 50, fromGroup: false },
+);
+// Invited to a week of a group I'm not in: I can't read its limits, so only the server can say.
+assert.equal(capsuleCap({ ...dorm, group: null }, 'membersPerCapsule'), null);
 
 console.log('tierLimits.test.ts: all assertions passed');

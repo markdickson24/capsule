@@ -1,8 +1,10 @@
 import { supabase } from './supabase';
 import { sessionStore } from './sessionStore';
 import { fetchAwardsData } from './awardsData';
+import { reportError } from './sentry';
+import { chunk, readAllPages } from '../../supabase/functions/_shared/paging';
 
-const CAPSULE_COLUMNS = 'id, owner_id, title, description, status, unlock_at, unlocked_at, unlock_mode, owner_preview_locked, contribution_lock_at, contribution_start_at, created_at, archived_at, occasion, cover_key, superlative_voting_closes_at, superlative_voting_finalized_at, live_activity_enabled, owner:users!capsules_owner_id_fkey(subscription_tier)';
+const CAPSULE_COLUMNS = 'id, owner_id, title, description, status, unlock_at, unlocked_at, unlock_mode, owner_preview_locked, contribution_lock_at, contribution_start_at, created_at, archived_at, occasion, cover_key, superlative_voting_closes_at, superlative_voting_finalized_at, live_activity_enabled, from_schedule, group_id, group:groups!capsules_group_id_fkey(created_by, name, owner_early_look, member_limit, photo_limit), owner:users!capsules_owner_id_fkey(subscription_tier)';
 
 /** The capsule and its members. */
 const core = (id: string) => Promise.all([
@@ -13,12 +15,37 @@ const core = (id: string) => Promise.all([
     .eq('capsule_id', id),
 ]);
 
-/** Newest first. Empty while RLS hides them (locked surprise mode, owner included). */
-const media = async (id: string) => supabase
-  .from('media')
-  .select('id, storage_key, alt_storage_key, thumbnail_key, uploader_id, uploaded_at, media_type, caption')
-  .eq('capsule_id', id)
-  .order('uploaded_at', { ascending: false });
+/**
+ * Newest first, all of them: a response holds 1,000 rows and a dorm week has
+ * more. Empty while RLS hides them (locked surprise mode, owner included).
+ */
+const media = async (id: string) => {
+  const { rows, error } = await readAllPages((from, to) => supabase
+    .from('media')
+    .select('id, storage_key, alt_storage_key, thumbnail_key, uploader_id, uploaded_at, media_type, caption')
+    .eq('capsule_id', id)
+    .order('uploaded_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to));
+  // Never a partial list passed off as the whole one.
+  if (error) return { data: null, error };
+  // An upload between two pages shifts a row onto the next one.
+  return { data: [...new Map(rows.map(r => [r.id, r])).values()], error: null };
+};
+
+/** Signed URLs by storage key. A chunk that fails leaves only its own keys out. */
+export async function signMedia(keys: string[]): Promise<Record<string, string>> {
+  const urls: Record<string, string> = {};
+  await Promise.all(chunk(keys, 500).map(async part => {
+    const { data, error } = await supabase.storage.from('capsule-media').createSignedUrls(part, 3600);
+    if (error) reportError(error, { where: 'capsuleFetch.signMedia' });
+    part.forEach((key, i) => {
+      const url = data?.[i]?.signedUrl;
+      if (url) urls[key] = url;
+    });
+  }));
+  return urls;
+}
 
 /** The true number of items, hidden or not. */
 const count = async (id: string) => supabase.rpc('capsule_media_count', { p_capsule_id: id });

@@ -8,6 +8,8 @@ import * as MediaLibrary from 'expo-media-library';
 import { Ionicons } from '@expo/vector-icons';
 import LoadingBrand from '../LoadingBrand';
 import ReportModal from '../ReportModal';
+import RemoveSheet from './RemoveSheet';
+import { chunk, readAllPages } from '../../../supabase/functions/_shared/paging';
 import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
@@ -41,6 +43,7 @@ export type MediaItem = {
   altSignedUrl?: string;
   /** Storage path of the swap composite — stable cacheKey for the alt image. */
   altStorageKey?: string;
+  thumbnailKey?: string;
   caption?: string | null;
 };
 
@@ -106,6 +109,8 @@ function ReactionsBar({
         <TouchableOpacity
           style={rs.pill}
           onPress={() => setShowPicker(p => !p)}
+          accessibilityRole="button"
+          accessibilityLabel={showPicker ? 'Close reactions' : 'Add reaction'}
         >
           <Ionicons name={showPicker ? 'close' : 'add'} size={16} color="#fff" />
         </TouchableOpacity>
@@ -136,11 +141,25 @@ function VideoSlide({ item, isActive }: { item: MediaItem; isActive: boolean }) 
   );
 }
 
+/** What an early look group's owner can take down from here. */
+export type Moderation = {
+  /** Before it opens: reactions and saving are not switched on yet. */
+  early: boolean;
+  groupName: string;
+  uploader: (userId: string) => { id: string; name: string; avatarUrl: string | null } | undefined;
+  removePhoto: (item: MediaItem) => Promise<boolean>;
+  photoRemoved: (mediaId: string) => void;
+  /** Missing once opened. */
+  removePerson?: (userId: string) => Promise<boolean>;
+  personRemoved: (userId: string) => void;
+};
+
 export default function MediaViewerModal({
   items,
   startIndex,
   capsuleId,
   currentUserId,
+  moderation,
   onClose,
   onCaptionSave,
 }: {
@@ -148,6 +167,7 @@ export default function MediaViewerModal({
   startIndex: number;
   capsuleId: string;
   currentUserId: string;
+  moderation?: Moderation;
   onClose: () => void;
   onCaptionSave: (itemId: string, caption: string | null) => void;
 }) {
@@ -217,16 +237,33 @@ export default function MediaViewerModal({
     // appended to the capsule while the viewer is open (e.g. a background
     // upload landing), without re-fetching on every parent re-render that
     // hands down a new-but-same-length `items` reference.
-  }, [items.length]);
+  }, [items.length, moderation?.early]);
 
   async function loadReactions() {
-    const mediaIds = items.map(i => i.id);
-    const { data } = await supabase
-      .from('reactions')
-      .select('id, media_id, user_id, emoji')
-      .in('media_id', mediaIds);
+    if (moderation?.early) return;
+    // In pieces: a dorm week's ids don't fit one URL, nor its reactions one response.
+    const results = await Promise.all(chunk(items.map(i => i.id), 200).map(ids =>
+      readAllPages((from, to) => supabase
+        .from('reactions')
+        .select('id, media_id, user_id, emoji')
+        .in('media_id', ids)
+        .order('id')
+        .range(from, to))));
+    if (results.some(r => r.error)) return;
     // Hide reactions from users this person has blocked.
-    if (data) setReactions((data as Reaction[]).filter(r => !blockStore.has(r.user_id)));
+    setReactions(results.flatMap(r => r.rows as Reaction[]).filter(r => !blockStore.has(r.user_id)));
+  }
+
+  /** The item being removed, held so nothing retargets under the sheet. */
+  const [removing, setRemoving] = useState<MediaItem | null>(null);
+  const [showRemove, setShowRemove] = useState(false);
+
+  // Move to a neighbour that is staying before the items go, so the viewer
+  // stays open on it. With none left it closes itself.
+  function stayOpen(gone: (item: MediaItem) => boolean) {
+    const at = currentIndexRef.current;
+    const next = items.slice(at + 1).find(i => !gone(i)) ?? items.slice(0, at).reverse().find(i => !gone(i));
+    if (next) setCurrentItemId(next.id);
   }
 
   async function addReaction(mediaId: string, emoji: string) {
@@ -764,13 +801,15 @@ export default function MediaViewerModal({
           </Animated.View>
 
           {/* Reactions */}
-          <ReactionsBar
-            mediaId={items[currentIndex]?.id ?? ''}
-            reactions={reactions}
-            currentUserId={currentUserId}
-            onAdd={addReaction}
-            onRemove={removeReaction}
-          />
+          {!moderation?.early && (
+            <ReactionsBar
+              mediaId={items[currentIndex]?.id ?? ''}
+              reactions={reactions}
+              currentUserId={currentUserId}
+              onAdd={addReaction}
+              onRemove={removeReaction}
+            />
+          )}
 
           {/* Header gradient + controls */}
           <LinearGradient
@@ -813,19 +852,31 @@ export default function MediaViewerModal({
                 <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
                   <Ionicons name="flag-outline" size={22} color="#fff" />
                 </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={downloadCurrent}
-                  disabled={downloading}
-                  style={{ padding: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
-                >
-                  {downloading ? (
-                    <LoadingBrand size="small" color="#fff" />
-                  ) : (
-                    <Ionicons name={downloadDone ? 'checkmark-circle' : 'download-outline'} size={24} color={downloadDone ? '#30D158' : '#fff'} />
-                  )}
-                </TouchableOpacity>
+                {!moderation?.early && (
+                  <TouchableOpacity
+                    onPress={downloadCurrent}
+                    disabled={downloading}
+                    style={{ padding: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
+                  >
+                    {downloading ? (
+                      <LoadingBrand size="small" color="#fff" />
+                    ) : (
+                      <Ionicons name={downloadDone ? 'checkmark-circle' : 'download-outline'} size={24} color={downloadDone ? '#30D158' : '#fff'} />
+                    )}
+                  </TouchableOpacity>
+                )}
+                {moderation && (
+                  <TouchableOpacity
+                    onPress={() => { setRemoving(items[currentIndex] ?? null); setShowRemove(true); }}
+                    style={{ padding: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove"
+                  >
+                    <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>Remove</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           </LinearGradient>
@@ -869,6 +920,18 @@ export default function MediaViewerModal({
                 </View>
               </Animated.View>
             </View>
+          )}
+
+          {moderation && (
+            <RemoveSheet
+              visible={showRemove}
+              onClose={() => setShowRemove(false)}
+              item={removing}
+              currentUserId={currentUserId}
+              moderation={moderation}
+              onPhotoRemoved={item => { stayOpen(i => i.id === item.id); moderation.photoRemoved(item.id); }}
+              onPersonRemoved={userId => { stayOpen(i => i.uploader_id === userId); moderation.personRemoved(userId); }}
+            />
           )}
 
           <ReportModal

@@ -48,4 +48,12 @@ assert.equal(afterLoad.owner?.subscription_tier, 'free');
 const firstApply = mergeCapsuleUpdate(null, bareRealtimeRow);
 assert.equal(firstApply.owner, null);
 
+// 4. Nor can a realtime row carry the group embed: losing it would hide an
+//    early look owner's photos and drop a dorm back to the tier limits.
+const group = { created_by: 'me', owner_early_look: true };
+const withGroup = { ...prevWithProOwner, group } as CapsuleWithOwner;
+assert.deepEqual((mergeCapsuleUpdate(withGroup, bareRealtimeRow) as any).group, group);
+// A fetched null (the group can no longer be read) is a real answer.
+assert.equal((mergeCapsuleUpdate(withGroup, { ...freshFromLoad, group: null } as CapsuleWithOwner) as any).group, null);
+
 console.log('mergeCapsuleUpdate.test.ts: all assertions passed');
