@@ -30,6 +30,11 @@ modules/
                            # (iOS only: AVAssetReader→AVAssetWriter H.264 re-encode, HDR tone-mapped)
                            # back the uploadQueue's pre-upload video re-encode; both return null
                            # where unavailable. JS entry: modules/expo-video-stitcher/index.ts
+  expo-live-activity/      # ActivityKit bridge (index.ts) and the widgets' App Group writer
+                           # (widgetStore.ts); ios/ holds the two Swift files shared with the extension
+targets/
+  liveactivity/            # iOS widget extension: Live Activity + home/lock screen widgets
+                           # (see live-activity.md)
 src/
   components/
     CapsuleMorph.tsx        # A capsule card grows into the capsule screen, and back
@@ -65,7 +70,7 @@ src/
   context/
     ThemeContext.tsx         # accentColor per-user, loads from Supabase on auth
   hooks/
-    useAuth.ts              # Session listener, returns { session, loading }
+    useAuth.ts              # Session listener, returns { session, loading, sessionKnown }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
     useGroupPeople.ts       # A group's members with search, add and remove
     useKeyboardHeight.ts    # How much of the screen the keyboard covers
@@ -73,7 +78,9 @@ src/
     useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
     useLoadingTimeout.ts    # { timedOut, reset } after Nms of loading — powers the retry-button pattern
-    useDeepLinks.ts         # Handles capsule://join/<id> and capsule://reset-password
+    useDeepLinks.ts         # Handles every capsule:// link (join, reset-password, capsule, create)
+    useLiveActivities.ts    # Keeps lock screen Live Activities in step with open capsules
+    useWidgetSync.ts        # Writes the widgets' snapshot and covers
     usePushNotifications.native.ts  # Token registration + tap routing (iOS/Android only)
     usePushNotifications.web.ts     # No-op stub for web
     usePushNotifications.ts         # TS fallback stub
@@ -90,6 +97,9 @@ src/
     groupTimeline.ts        # Pure: the group page's timeline, names and meta line
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
+    sharedCovers.ts         # Copies covers into the App Group for widgets and Live Activity
+    widgetSnapshot.ts       # Pure: which capsules the widgets get, and snapshot.json's shape
+    liveActivityPlan.ts     # Pure: which capsules get a Live Activity and what it shows
     coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
     capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
                             # Pure layout, wording and state decisions for the capsule screen

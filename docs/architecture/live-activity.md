@@ -1,47 +1,109 @@
-# Live Activity countdown
+# Live Activity and widgets
 
-Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the system as it is now; update in the same change that alters it.
+Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the system as it is now; update in the same change that alters it. Design and copy tables: [the spec](../superpowers/specs/2026-12-23-live-activity-widgets-design.md).
 
-## Live Activity Countdown
+Two iOS surfaces outside the app, both from one widget extension, both free for every tier (no gate anywhere):
 
-A lock-screen / Dynamic Island card that counts down to a capsule's **uploads deadline** (`contribution_lock_at ?? unlock_at`) while it's open for photo contributions, with a tap-to-open camera button. iOS 16.2+ only; free for every tier — there is no gate anywhere in this feature, by design (see "Tier enforcement" for where a future one would go if that ever changes).
+- **Live Activity** (iOS 16.2+): lock screen / Dynamic Island card with the capsule's cover, counting to the **uploads deadline** (`contribution_lock_at ?? unlock_at`), with a camera button.
+- **Widgets** (home and lock screen; the extension targets iOS 16.2): count to the **opening**.
 
-**Data model.** `capsules.live_activity_enabled boolean not null default true` — the owner's default for the card. **Every pre-existing capsule was backfilled to `false`** (same reasoning as `owner_preview_locked`'s backfill: a capsule that was already live shouldn't suddenly start appearing on members' lock screens the moment they update). `capsule_members.live_activity_override boolean` — a per-member override, `null` = inherit. Effective value is `effectiveLiveActivityEnabled()` (`src/lib/liveActivityPlan.ts`): `override ?? capsule.live_activity_enabled`.
+**A `both` or `together` capsule never claims to be open** until its status is `unlocked`: `both` also needs everyone in one place, and a proximity capsule's `unlock_at` is a placeholder that is never read or sent to Swift.
 
-**The `grant update (live_activity_override) on public.capsule_members to authenticated` in the same migration is mandatory, not incidental.** The July 2026 audit (`20260722120000_audit_rls_hardening.sql`) revoked the table-wide UPDATE grant on `capsule_members` and granted back only `joined_at` — so a brand-new column has **no** UPDATE privilege by default, and a client write to it fails `42501` for the whole statement, not just that column. Any future column added to `capsule_members` or `media` needs the same explicit `grant update (col)` line in its own migration.
+## Data model
 
-**Migration lesson (worth re-reading before touching `create_capsule_with_owner` again):** the RPC gained a 12th trailing parameter (`p_live_activity_enabled boolean default true`). Adding a parameter changes the function's type signature, so the migration **drops the old 11-arg overload before `create or replace`** — otherwise two overloads coexist and PostgREST fails the pre-existing call with `PGRST203` (ambiguous). **A signature-changing drop+recreate also silently resets the function's ACL**: the recreated function is a new object in Postgres's eyes and picks up ambient `PUBLIC`/`anon` EXECUTE, undoing `20260718120000_revoke_anon_rpc_execute.sql`'s explicit revoke — confirmed live (`has_function_privilege('anon', oid, 'EXECUTE')` came back true after the drop+recreate). A same-signature `create or replace` does *not* have this problem (it preserves the ACL) — only a signature change does. Migration `20260724120100_live_activity_reassert_rpc_grants.sql` reasserts the revoke. **Anyone changing an RPC's signature in this codebase must re-run its grants in the same migration**, or repeat this regression.
+`capsules.live_activity_enabled boolean not null default true` is the owner's default. Capsules that predate the feature were backfilled to `false`, so nothing appeared on lock screens unasked. `capsule_members.live_activity_override` is the per-member override (`null` = inherit): `override ?? capsule.live_activity_enabled` (`effectiveLiveActivityEnabled`). The setting has no effect on widgets.
 
-**Architecture:**
-- **`targets/liveactivity/`** — a widget extension target added via **`@bacons/apple-targets`** (`app.json`'s plugins list, `{ appleTeamId: 'XL92P6D5PK' }`), not the official `expo-widgets` (requires SDK 56+; this app is on 54) or any third-party kingstinct-style package. Chosen also because `ios/` is gitignored and regenerated on every prebuild (Expo CNG) — a plugin is the only way a native target survives that. `CapsuleLiveActivity.swift` is the widget's SwiftUI view (lock-screen + Dynamic Island compact/expanded/minimal presentations).
-- **`modules/expo-live-activity`** — a local Expo native module (same autolinked-from-`modules/` idiom as `expo-dual-camera`) wrapping `ActivityKit`: `isSupported()`, `start(config)`, `update(capsuleId, photoCount, memberCount)`, `end(capsuleId, immediate)`, `listActive()` (returns capsule ids). JS side (`modules/expo-live-activity/index.ts`) guards `Platform.OS === 'ios'` + try/catch around `requireNativeModule`, degrading to unsupported everywhere else (web, Android, Expo Go pre-prebuild) — gate all UI on `isLiveActivitySupported()`.
-- **`CapsuleActivityAttributes.swift` is a single shared file**, canonical at `modules/expo-live-activity/ios/CapsuleActivityAttributes.swift`, **symlinked** (git mode `120000`) into `targets/liveactivity/CapsuleActivityAttributes.swift`. ActivityKit matches a running activity to UI by **concrete type** — two independently-declared but field-identical `ActivityAttributes` structs in different modules do **not** interoperate, they're just two unrelated types that happen to look alike. A drift-guard test (`src/lib/liveActivityAttributes.test.ts`) reads both file paths and asserts byte-identical contents, so a tool that replaces the symlink with a real copy is caught immediately rather than failing silently at runtime months later.
+**`grant update (live_activity_override) on public.capsule_members to authenticated` is mandatory.** The table-wide UPDATE grant is revoked, so a new column has none and a client write fails `42501` for the whole statement. Same for any new column on `capsule_members` or `media`.
 
-**Two verification gotchas that cost real time on this feature — worth remembering for the next Xcode-adjacent task:**
-1. This project's generated Xcode project uses **synchronized file-system groups**, so `grep`ping `project.pbxproj` for a filename (e.g. to confirm the widget target references `CapsuleActivityAttributes.swift`) returns 0 regardless of whether the wiring is actually correct — the grep proves nothing. Verify target membership by **compiling** (an unsigned `xcodebuild` of the affected pod/target) and checking for a "cannot find type in scope" error, not by string-matching the project file.
-2. A file-scope Swift helper originally named `accentColor` failed to type-check inside `CapsuleLiveActivity.swift`'s `View` conformance — it's shadowed by SwiftUI's deprecated `View.accentColor(_:) -> some View` instance method, so referencing the file-scope function by that name inside a `View` resolves to the method instead. Renamed to **`colorFromHex`**. If you see a mysterious type mismatch on a helper named `accentColor` inside any SwiftUI `View`, this is why.
+**Migration lesson for `create_capsule_with_owner`:** adding `p_live_activity_enabled` changed the signature, so the old overload had to be dropped (else `PGRST203`), and drop+create **reset the ACL**, silently restoring `anon` EXECUTE (`20260724120100_live_activity_reassert_rpc_grants.sql` reasserts the revoke). A signature change must re-run grants in the same migration; a same-signature `create or replace` keeps them.
 
-**Why there's no server component.** The countdown is rendered by **iOS itself** from the activity's `staleDate` (set to the deadline at `start()`) — once started, a Live Activity needs **zero** updates to keep the countdown itself ticking correctly, including while the device is offline. The only things `update()` ever changes are `photoCount`/`memberCount`, and only while the app is actually running — there is no cron, no edge function, no push-to-start for this feature. **This is not the same claim as "stays correct for the whole window"** — see the ~8h system limit below; a long contribution window outlives what any single activity instance can stay alive for, regardless of `staleDate`.
+## Pieces
 
-**Lifecycle — `useLiveActivities(userId)`** (`src/hooks/useLiveActivities.ts`, mounted once in `RootNavigator`). Runs a reconcile pass on mount, on every `userId` change, and on every `AppState` foreground (realtime doesn't fire while backgrounded, same reasoning as `CapsuleDetailScreen`'s unlock reconciliation). A pass: fetches the caller's joined capsules + their own `live_activity_override`, computes `desiredActivities()` (pure, in `src/lib/liveActivityPlan.ts`), diffs against `listActiveLiveActivities()`, and calls `start`/`update`/`end` accordingly.
+- **`targets/liveactivity/`**: the extension, added by `@bacons/apple-targets` (`ios/` is regenerated by prebuild, so only a plugin survives; `expo-widgets` needs SDK 56). `CapsuleLiveActivity.swift` (card, island, `@main` bundle), `CapsuleWidgets.swift` (provider and views), `LiveActivityLogic.swift` / `WidgetLogic.swift` (Foundation-only decisions and copy), `CapsuleStyle.swift` (colours, covers, icons, links).
+- **`modules/expo-live-activity`**: local native module. `index.ts` wraps ActivityKit (`start(config)`, `update(capsuleId, state)`, `end(capsuleId, immediate)`, `listActive()`); `widgetStore.ts` wraps `ExpoWidgetStore`. Both no-op where the native module is missing (web, Android, Expo Go). Gate UI on `isLiveActivitySupported()`.
+- **Two shared Swift files**, canonical in `modules/expo-live-activity/ios/` and **symlinked** into the target: `CapsuleActivityAttributes.swift` (ActivityKit matches by concrete type, so two identical structs don't interoperate) and `CapsuleWidgetData.swift` (store paths, snapshot structs, time wording).
 
-**"What's running" always comes from the native `Activity.activities` list, never a JS-side mirror** — iOS can dismiss an activity on its own (user swipe, 12h expiry, force-quit), and a JS mirror would drift and then try to update/end something that no longer exists. Signing out is not special-cased: with no `userId`, `desiredActivities()` returns `[]`, so every currently-running activity routes through the normal `toEnd` path — this is what prevents a stale card surviving on a signed-out phone.
+**Verification gotchas:**
+1. The Xcode project uses synchronized file-system groups, so grepping `project.pbxproj` for a file proves nothing. Check target membership by compiling.
+2. Don't name a helper `accentColor`: inside a `View` it resolves to SwiftUI's deprecated instance method. It's `colorFromHex`.
 
-A `runningRef` guard prevents two overlapping reconcile passes (e.g. a foreground event landing mid-mount-pass) from both issuing redundant native calls, and a `generationRef` guard additionally stops an *abandoned* pass (one that hit the 30s `withTimeout` and gave up) from resuming after a newer pass has already taken over and writing stale data. **Neither guard is the load-bearing protection against a duplicate activity** — `expo-modules-core` dispatches every `AsyncFunction` on a serial `DispatchQueue` (`AsyncFunctionDefinition.swift`'s `defaultQueue`, not `.concurrent`), and `start()`'s closure contains no `await` before its check-then-act, so the native check-then-act is already atomic against other module calls regardless of what the JS side does. The two JS-side guards are worthwhile belt-and-braces (they skip redundant work and prevent a stale write), but removing them would not reintroduce the duplicate-activity bug on its own — it was never actually reachable given the serial native queue.
+## Sync hooks
 
-**Deep links (`useDeepLinks.ts`):** `capsule://capsule/<id>` → `CapsuleDetail`; `capsule://capsule/<id>/camera` → the Camera tab with `targetCapsuleId` preselected (same param `CameraScreen` already reads for the "+ Add Media → Open Camera" flow). **Neither performs a membership write** — unlike `capsule://join/<id>`, a Live Activity only exists on a device that's already a member, so tapping it is just navigation, not a consent act. Signed-out taps are stashed (`pendingOpenStash`, same idiom as `pendingJoinStash`) and drained after sign-in.
+Both are mounted in `RootNavigator` and take `userId`: **`undefined` = session not known yet (touch nothing), `null` = signed out (end every card, wipe widget data)**. It comes from `useAuth`'s `sessionKnown`, because `loading` also ends on a timeout.
 
-**Client surfaces:** a "Lock screen countdown" `Switch` in `CapsuleDetailScreen` (only rendered while `liveActivitySupported && liveActivityWindowOpen`, i.e. inside the capsule's own contribution window) writes the caller's own `live_activity_override` — the single choke point for the setting, so a future tier gate would go there alone. The create flow's More options sheet ("Live countdown") and `EditCapsuleScreen`'s ("Lock screen countdown") both expose the owner-level default (`capsules.live_activity_enabled`).
+**`useLiveActivities`** reconciles on mount, foreground, user change, block-list change and upload-queue drain, only while the app is active (ActivityKit refuses `start()` otherwise). It reads joined, non-archived capsules, runs `desiredActivities()` (`src/lib/liveActivityPlan.ts`), and diffs against `listActive()`. A card exists inside the contribution window: not unlocked, started, deadline ahead. **A proximity capsule with no lock date has no deadline, so no card and no toggle.**
 
-**Explicit non-goals / known limitations:**
-- **No push-to-start.** A card only appears the first time the app runs *during* a capsule's contribution window — there's no way to make one appear on a device that never opens the app in that window. Building it would need an Apple `.p8` push key, an ES256-signing edge function talking to APNs directly (Expo's push service **cannot** send `apns-push-type: liveactivity` — this would be a second, parallel push pipeline, not an extension of the existing `sendExpoPush()` helpers), per-device push-to-start token sync, and iOS 17.2+.
-- No home-screen widget (this is Live-Activity-only), no Android (ActivityKit is iOS-only).
-- **iOS ends any Live Activity after roughly 8 hours active (up to ~12h if it stays on screen), regardless of `staleDate`.** Since the window usually defaults to creation→unlock, most real windows outlive a single activity instance — the honest claim is "present for up to ~8h at a stretch, re-armed whenever the app is opened," not "present for the whole event." The design still ends up correct: `listActive()` won't report a system-expired activity as running, so the next reconcile pass (mount/foreground) treats the capsule as needing a fresh `start()` and re-arms it. A device that's never reopened during the remainder of the window simply shows no card for that stretch — no crash, no stale countdown, just absence.
-- **Editing a capsule's deadline while its card is live does not update the card.** Reconciliation keys purely on capsule id — `listActive()` only returns which capsule ids have a running activity, not what deadline each was started with — so the card keeps whatever deadline it was given at `start()`. Extending the deadline makes the card vanish early (it hits its old `staleDate`); shortening it makes the card show time that no longer exists. A real fix needs `listActive()` to also surface the running deadline so reconcile can detect drift and re-`start()`.
-- **`title` and `accentHex` are `ActivityAttributes`, not `ContentState`, and are therefore immutable for the activity's lifetime** — same class of staleness as the deadline limitation above. Renaming a capsule or changing your accent color after a card is live leaves that running card showing the old title/color; only ending and re-starting the activity would pick up the new value, and nothing currently triggers that. Separately: on a cold launch, the mount reconcile pass can run before `ThemeContext` has finished fetching the user's real `accent_color`, so a freshly-started card can bake in the default `#FC6A5B` instead of the user's actual accent — a timing race, not a bug in the reconcile logic itself.
-- **`photoCount` refreshes on app foreground and when the upload queue drains** (`useLiveActivities` subscribes to `uploadQueue`'s existing pub/sub and reconciles when its global task list transitions from non-empty to empty) — but it's still not real-time: a *different* member's upload doesn't push to your card, only your own foreground/upload cycles do, which is the accepted cost of having no server component.
-- **Turning the toggle ON now starts the activity immediately** (`CapsuleDetailScreen.handleToggleLiveActivity`'s `next === true` branch calls `startLiveActivity` directly, mirroring the OFF branch's `endLiveActivity(capsuleId, true)` exactly) — both directions are instant; neither waits for the next reconcile pass.
-- **A rapid double-tap of the member toggle can leave the DB and the on-screen toggle briefly disagreeing** — two in-flight writes can resolve out of order over the network (JS single-threadedness only rules out a same-tick race, not two already-in-flight requests completing in reverse order). A monotonic `liveActivityGenRef` generation guard suppresses the misleading toast/restore on the stale response, but doesn't close the underlying DB-side race — it self-corrects on the next fetch, and the Live Activity itself always ends up following whatever the DB actually holds.
-- **Requires a fresh dev/EAS build.** A new native target and native module are invisible to the currently-installed binary and to Expo Go. The `CapsuleLiveActivity` widget target needs its own provisioning profile registered in `eas credentials` — its name must never collide with `Capsule` (the main app target) or `CapsuleShare` (the share extension); a past collision on the latter made EAS/fastlane sign the main app with the wrong provisioning profile and broke the build (see "Share Intent").
-- **`NSSupportsLiveActivities: true` in `app.json`'s `ios.infoPlist` is required.** Without it, `ActivityAuthorizationInfo().areActivitiesEnabled` is false regardless of the OS version or the user's own Live Activities setting, so `isSupported()` returns false and the entire feature — toggle, card, everything — silently vanishes with no error anywhere. There is no runtime warning for this; if the feature seems to have stopped working entirely, check this key first.
-- **`Text(timerInterval:)` must use `windowStart...deadline`, never `Date()...deadline`.** Swift's `...` range operator preconditions `lowerBound <= upperBound` and **traps** (crashes the widget extension) if violated — and ActivityKit re-invokes the view at exactly `staleDate == deadline`, the moment `Date() >= deadline` becomes true, so a live-`Date()` lower bound crashes deterministically at the end of every capsule's window. Always anchor the range at the attribute-level `windowStart`, which is guaranteed `< deadline` by `desiredActivities`.
+- "What's running" always comes from `Activity.activities`, never a JS mirror: iOS dismisses cards on its own.
+- `runningRef` (one pass at a time; a request mid-pass reruns after) and `generationRef` (a pass abandoned by the 30s timeout, backgrounding or a user change stops before its next native call). Duplicate activities are also prevented natively: the module's async functions share a serial queue and `start()` checks before requesting.
+
+**`useWidgetSync`** runs on mount, foreground, `capsules` cache invalidation, block-list change and upload drain (1s debounce, no overlap, 60s timeout). It writes the snapshot and covers. A failed capsule read leaves the old snapshot: it is not "no capsules".
+
+## Live Activity behaviour
+
+**No server component.** iOS ticks the timer and progress bar itself, offline too. Counts, cover and dates change only when the app runs (no cron, edge function or push).
+
+**`ContentState`** is `photoCount`, `memberCount` plus `coverFile`, `openMode`, `opensAt`, `canAdd`, `deadline`. The added five are Optional so a card started by the previous app version still decodes (nil `canAdd` = true; nil `openMode` = claim nothing about opening). Keep any new field Optional. A null count on `update` keeps the card's number; a null `coverFile` removes the picture.
+
+**An edited deadline reaches a running card** at the next pass (`ContentState.deadline` overrides the attribute). **`title`, `accentHex`, `gradient` and `windowStart` are attributes** and stay as started. On a cold launch a card can start with the default accent if `ThemeContext` hasn't loaded.
+
+**`staleDate` is the next moment the text changes** (the whole-day number dropping, else the deadline; `CapsuleTime.liveActivityStaleDate`). iOS re-renders then but **does not remove a stale card**. The view compares dates with now, never `context.isStale`. Once time is up it stays on screen until the next pass ends it:
+
+| Phase | When | Headline |
+|---|---|---|
+| ready | `openMode == "time"` and the opening has passed | It’s time |
+| closed | deadline passed, not yet open | Sealed |
+| waiting | `both` with no lock date, its date passed (adding continues) | Get together |
+
+- **Toggles:** "Lock screen countdown" on the capsule screen (shown when joined, not archived, supported and `planActivity()` returns a card) writes the member's override and starts or ends the card at once; it is the one place a tier gate would go. The owner default is in the create flow's More options ("Live countdown") and Edit capsule.
+- A fast double tap can leave toggle and DB briefly disagreeing; a generation ref hides the stale response and the next fetch corrects it.
+- **iOS ends a card after about 8 hours** (up to ~12 on screen). `listActive()` then omits it and the next pass starts a fresh one. A phone that isn't reopened shows none.
+- **No push-to-start:** a card appears only once the app runs inside the window. It would need an Apple `.p8` key, an edge function talking to APNs directly (Expo push can't send `liveactivity`), per-device token sync and iOS 17.2+.
+- **`Text(timerInterval:)` / `a...b` ranges must never use `Date()` as the lower bound.** `...` traps if lower > upper, which crashes the extension the moment the deadline passes. Start from a fixed past date.
+
+## Widgets
+
+| Kind | Families |
+|---|---|
+| `CapsuleCountdown` | small, medium, large, accessory circular, accessory rectangular |
+| `CapsuleAddPhoto` | accessory circular |
+
+- **Order:** countdowns by date, then together, then opened newest first. The hero is first (small leads with one opened in the last 24 h); large adds two rows. A `time` capsule past its date reads as open before the server flips it.
+- **Add / camera** only for owner or contributor, inside the contribution window, not open.
+- **Counts:** unknown or 0 is never printed. Signed out and no capsules both show "Start a capsule".
+- **Entries and refresh:** precomputed for the next 24 h (each open/add boundary, then whole-unit ticks aligned to each opening), at most 30, reload after 12 h; also reloaded whenever the store's data changes. Whole units round down; under 24 h a system timer ticks.
+- **Tinted / clear home screens** drop the background (covers desaturate on iOS 18+); the badge and camera button turn translucent so their icons stay visible. Lock screen widgets use white and opacity only.
+
+## Links
+
+`capsule://capsule/<id>` → `CapsuleDetail`; `.../camera` → Camera with `targetCapsuleId`; `capsule://create` (widgets' empty state) → `CreateCapsule`. None writes membership (both surfaces only show your own capsules). Signed out, the first two are stashed (`pendingOpenStash`) and `create` does nothing. See [auth-and-navigation](auth-and-navigation.md).
+
+## App Group and privacy
+
+`group.com.markdickson.capsule`. The main app already has it from `expo-share-intent`; the extension declares it in `targets/liveactivity/expo-target.config.js`. Under `<container>/CapsuleWidgets/` (excluded from backups, readable while locked after first unlock):
+
+| Path | Contents |
+|---|---|
+| `owner` | user id the data belongs to |
+| `snapshot.json` | `{ version: 1, capsules: WidgetCapsule[] }` |
+| `covers/<name>` | JPEG, long edge ≤ 1000 px; `coverFileName(capsuleId, storageKey)` = `<id>-<hash of key>.jpg`, so a replaced cover gets a new file |
+
+`WidgetCapsule` (all keys present, `null` when unknown): `id`, `title`, `state` (`locked`/`opened`), `openMode` (`time`/`together`/`both`), `opensAtMs` (always null for together), `progressFromMs`, `openedAtMs`, `mediaCount`, `canContribute`, `addFromMs`, `addUntilMs`, `gradient` (3 hex), `coverFile`. `pickWidgetRows` takes non-archived capsules: 6 soonest dated, 2 together (or `both` past its date), 2 most recently opened.
+
+- **One user's data.** `beginWidgetUser` wipes another owner's files; `saveWidgetCover` and `writeWidgetSnapshot` refuse a non-owner. Every check and change runs on **one serial queue**, so a download finishing after sign-out can't land. Sign-out wipes (`useAuth`, and `useWidgetSync` on `null` for a session lost while closed) and reloads widgets.
+- **Covers** (`src/lib/sharedCovers.ts`, used by both hooks and the capsule screen): the owner's cover unless the owner is blocked; widgets may use an opened capsule's newest photo; a locked one never does. Otherwise the gradient. The Live Activity waits at most 8s, then names the file anyway: it shows if an earlier pass saved it. Never log a signed URL.
+- **Prune:** each snapshot write deletes covers not listed: those in the snapshot plus every joined capsule's current owner cover (a running card may use one outside the snapshot).
+- **Image size:** WidgetKit and ActivityKit reject images much larger than their slot and the extension has about 30 MB, so `CoverImage` downsamples and crops with ImageIO to the drawn size (the lock screen card at scale 2).
+
+**Adding a snapshot field:** the TS type and builder (`src/lib/widgetSnapshot.ts`), the Swift struct (`CapsuleWidgetData.swift`), and `widgetContract.test.ts` (nullable keys are listed there). Installed apps and their extension ship together but the file outlives an update, so make the new field Optional or bump `version` on both sides (another version reads as empty).
+
+## Tests
+
+- Tier 0: `widgetSnapshot.test.ts`, `liveActivityPlan.test.ts`, `widgetContract.test.ts` (compiles the real Swift decoder and `WidgetLogic.swift` with `swiftc`; **skips without it**, so non-macOS CI doesn't cover it), `liveActivityAttributes.test.ts` (both shared files still match).
+- Tier 1: `src/hooks/__tests__/useLiveActivities.test.tsx`, `useWidgetSync.test.tsx`.
+
+## Builds and limits
+
+- Needs a dev or EAS build. **Release note: the `CapsuleLiveActivity` App ID and provisioning profile need the App Group capability at the next EAS build.**
+- The target name must never sanitize to `Capsule` or `CapsuleShare` (a collision made EAS sign the main app with the wrong profile).
+- **`NSSupportsLiveActivities: true`** must stay in `app.json`; without it `isSupported()` is false and the feature vanishes with no error.
+- Not done: Android widgets, push-to-start, choosing which capsule a widget shows.
