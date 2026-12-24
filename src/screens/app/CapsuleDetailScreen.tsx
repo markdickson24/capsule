@@ -27,6 +27,7 @@ import { presentPaywall } from '../../lib/purchases';
 import { pickerErrorMessage, isICloudPickerError } from '../../lib/mediaErrors';
 import { exportCapsule, isExportSupported, ExportItem } from '../../lib/exportCapsule';
 import { mergeCapsuleUpdate } from '../../lib/mergeCapsuleUpdate';
+import { recordUnlockedView } from '../../lib/reviewPromptStore';
 import { capsuleQuery } from '../../lib/capsuleFetch';
 import { paletteFor } from '../../lib/homeCapsules';
 import { heroButtonsTop, heroHeight, heroStatsTop } from '../../lib/capsuleHero';
@@ -259,6 +260,14 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     const v = await AsyncStorage.getItem(`cap_pro_nudge_dismissed:${capsuleId}`).catch(() => null);
     setProNudgeDismissed(v === '1');
   }
+
+  // Opening an unlocked capsule is what arms the post-unlock rating ask on
+  // the next Home visit (src/lib/reviewPrompt.ts). Idempotent per capsule.
+  const capsuleStatus = capsule?.status;
+  useEffect(() => {
+    const uid = sessionStore.get()?.user.id;
+    if (capsuleStatus === 'unlocked' && uid) recordUnlockedView(uid, capsuleId);
+  }, [capsuleStatus, capsuleId]);
 
   function dismissProNudge() {
     setProNudgeDismissed(true);

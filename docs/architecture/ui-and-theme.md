@@ -127,6 +127,17 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 ---
 
+## Post-Unlock Rating Prompt
+
+An unlock is the app's peak moment, so it's the only time Capsule asks for an App Store rating. Native only (every entry point no-ops on web).
+
+- **Decision** (`src/lib/reviewPrompt.ts`, pure, Tier 0 tested): `decideReviewPrompt({ state, unlockedIds, now, blocked })`. A capsule triggers only if the user **opened it while unlocked** (`markViewed`) and it isn't in `handled`. On the first run, every already-unlocked capsule becomes the `handled` baseline, so users who update with old unlocked capsules aren't asked for them. At most one ask per `REVIEW_COOLDOWN_MS` (120 days), `REVIEW_MAX_PROMPTS` (3) per user lifetime, on top of iOS's own 3-a-year cap. An unlock that lands during cooldown or after the cap is consumed (marked handled), so it never fires months later. While `blocked`, the candidate is kept for the next Home visit.
+- **Persistence** (`src/lib/reviewPromptStore.ts`): JSON in AsyncStorage at `cap_review_prompt:<userId>` (per user, so another account on the device has its own baseline). Read-modify-writes are serialized on one promise chain. `CapsuleDetailScreen` calls `recordUnlockedView(userId, capsuleId)` whenever it shows an unlocked capsule.
+- **Trigger** (`HomeScreen`): a `useFocusEffect` waits 1.2 s after Home settles, then calls `evaluateReviewPrompt`. It's blocked while the tour is `active`, while the tour-pending flag is set (`tourPending()` peek), and for the rest of the first Home visit after onboarding (`reviewBlockedRef`, set when `consumeTourPending()` returns true and cleared on blur). That visit comes right after the notification permission prompt.
+- **UI**: none of our own. An eligible visit calls `requestNativeReview()` (`expo-store-review`: `hasAction()`, then `requestReview()`) straight away. There's no "Enjoying Capsule?" pre-prompt, because Apple discourages filtering who sees the rating sheet. The cooldown starts at the request, even if iOS decides not to show its sheet (its own 3-a-year limit).
+
+---
+
 ## Settings Screen (`SettingsScreen`)
 
 `ScreenHeader` plus `ListCard`/`ListRow` groups (`src/components/ListCard.tsx`), in order: Capsule Pro, Appearance, Privacy, Support and legal, Community, Account, version footer. Figma: `DGGOeDNB57FYCVdkS1Fen9`, frame `6:159`.
