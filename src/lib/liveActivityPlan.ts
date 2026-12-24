@@ -2,6 +2,7 @@
 // react-native, no network — so it runs under plain `npx tsx` in the test file
 // next to it. Everything here works in absolute instants (Date objects /
 // ISO strings), never local calendar fields, so it's timezone-independent.
+import type { LiveActivityState, StartConfig } from '../../modules/expo-live-activity';
 import { paletteFor } from './homeCapsules';
 import { openModeFor, roleCanContribute, type OpenMode } from './widgetSnapshot';
 
@@ -122,6 +123,39 @@ export function planActivity(row: LiveActivityCapsuleRow, now: Date): DesiredAct
     gradient: paletteFor(row.id).hero,
     coverKey: row.cover_key,
     ownerId: row.owner_id,
+  };
+}
+
+/** What the caller looks up for a card; null = the lookup failed. */
+export type LiveActivityExtras = {
+  photoCount: number | null;
+  memberCount: number | null;
+  coverFile: string | null;
+};
+
+/** The part of a card that update() can change. */
+export function liveActivityState(d: DesiredActivity, extras: LiveActivityExtras): LiveActivityState {
+  return {
+    ...extras,
+    openMode: d.openMode,
+    opensAtMs: d.opensAt?.getTime() ?? null,
+    canAdd: d.canAdd,
+    deadlineMs: d.deadline.getTime(),
+  };
+}
+
+export function liveActivityStartConfig(
+  d: DesiredActivity,
+  extras: LiveActivityExtras,
+  accentHex: string,
+): StartConfig {
+  return {
+    ...liveActivityState(d, extras),
+    capsuleId: d.capsuleId,
+    title: d.title,
+    accentHex,
+    windowStartMs: d.windowStart.getTime(),
+    gradient: d.gradient,
   };
 }
 

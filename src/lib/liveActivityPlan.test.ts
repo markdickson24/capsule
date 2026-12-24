@@ -4,6 +4,8 @@ import {
   liveActivityDeadline,
   liveActivityWindowStart,
   desiredActivities,
+  liveActivityStartConfig,
+  liveActivityState,
   planActivity,
   reconcileActivities,
   type LiveActivityCapsuleRow,
@@ -162,6 +164,29 @@ assert.equal(planActivity(row({ role: 'contributor' }), NOW)!.canAdd, true);
 // Switching the toggle on plans a card before the saved setting says so.
 assert.ok(planActivity(row({ live_activity_enabled: false, live_activity_override: false }), NOW));
 assert.equal(planActivity(row({ status: 'unlocked' }), NOW), null);
+
+// ---- what the native card is given ----
+{
+  const a = planActivity(row({ unlock_mode: 'proximity', role: 'viewer' }), NOW)!;
+  // A failed count stays null (the running card keeps its number), and a
+  // proximity capsule's placeholder date never reaches the card.
+  const extras = { photoCount: null, memberCount: 4, coverFile: null };
+  assert.deepEqual(liveActivityState(a, extras), {
+    ...extras,
+    openMode: 'together',
+    opensAtMs: null,
+    canAdd: false,
+    deadlineMs: Date.UTC(2026, 6, 24, 18, 0),
+  });
+  assert.deepEqual(liveActivityStartConfig(a, extras, '#123456'), {
+    ...liveActivityState(a, extras),
+    capsuleId: 'c1',
+    title: 'Wedding day',
+    accentHex: '#123456',
+    windowStartMs: Date.UTC(2026, 6, 20, 9, 0),
+    gradient: paletteFor('c1').hero,
+  });
+}
 
 // ---- reconcileActivities ----
 {

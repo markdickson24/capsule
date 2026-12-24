@@ -10,6 +10,7 @@ import { useRevenueCat } from './src/hooks/useRevenueCat';
 import { useDeepLinks } from './src/hooks/useDeepLinks';
 import { useShareIntent } from './src/hooks/useShareIntent';
 import { useLiveActivities } from './src/hooks/useLiveActivities';
+import { useWidgetSync } from './src/hooks/useWidgetSync';
 import { navigationRef } from './src/lib/navigationRef';
 import AuthNavigator from './src/navigation/AuthNavigator';
 import AppNavigator from './src/navigation/AppNavigator';
@@ -33,7 +34,7 @@ const navigationTheme = {
 };
 
 function RootNavigator() {
-  const { session, loading } = useAuth();
+  const { session, loading, sessionKnown } = useAuth();
   usePushNotifications(session?.user.id);
   // Configure RevenueCat once and log the user in/out as the session changes,
   // so purchases tie to the Supabase user id (and the webhook can map them).
@@ -43,7 +44,11 @@ function RootNavigator() {
   useShareIntent(session);
   // Keeps the lock-screen countdown in sync with capsules that are open for
   // photos. iOS-only; no-ops elsewhere and on iOS < 16.2.
-  useLiveActivities(session?.user.id);
+  // undefined until the session is known, null when signed out.
+  const surfaceUserId = sessionKnown ? session?.user.id ?? null : undefined;
+  useLiveActivities(surfaceUserId);
+  // Feeds the home screen and lock screen widgets.
+  useWidgetSync(surfaceUserId);
 
   if (loading) return <LoadingBrandScreen />;
 
