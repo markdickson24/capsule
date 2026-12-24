@@ -861,9 +861,13 @@ export default function MediaViewerModal({
                     <Ionicons name="pencil-outline" size={22} color="#fff" />
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
-                  <Ionicons name="flag-outline" size={22} color="#fff" />
-                </TouchableOpacity>
+                {/* Three buttons is what fits beside the date, so an owner who can remove
+                    their own photo isn't also offered to report it. */}
+                {!(moderation && items[currentIndex]?.uploader_id === currentUserId) && (
+                  <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
+                    <Ionicons name="flag-outline" size={22} color="#fff" />
+                  </TouchableOpacity>
+                )}
                 {!moderation?.early && (
                   <TouchableOpacity
                     onPress={downloadCurrent}
@@ -886,7 +890,7 @@ export default function MediaViewerModal({
                     accessibilityRole="button"
                     accessibilityLabel="Remove"
                   >
-                    <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>Remove</Text>
+                    <Ionicons name="trash-outline" size={22} color="#fff" />
                   </TouchableOpacity>
                 )}
               </View>

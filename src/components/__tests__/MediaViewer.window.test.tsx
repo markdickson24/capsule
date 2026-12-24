@@ -34,6 +34,14 @@ const viewer = (list: MediaItem[], startIndex: number) => (
     <MediaViewerModal items={list} startIndex={startIndex} capsuleId="c" currentUserId="me" onClose={jest.fn()} onCaptionSave={jest.fn()} />
   </AllProviders>
 );
+const moderated = (uploader_id: string) => (
+  <AllProviders>
+    <MediaViewerModal
+      items={[{ ...items[0], uploader_id }]} startIndex={0} capsuleId="c" currentUserId="me" onClose={jest.fn()} onCaptionSave={jest.fn()}
+      moderation={{ early: false, groupId: 'g', groupName: 'Owen Hall', uploader: () => undefined, photoRemoved: jest.fn(), personRemoved: jest.fn() } as any}
+    />
+  </AllProviders>
+);
 const mounted = () => screen.queryAllByTestId(/^viewer-slide-/).map(v => v.props.testID.replace('viewer-slide-', ''));
 
 /** One finger dragged sideways by `dx`, as the responder system reports it. */
@@ -84,4 +92,14 @@ test('items going from before the one on screen moves the window with it', async
   expect(screen.getByText('101 / 1400')).toBeTruthy();
   expect(mounted()).toEqual(['m998', 'm999', 'm1000', 'm1001', 'm1002']);
   await fireEvent.press(screen.getByLabelText('Close'));
+});
+
+// "Remove" as a word beside Report and Save ran into the date.
+test('the owner of an early look group gets at most three buttons beside the date, all icons', async () => {
+  const view = await render(moderated('someone'));
+  for (const label of ['Report', 'Save to Photos', 'Remove']) expect(screen.getByLabelText(label)).toBeTruthy();
+  expect(screen.queryByText('Remove')).toBeNull();
+  await view.rerender(moderated('me'));
+  for (const label of ['Edit caption', 'Save to Photos', 'Remove']) expect(screen.getByLabelText(label)).toBeTruthy();
+  expect(screen.queryByLabelText('Report')).toBeNull();
 });
