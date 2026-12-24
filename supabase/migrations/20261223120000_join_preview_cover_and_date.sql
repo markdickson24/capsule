@@ -1,4 +1,4 @@
--- UNAPPLIED until approved. The join card shows when a capsule opens and whether
+-- The join card shows when a capsule opens and whether
 -- it has a cover. Installed app builds and netlify/edge-functions/join.ts read
 -- columns by name and ignore the new ones.
 --

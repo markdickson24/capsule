@@ -140,7 +140,7 @@ supabase/
     unlock-capsules/         # Edge function: marks active capsules with unlock_at <= now() as unlocked
                              # and pushes notifications. Auth: Bearer CRON_SECRET. Triggered every minute
                              # by a pg_cron job that reads the secret from Supabase Vault.
-    join-cover/              # Edge function (not deployed yet): signs a capsule's cover for a signed-in invite
+    join-cover/              # Edge function: signs a capsule's cover for a signed-in invite
                              # holder. Decisions in _shared/joinCover.ts.
     send-invite-push/        # Edge function: sends the "you were invited" push. Reads the invitee's
                              # push_token with the service role so clients never need read access to it.
