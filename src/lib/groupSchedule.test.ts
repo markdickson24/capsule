@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  clampDays, dayLabel, daySummary, dayValue, defaultAnchor, editableSchedule, groupPatch, lockLabel, lockSummary,
+  dayLabel, daySummary, dayValue, defaultAnchor, editableSchedule, groupPatch, lockLabel,
   pausedNote, reminderLabel, reminderSummary, scheduleChanged, scheduleLine, scheduleSentence, timeLabel,
   whatHappensNext, ScheduleDraft,
 } from './groupSchedule';
@@ -8,7 +8,7 @@ import {
 // Noon UTC, so the device-local day is the UTC day in any timezone the tests run in.
 const NOW = Date.UTC(2026, 11, 22, 12);
 const anchor = { weekday: 0, dayOfMonth: 3, month: 1, day: 3, hour: 12, minute: 0 };
-const monthly: ScheduleDraft = { recurrence: 'monthly', anchor, unlockDays: 28, reminderLeadHours: 24, timeZone: 'UTC' };
+const monthly: ScheduleDraft = { recurrence: 'monthly', anchor, reminderLeadHours: 24, timeZone: 'UTC' };
 const draft = (over: Partial<ScheduleDraft>): ScheduleDraft => ({ ...monthly, ...over });
 const withAnchor = (over: Partial<typeof anchor>, rest: Partial<ScheduleDraft> = {}) =>
   draft({ anchor: { ...anchor, ...over }, ...rest });
@@ -16,8 +16,8 @@ const sentence = (d: ScheduleDraft) => scheduleSentence(d).map(p => (p.accent ? 
 
 // The sentence under the tabs, with the words that change in accent.
 assert.equal(sentence(monthly), 'Every month on [the 3rd].');
-assert.equal(sentence(draft({ recurrence: 'weekly', unlockDays: 7 })), 'Every week on [Sunday].');
-assert.equal(sentence(draft({ recurrence: 'yearly', unlockDays: 365 })), 'Every year on [January 3].');
+assert.equal(sentence(draft({ recurrence: 'weekly' })), 'Every week on [Sunday].');
+assert.equal(sentence(draft({ recurrence: 'yearly' })), 'Every year on [January 3].');
 assert.equal(sentence(withAnchor({ dayOfMonth: 31 })), 'Every month on [the last day].');
 assert.equal(sentence(draft({ recurrence: 'manual' })), 'Only when someone in the group starts one.');
 
@@ -38,12 +38,6 @@ assert.equal(reminderLabel(24), '1 day');
 assert.equal(reminderLabel(72), '3 days');
 assert.equal(reminderLabel(168), '1 week');
 
-// The custom field: cleared keeps the old value, out of range is held to 1..365.
-assert.equal(clampDays('', 30), 30);
-assert.equal(clampDays('0', 30), 1);
-assert.equal(clampDays('999', 30), 365);
-assert.equal(clampDays('12', 30), 12);
-
 // The time row and the dates read "8 PM", with minutes only when there are some.
 assert.equal(timeLabel(20, 0), '8 PM');
 assert.equal(timeLabel(20, 30), '8:30 PM');
@@ -62,9 +56,10 @@ assert.deepEqual(whatHappensNext({ draft: monthly, people: 6, now: NOW, mode: 'n
   { title: 'Wed, Feb 3 at 12 PM', sub: 'That one opens and another starts', now: false },
   { title: 'And so on', sub: '', now: false },
 ]);
-// Weekly in Manage, as in the design, in the group's zone across the spring change.
+// Weekly in Manage with a capsule collecting, as in the design, in the group's zone across the spring change.
 const weeklyNY = draft({ recurrence: 'weekly', timeZone: 'America/New_York', anchor: { ...anchor, hour: 20 } });
-assert.deepEqual(whatHappensNext({ draft: weeklyNY, people: 142, now: Date.UTC(2027, 2, 3, 12), mode: 'manage' }), [
+const sunday = Date.parse('2027-03-08T01:00:00Z');
+assert.deepEqual(whatHappensNext({ draft: weeklyNY, people: 142, now: Date.UTC(2027, 2, 3, 12), mode: 'manage', collecting: sunday }), [
   { title: 'Sun, Mar 7 at 8 PM', sub: 'This week opens and the next one starts', now: true },
   { title: 'Sun, Mar 14 at 8 PM', sub: 'That one opens and another starts', now: false },
   { title: 'And so on', sub: '', now: false },
@@ -129,32 +124,51 @@ assert.equal(line({ recurrence_interval: 'manual' }), '');
 // Missing the day its interval needs: it never fires, so promise nothing.
 assert.equal(line({ anchor_weekday: null }), '');
 
+// A changed schedule leaves the collecting capsule its date (Jan 8); the new days start after it.
+const collecting = Date.UTC(2027, 0, 8, 12);
+assert.deepEqual(
+  whatHappensNext({ draft: monthly, people: 2, now: NOW, mode: 'manage', collecting, changed: true }).map(r => r.title),
+  ['Fri, Jan 8 at 12 PM', 'Wed, Feb 3 at 12 PM', 'And so on']);
+// Nothing collecting and the schedule changed (Off turned to repeating): the server starts one within a minute.
+assert.deepEqual(whatHappensNext({ draft: monthly, people: 2, now: NOW, mode: 'manage', changed: true }).slice(0, 2), [
+  { title: 'Within a minute of saving', sub: 'A capsule starts', now: true },
+  { title: 'Sun, Jan 3 at 12 PM', sub: 'It opens and the next one starts', now: false },
+]);
+// Running but with nothing collecting: there is no "this month" to open.
+assert.equal(whatHappensNext({ draft: monthly, people: 2, now: NOW, mode: 'manage' })[0].sub, 'The next capsule starts');
+
 // The summaries under the sheets' choices.
 assert.deepEqual(daySummary(monthly, NOW, 'new'), { title: 'First one starts right away', sub: 'It opens Sun, Jan 3 at 12 PM' });
 assert.deepEqual(daySummary(monthly, NOW, 'manage'), { title: 'Next one opens Sun, Jan 3 at 12 PM', sub: 'Changes start with the next capsule' });
-assert.deepEqual(lockSummary(monthly, NOW, 'new'), { title: 'The first one opens Sun, Jan 31', sub: '4 weeks after it starts' });
-assert.deepEqual(reminderSummary(monthly, NOW), { title: 'Reminder goes out Sat, Jan 2', sub: '1 day before each capsule starts' });
+assert.deepEqual(daySummary(monthly, NOW, 'manage', collecting, true),
+  { title: 'After this one, opens Wed, Feb 3 at 12 PM', sub: 'Changes start with the next capsule' });
+assert.deepEqual(daySummary(monthly, NOW, 'manage', null, true),
+  { title: 'A capsule starts within a minute of saving', sub: 'It opens Sun, Jan 3 at 12 PM' });
+assert.deepEqual(reminderSummary(monthly, NOW), { title: 'Reminder goes out Sat, Jan 2', sub: '1 day before it opens' });
+assert.equal(reminderSummary(monthly, NOW, collecting).title, 'Reminder goes out Thu, Jan 7');
 assert.deepEqual(reminderSummary(draft({ reminderLeadHours: null }), NOW),
-  { title: 'No reminder', sub: 'Capsules start without a heads-up' });
+  { title: 'No reminder', sub: 'Capsules open without a heads-up' });
 // Too late to warn about the next one: show the following one's date.
 assert.equal(reminderSummary(withAnchor({ dayOfMonth: 24 }, { reminderLeadHours: 168 }), NOW).title, 'Reminder goes out Sun, Jan 17');
-assert.match(pausedNote(monthly, NOW), /next one opens Sun, Jan 3\. Missed months aren’t made up\./);
+// Paused: turning it back on starts one at once, unless one is still collecting.
+assert.equal(pausedNote(monthly, NOW),
+  'No capsules start by themselves. Turn it back on today and one starts right away, opening Sun, Jan 3. Missed months aren’t made up.');
 assert.match(pausedNote(draft({ recurrence: 'weekly' }), NOW), /Missed weeks/);
+assert.equal(pausedNote(monthly, NOW, collecting), 'No new capsules start. The one collecting now still opens Fri, Jan 8.');
 
 // What Save sends. A rename must not carry the schedule or the reminder.
 const saved = { name: 'Hikers', draft: monthly };
 const patch = (d: ScheduleDraft, name = 'Hikers', from = saved) => groupPatch(from, { name, draft: d });
 assert.deepEqual(patch(monthly), {});
 assert.deepEqual(patch(monthly, 'Sunday Hikers '), { name: 'Sunday Hikers' });
-assert.deepEqual(patch(draft({ unlockDays: 30 })), { unlockDurationHours: 720 });
 assert.deepEqual(patch(draft({ reminderLeadHours: null })), { reminderLeadHours: null });
 // The zone goes with a schedule change and never without one.
 assert.deepEqual(patch(withAnchor({ dayOfMonth: 4 })), { recurrence: 'monthly', anchor: { ...anchor, dayOfMonth: 4 }, timeZone: 'UTC' });
 assert.deepEqual(patch(withAnchor({ hour: 21 })), { recurrence: 'monthly', anchor: { ...anchor, hour: 21 }, timeZone: 'UTC' });
 // A weekday picked while trying Weekly, then back to Monthly, changes nothing.
 assert.equal(scheduleChanged(monthly, withAnchor({ weekday: 5 })), false);
-// Turning it off drops the reminder, keeps the hidden lock length and sends no anchor.
-assert.deepEqual(patch(draft({ recurrence: 'manual', unlockDays: 90 })), { recurrence: 'manual', reminderLeadHours: null });
+// Turning it off drops the reminder and sends no anchor.
+assert.deepEqual(patch(draft({ recurrence: 'manual' })), { recurrence: 'manual', reminderLeadHours: null });
 const off = { name: 'Hikers', draft: draft({ recurrence: 'manual', reminderLeadHours: null }) };
 assert.deepEqual(patch(withAnchor({ dayOfMonth: 9 }, { recurrence: 'manual' }), 'Hikers', off), {});
 

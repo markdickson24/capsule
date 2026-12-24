@@ -87,6 +87,24 @@ export async function getGroup(groupId: string): Promise<GroupRow | null> {
   };
 }
 
+/** When the capsule the schedule is collecting into opens, or null. As _group_collecting_capsule picks it. */
+export async function getCollectingOpening(group: Pick<GroupRow, 'id' | 'next_capsule_at'>): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('capsules')
+    .select('unlock_at')
+    .eq('group_id', group.id)
+    .eq('from_schedule', true)
+    .eq('status', 'active')
+    .eq('unlock_mode', 'time')
+    .gt('unlock_at', new Date().toISOString())
+    .order('unlock_at')
+    .limit(1);
+  // The server keeps next_capsule_at on that date while one is collecting.
+  const iso = error ? group.next_capsule_at : data?.[0]?.unlock_at;
+  const at = iso ? new Date(iso).getTime() : 0;
+  return at > Date.now() ? at : null;
+}
+
 export async function getGroupMembers(groupId: string): Promise<GroupMemberProfile[]> {
   const { data, error } = await supabase
     .from('group_members')

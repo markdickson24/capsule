@@ -15,11 +15,13 @@ import { sessionStore } from '../../lib/sessionStore';
 import type { GroupMemberProfile } from '../../lib/groups';
 
 /** Who's in a group. The creator can also add and remove. */
-export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId, members: source, onOpenPerson }: {
+export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId, repeats, members: source, onOpenPerson }: {
   visible: boolean;
   onClose: () => void;
   groupId: string;
   creatorId: string;
+  /** The group has a schedule, so a capsule may be collecting that new people join. */
+  repeats: boolean;
   members: GroupMemberProfile[] | null;
   onOpenPerson: (userId: string) => void;
 }) {
@@ -154,7 +156,11 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
               </View>
             ) : null}
             ListFooterComponent={isCreator && !searching ? (
-              <Text style={styles.note}>New people join capsules made from now on, not ones already running.</Text>
+              <Text style={styles.note}>
+                {repeats
+                  ? 'New people join the capsule collecting now and the ones after it.'
+                  : 'New people join capsules made from now on.'}
+              </Text>
             ) : null}
           />
         </>

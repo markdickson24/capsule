@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  capsuleName, capsulePhase, metaLine, nextCapsuleName, nextOccurrence, ownerFirst,
+  capsuleName, capsulePhase, metaLine, nextOccurrence, ownerFirst,
   timelineItems, TimelineCapsule,
 } from './groupTimeline';
 import type { GroupRow } from './groups';
@@ -48,11 +48,6 @@ assert.equal(capsuleName('Hikers — May 2026', 'Sunday Hikers', true), 'May 202
 assert.equal(capsuleName('Owen Hall — Jan 11 – 17', 'Owen', true), 'Jan 11 – 17');
 assert.equal(capsuleName('A — B — Feb 1', 'A — B', true), 'Feb 1');
 assert.equal(capsuleName('Lake weekend', 'Sunday Hikers', true), 'Lake weekend');
-
-// Named in UTC, as the server will: late on Dec 31 UTC is still December.
-assert.equal(nextCapsuleName(new Date('2026-12-31T23:30:00Z'), 'monthly'), 'December 2026');
-assert.equal(nextCapsuleName(new Date('2027-01-01T00:30:00Z'), 'yearly'), 'January 2027');
-assert.equal(nextCapsuleName(new Date('2027-01-03T12:00:00Z'), 'weekly'), 'January 3, 2027');
 
 // Not started beats proximity; an opened capsule is just opened.
 assert.equal(capsulePhase(capsule('a', { contribution_start_at: iso(2027, 1, 1), unlock_mode: 'proximity' }), now), 'notStarted');
@@ -144,9 +139,12 @@ assert.deepEqual(labels(items).slice(0, -1), [
   'Opened Dec 1', 'Opened Nov 5, 2025', 'Opened',
 ]);
 
-assert.deepEqual(metaLine(6, group), { people: '6 people', schedule: 'Repeats monthly' });
+const sundays: GroupRow = {
+  ...group, recurrence_interval: 'weekly', time_zone: 'UTC', anchor_weekday: 0, anchor_hour: 20, anchor_minute: 0,
+};
+assert.deepEqual(metaLine(142, sundays), { people: '142 people', schedule: 'Opens Sundays at 8 PM' });
 assert.deepEqual(metaLine(1, { ...group, recurrence_interval: 'manual' }), { people: 'Just you', schedule: null });
-assert.equal(metaLine(2, { ...group, recurrence_paused_at: iso(2026, 1, 1) }).schedule, 'Paused');
+assert.equal(metaLine(2, { ...sundays, recurrence_paused_at: iso(2026, 1, 1) }).schedule, 'Paused');
 
 // The owner leads the faces whatever order the rows arrive in.
 assert.deepEqual(

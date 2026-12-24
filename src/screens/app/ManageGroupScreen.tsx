@@ -7,7 +7,7 @@ import { sessionStore } from '../../lib/sessionStore';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import {
-  getGroup, getGroupMembers, updateGroup, pauseGroupRecurrence, resumeGroupRecurrence,
+  getCollectingOpening, getGroup, getGroupMembers, updateGroup, pauseGroupRecurrence, resumeGroupRecurrence,
   GroupMemberProfile,
 } from '../../lib/groups';
 import { deviceTimeZone, editableSchedule, groupPatch, ScheduleDraft } from '../../lib/groupSchedule';
@@ -49,6 +49,7 @@ export default function ManageGroupScreen() {
   const [saved, setSaved] = useState<Form | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [paused, setPaused] = useState(false);
+  const [collecting, setCollecting] = useState<number | null>(null);
   const [pausing, setPausing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -73,12 +74,14 @@ export default function ManageGroupScreen() {
     if (!group) { setFailed(true); return; }
     // Creator only, like the RLS that would reject anyone else's update.
     if (group.created_by !== myId) { navigation.goBack(); return; }
+    const opening = await getCollectingOpening(group);
+    if (loaded.current) return;
+    setCollecting(opening);
     const loadedForm: Form = {
       name: group.name,
       draft: {
         recurrence: group.recurrence_interval,
         ...editableSchedule(group, deviceTimeZone(), new Date()),
-        unlockDays: Math.max(1, Math.round(group.unlock_duration_hours / 24)),
         reminderLeadHours: group.reminder_lead_hours,
       },
     };
@@ -213,19 +216,34 @@ export default function ManageGroupScreen() {
           now={now}
           mode="manage"
           paused={paused}
+          collecting={collecting}
           pauseRow={saved.draft.recurrence !== 'manual' ? { busy: pausing, onToggle: handleTogglePause } : undefined}
           onRecurrence={selectRecurrence}
           onEdit={setField}
         />
-        <Text style={styles.note} maxFontSizeMultiplier={1.3}>Changes apply to capsules made from now on.</Text>
+        <Text style={styles.note} maxFontSizeMultiplier={1.3}>
+          {collecting === null
+            ? 'Changes apply to capsules made from now on.'
+            : 'Changes start with the next capsule. This one keeps its date.'}
+        </Text>
       </ScrollView>
 
-      <ScheduleSheet field={field} draft={draft} mode="manage" now={now} onApply={setDraft} onClose={() => setField(null)} />
+      <ScheduleSheet
+        field={field}
+        draft={draft}
+        saved={saved.draft}
+        mode="manage"
+        now={now}
+        collecting={collecting}
+        onApply={setDraft}
+        onClose={() => setField(null)}
+      />
       <GroupPeopleSheet
         visible={peopleOpen}
         onClose={() => setPeopleOpen(false)}
         groupId={groupId}
         creatorId={myId!}
+        repeats={saved.draft.recurrence !== 'manual'}
         members={roster}
         onOpenPerson={userId => navigation.navigate('PublicProfile', { userId })}
       />

@@ -3,22 +3,24 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { pausedNote, whatHappensNext, FormMode, ScheduleDraft } from '../../lib/groupSchedule';
 
-export default function NextSteps({ draft, people, now, mode, paused }: {
+export default function NextSteps({ draft, people, now, mode, paused, collecting, changed }: {
   draft: ScheduleDraft;
   people: number;
   now: number;
   mode: FormMode;
   paused: boolean;
+  collecting: number | null;
+  changed: boolean;
 }) {
   const { accentColor } = useTheme();
-  const rows = paused ? [] : whatHappensNext({ draft, people, now, mode });
+  const rows = paused ? [] : whatHappensNext({ draft, people, now, mode, collecting, changed });
   return (
     <View>
       <Text style={styles.heading} maxFontSizeMultiplier={1.3} accessibilityRole="header">What happens next</Text>
       {paused ? (
         <View style={styles.paused}>
           <Text style={styles.pausedTitle} maxFontSizeMultiplier={1.3}>Nothing, while it’s paused</Text>
-          <Text style={styles.sub} maxFontSizeMultiplier={1.3}>{pausedNote(draft, now)}</Text>
+          <Text style={styles.sub} maxFontSizeMultiplier={1.3}>{pausedNote(draft, now, collecting)}</Text>
         </View>
       ) : rows.map((row, i) => (
         <View key={row.title} style={styles.row} accessible>
@@ -30,7 +32,7 @@ export default function NextSteps({ draft, people, now, mode, paused }: {
           ) : null}
           <View style={[styles.text, !row.when && styles.undated]}>
             <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{row.title}</Text>
-            <Text style={styles.sub} numberOfLines={1} maxFontSizeMultiplier={1.2}>{row.sub}</Text>
+            <Text style={styles.sub} numberOfLines={2} maxFontSizeMultiplier={1.2}>{row.sub}</Text>
           </View>
         </View>
       ))}

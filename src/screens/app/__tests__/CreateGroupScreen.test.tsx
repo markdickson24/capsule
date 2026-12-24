@@ -92,6 +92,22 @@ describe('CreateGroupScreen', () => {
     }));
   });
 
+  it('starts a weekly group on Sundays at 8 PM', async () => {
+    mockPro = true;
+    await open();
+    await type('Owen Hall');
+    await press('Weekly');
+    expect(screen.getByLabelText('Opens on, Sunday')).toBeTruthy();
+    expect(screen.getByLabelText('Time, 8 PM')).toBeTruthy();
+    await press('Time, 8 PM');
+    expect(screen.getByText('What time?')).toBeTruthy();
+    await act(async () => { await press('Done'); });
+    await act(async () => { await press('Create group'); });
+    expect(mockRpc).toHaveBeenCalledWith('create_group_with_creator', expect.objectContaining({
+      p_anchor_weekday: 0, p_anchor_hour: 20, p_anchor_minute: 0,
+    }));
+  });
+
   it("keeps the choices through Who's in", async () => {
     mockPro = true;
     await open();

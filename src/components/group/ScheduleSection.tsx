@@ -6,14 +6,14 @@ import RepeatTabs from './RepeatTabs';
 import NextSteps from './NextSteps';
 import { useTheme } from '../../context/ThemeContext';
 import {
-  dayValue, lockLabel, reminderLabel, scheduleSentence, FormMode, ScheduleDraft,
+  dayValue, reminderLabel, scheduleChanged, scheduleSentence, timeLabel, FormMode, ScheduleDraft,
 } from '../../lib/groupSchedule';
 import type { RecurrenceInterval } from '../../lib/recurrence';
 
-export type ScheduleField = 'day' | 'lock' | 'reminder';
+export type ScheduleField = 'day' | 'time' | 'reminder';
 
 /** Repeat tabs, the sentence they make, the settings and what follows from them. */
-export default function ScheduleSection({ draft, saved, people, now, mode, paused = false, pauseRow, onRecurrence, onEdit }: {
+export default function ScheduleSection({ draft, saved, people, now, mode, paused = false, collecting = null, pauseRow, onRecurrence, onEdit }: {
   draft: ScheduleDraft;
   /** Manage only: values that differ from it show in accent. */
   saved?: ScheduleDraft;
@@ -21,6 +21,8 @@ export default function ScheduleSection({ draft, saved, people, now, mode, pause
   now: number;
   mode: FormMode;
   paused?: boolean;
+  /** Manage only: when the capsule collecting now opens. */
+  collecting?: number | null;
   pauseRow?: { busy: boolean; onToggle: () => void };
   onRecurrence: (value: RecurrenceInterval) => void;
   onEdit: (field: ScheduleField) => void;
@@ -30,10 +32,13 @@ export default function ScheduleSection({ draft, saved, people, now, mode, pause
 
   const rows: { field: ScheduleField; label: string; value: string; changed: boolean }[] = repeats ? [
     {
-      field: 'day', label: 'Day', value: dayValue(draft),
+      field: 'day', label: 'Opens on', value: dayValue(draft),
       changed: !!saved && (saved.recurrence !== draft.recurrence || dayValue(saved) !== dayValue(draft)),
     },
-    { field: 'lock', label: 'Stays locked', value: lockLabel(draft.unlockDays), changed: !!saved && saved.unlockDays !== draft.unlockDays },
+    {
+      field: 'time', label: 'Time', value: timeLabel(draft.anchor.hour, draft.anchor.minute),
+      changed: !!saved && (saved.anchor.hour !== draft.anchor.hour || saved.anchor.minute !== draft.anchor.minute),
+    },
     {
       field: 'reminder', label: 'Reminder',
       value: draft.reminderLeadHours === null ? 'Off' : `${reminderLabel(draft.reminderLeadHours)} before`,
@@ -84,7 +89,15 @@ export default function ScheduleSection({ draft, saved, people, now, mode, pause
           )}
         </View>
       )}
-      <NextSteps draft={draft} people={people} now={now} mode={mode} paused={paused && repeats} />
+      <NextSteps
+        draft={draft}
+        people={people}
+        now={now}
+        mode={mode}
+        paused={paused && repeats}
+        collecting={collecting}
+        changed={!!saved && scheduleChanged(saved, draft)}
+      />
     </View>
   );
 }

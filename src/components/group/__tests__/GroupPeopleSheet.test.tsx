@@ -31,7 +31,7 @@ it('asks before removing, and puts the person back when it fails', async () => {
   const error = jest.spyOn(toast, 'error');
   await render(
     <AllProviders>
-      <GroupPeopleSheet visible onClose={jest.fn()} groupId="g1" creatorId="owner" members={members} onOpenPerson={jest.fn()} />
+      <GroupPeopleSheet visible onClose={jest.fn()} groupId="g1" creatorId="owner" repeats={false} members={members} onOpenPerson={jest.fn()} />
     </AllProviders>,
   );
 

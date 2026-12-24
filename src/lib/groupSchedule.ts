@@ -9,13 +9,11 @@ export interface ScheduleDraft {
   anchor: RecurrenceAnchor;
   /** The zone the anchor's wall clock is read in. */
   timeZone: string;
-  unlockDays: number;
   reminderLeadHours: number | null;
 }
 
 export type FormMode = 'new' | 'manage';
 
-export const DAY_PRESETS = [7, 30, 90];
 export const REMINDER_OPTIONS: (number | null)[] = [null, 24, 72, 168];
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -86,12 +84,6 @@ export function editableSchedule(
   };
 }
 
-/** What was typed, held to the database's 1 to 365 days. */
-export function clampDays(text: string, fallback: number): number {
-  const typed = parseInt(text, 10);
-  return Number.isNaN(typed) ? fallback : Math.max(1, Math.min(365, typed));
-}
-
 export function scheduleChanged(saved: ScheduleDraft, draft: ScheduleDraft): boolean {
   if (draft.recurrence !== saved.recurrence) return true;
   const a = saved.anchor;
@@ -109,7 +101,6 @@ export interface GroupPatch {
   recurrence?: RecurrenceInterval;
   anchor?: RecurrenceAnchor;
   timeZone?: string;
-  unlockDurationHours?: number;
   reminderLeadHours?: number | null;
 }
 
@@ -132,8 +123,6 @@ export function groupPatch(
       patch.timeZone = draft.timeZone;
     }
   }
-  // An Off group shows no lock length, so its stored one is left alone.
-  if (repeats && draft.unlockDays !== saved.draft.unlockDays) patch.unlockDurationHours = draft.unlockDays * 24;
   const lead = repeats ? draft.reminderLeadHours : null;
   if (lead !== (saved.draft.recurrence === 'manual' ? null : saved.draft.reminderLeadHours)) patch.reminderLeadHours = lead;
   return patch;
@@ -233,11 +222,18 @@ const PERIOD = { weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 /** Only the Off rows have a date column. */
 export interface NextRow { when?: string; title: string; sub: string; now: boolean }
 
-export function whatHappensNext({ draft, people, now, mode }: {
+/**
+ * `collecting` is when the capsule taking photos now opens: a schedule change
+ * leaves it that date. `changed` is an unsaved schedule change, which with
+ * nothing collecting makes the server start a capsule at once.
+ */
+export function whatHappensNext({ draft, people, now, mode, collecting = null, changed = false }: {
   draft: ScheduleDraft;
   people: number;
   now: number;
   mode: FormMode;
+  collecting?: number | null;
+  changed?: boolean;
 }): NextRow[] {
   if (draft.recurrence === 'manual') {
     const everyone = people === 2 ? 'Both of you are in it' : people > 2 ? `All ${people} people are in it` : 'Just you for now';
@@ -249,51 +245,65 @@ export function whatHappensNext({ draft, people, now, mode }: {
     return mode === 'new' ? rows : rows.slice(1);
   }
 
-  const [first, second] = openings(draft, now, 2).map(at => momentLabel(at, draft, now));
+  const current = mode === 'manage' ? collecting : null;
+  const upcoming = openings(draft, current ?? now, 2).map(at => momentLabel(at, draft, now));
   const another = 'That one opens and another starts';
-  // A new group's first capsule starts as it is made.
-  const rows = mode === 'new' ? [
-    { title: 'Today', sub: 'The first capsule starts right away' },
-    { title: first, sub: 'It opens and the next one starts' },
-    { title: second, sub: another },
-  ] : [
-    { title: first, sub: `This ${PERIOD[draft.recurrence]} opens and the next one starts` },
-    { title: second, sub: another },
-  ];
+  const opensAndStarts = 'It opens and the next one starts';
+  let rows: { title: string; sub: string }[];
+  if (mode === 'new') {
+    // A new group's first capsule starts as it is made.
+    rows = [
+      { title: 'Today', sub: 'The first capsule starts right away' },
+      { title: upcoming[0], sub: opensAndStarts },
+      { title: upcoming[1], sub: another },
+    ];
+  } else if (current !== null) {
+    rows = [
+      { title: momentLabel(new Date(current), draft, now), sub: `This ${PERIOD[draft.recurrence]} opens and the next one starts` },
+      { title: upcoming[0], sub: another },
+    ];
+  } else if (changed) {
+    rows = [
+      { title: 'Within a minute of saving', sub: 'A capsule starts' },
+      { title: upcoming[0], sub: opensAndStarts },
+      { title: upcoming[1], sub: another },
+    ];
+  } else {
+    rows = [{ title: upcoming[0], sub: 'The next capsule starts' }, { title: upcoming[1], sub: another }];
+  }
   return [...rows, { title: 'And so on', sub: '' }].map((row, i) => ({ ...row, now: i === 0 }));
 }
 
-export function pausedNote(draft: ScheduleDraft, now: number): string {
+export function pausedNote(draft: ScheduleDraft, now: number, collecting: number | null = null): string {
+  if (collecting !== null) {
+    return `No new capsules start. The one collecting now still opens ${dayLabel(new Date(collecting), now, draft.timeZone)}.`;
+  }
   const [next] = openings(draft, now, 1);
   const period = PERIOD[draft.recurrence as keyof typeof PERIOD];
-  return `No capsules start by themselves. Turn it back on today and the next one opens ${dayLabel(next, now, draft.timeZone)}. Missed ${period}s aren’t made up.`;
+  return `No capsules start by themselves. Turn it back on today and one starts right away, opening ${dayLabel(next, now, draft.timeZone)}. Missed ${period}s aren’t made up.`;
 }
 
 export type Summary = { title: string; sub: string };
 
-export function daySummary(draft: ScheduleDraft, now: number, mode: FormMode): Summary {
-  const [next] = openings(draft, now, 1);
-  const when = momentLabel(next, draft, now);
-  return mode === 'new'
-    ? { title: 'First one starts right away', sub: `It opens ${when}` }
-    : { title: `Next one opens ${when}`, sub: 'Changes start with the next capsule' };
+export function daySummary(
+  draft: ScheduleDraft, now: number, mode: FormMode, collecting: number | null = null, changed = false,
+): Summary {
+  const current = mode === 'manage' ? collecting : null;
+  const when = momentLabel(openings(draft, current ?? now, 1)[0], draft, now);
+  if (mode === 'new') return { title: 'First one starts right away', sub: `It opens ${when}` };
+  if (current !== null) return { title: `After this one, opens ${when}`, sub: 'Changes start with the next capsule' };
+  if (changed) return { title: 'A capsule starts within a minute of saving', sub: `It opens ${when}` };
+  return { title: `Next one opens ${when}`, sub: 'Changes start with the next capsule' };
 }
 
-export function lockSummary(draft: ScheduleDraft, now: number, mode: FormMode): Summary {
-  const [start] = openings(draft, now, 1);
-  const opens = new Date(start.getTime() + draft.unlockDays * DAY_MS);
-  return {
-    title: `The ${mode === 'new' ? 'first' : 'next'} one opens ${dayLabel(opens, now, draft.timeZone)}`,
-    sub: `${lockLabel(draft.unlockDays)} after it starts`,
-  };
-}
-
-export function reminderSummary(draft: ScheduleDraft, now: number): Summary {
+export function reminderSummary(draft: ScheduleDraft, now: number, collecting: number | null = null): Summary {
   const lead = draft.reminderLeadHours;
-  if (lead === null) return { title: 'No reminder', sub: 'Capsules start without a heads-up' };
-  const [first, second] = openings(draft, now, 2).map(d => new Date(d.getTime() - lead * HOUR_MS));
+  if (lead === null) return { title: 'No reminder', sub: 'Capsules open without a heads-up' };
+  const dates = collecting === null ? openings(draft, now, 2)
+    : [new Date(collecting), ...openings(draft, collecting, 1)];
+  const [first, second] = dates.map(d => new Date(d.getTime() - lead * HOUR_MS));
   return {
     title: `Reminder goes out ${dayLabel(first.getTime() > now ? first : second, now, draft.timeZone)}`,
-    sub: `${reminderLabel(lead)} before each capsule starts`,
+    sub: `${reminderLabel(lead)} before it opens`,
   };
 }

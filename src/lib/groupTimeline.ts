@@ -1,6 +1,6 @@
 // Pure decisions behind the group page. No react-native imports.
-import { nextOccurrenceInZone, zonedParts, RecurrenceAnchor, RecurrenceInterval } from './recurrence';
-import { dayLabel, deviceTimeZone, MONTHS } from './groupSchedule';
+import { nextOccurrenceInZone, zonedParts, RecurrenceAnchor } from './recurrence';
+import { dayLabel, deviceTimeZone, scheduleLine, MONTHS } from './groupSchedule';
 import type { GroupRow } from './groups';
 
 export interface TimelineCapsule {
@@ -68,12 +68,6 @@ export function capsuleName(title: string, groupName: string, fromSchedule = fal
     : fromSchedule && dash >= 0 ? title.slice(dash + 3)
     : '';
   return rest.trim() || title || groupName;
-}
-
-/** Matches capsuleTitleDate in the create-group-capsules function, which runs in UTC. */
-export function nextCapsuleName(date: Date, interval: RecurrenceInterval): string {
-  const day = interval === 'weekly' ? ` ${date.getUTCDate()},` : '';
-  return `${LONG_MONTHS[date.getUTCMonth()]}${day} ${date.getUTCFullYear()}`;
 }
 
 /** "Dec 1", with the year when it isn't this year. */
@@ -198,12 +192,12 @@ export function timelineItems<C extends TimelineCapsule>({
 
 export function metaLine(
   people: number,
-  group: Pick<GroupRow, 'recurrence_interval' | 'recurrence_paused_at'>,
+  group: Schedule,
+  deviceZone?: string,
 ): { people: string; schedule: string | null } {
-  const { recurrence_interval: interval, recurrence_paused_at: pausedAt } = group;
   return {
     people: people > 1 ? `${people} people` : 'Just you',
-    schedule: interval === 'manual' ? null : pausedAt !== null ? 'Paused' : `Repeats ${interval}`,
+    schedule: scheduleLine(group, deviceZone) || null,
   };
 }
 

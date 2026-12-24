@@ -42,7 +42,7 @@ export default function CreateGroupScreen() {
 
   const [name, setName] = useState('');
   const [draft, setDraft] = useState<ScheduleDraft>(() => ({
-    recurrence: 'manual', anchor: defaultAnchor(), timeZone: deviceTimeZone(), unlockDays: 30, reminderLeadHours: 24,
+    recurrence: 'manual', anchor: defaultAnchor(), timeZone: deviceTimeZone(), reminderLeadHours: 24,
   }));
   const [added, setAdded] = useState<CardPerson[]>([]);
   const [choosing, setChoosing] = useState(false);
@@ -79,7 +79,8 @@ export default function CreateGroupScreen() {
       recurrence: draft.recurrence,
       anchor: repeats ? draft.anchor : undefined,
       timeZone: draft.timeZone,
-      unlockDurationHours: draft.unlockDays * 24,
+      // For capsules someone starts by hand; scheduled ones open on the schedule.
+      unlockDurationHours: 30 * 24,
       reminderLeadHours: repeats ? draft.reminderLeadHours : null,
     });
     setCreating(false);
