@@ -38,7 +38,7 @@ class ExpoDualCameraView: ExpoView {
   private var activeDevices: [AVCaptureDevice] = []
 
   // Lens arrangement. `sideBySide` = back|front halves; `pip` = full back with a
-  // small front bubble in the top-right corner (Snapchat-style).
+  // small front bubble in the top-left corner (Snapchat-style).
   enum Layout: String { case sideBySide, pip }
   private var layout: Layout = .sideBySide
 
@@ -136,9 +136,8 @@ class ExpoDualCameraView: ExpoView {
       let w = bounds.width * Self.pipWidthRatio
       let h = w * Self.pipAspect
       let margin = bounds.width * Self.pipMarginRatio
-      // Top-right, nudged down so it clears the RN top bar overlay.
-      let y = max(margin, safeAreaInsets.top + margin + 36)
-      frontPreviewLayer.frame = CGRect(x: bounds.width - margin - w, y: y, width: w, height: h)
+      // Top-left, below the RN top bar overlay (the view itself starts under the status bar).
+      frontPreviewLayer.frame = CGRect(x: margin, y: 72, width: w, height: h)
       frontPreviewLayer.cornerRadius = w * Self.pipCornerRatio
       frontPreviewLayer.borderWidth = max(1, bounds.width * 0.005)
       frontPreviewLayer.borderColor = UIColor.white.cgColor
@@ -537,7 +536,7 @@ class ExpoDualCameraView: ExpoView {
   }
 
   /// Composite `inset` (front lens, already mirrored by the capture connection) as a
-  /// rounded, white-bordered bubble in the top-right corner of full-frame `base` (back lens).
+  /// rounded, white-bordered bubble in the top-left corner of full-frame `base` (back lens).
   /// Geometry mirrors the PiP preview layout so the still matches what the user saw.
   static func composePiP(base: UIImage, inset: UIImage) -> UIImage? {
     let canvas = base.size
@@ -552,7 +551,7 @@ class ExpoDualCameraView: ExpoView {
       let w = canvas.width * pipWidthRatio
       let h = w * pipAspect
       let margin = canvas.width * pipMarginRatio
-      let rect = CGRect(x: canvas.width - margin - w, y: margin, width: w, height: h)
+      let rect = CGRect(x: margin, y: margin, width: w, height: h)
       let path = UIBezierPath(roundedRect: rect, cornerRadius: w * pipCornerRatio)
 
       // Aspect-fill the front image into the bubble, clipped to the rounded rect.

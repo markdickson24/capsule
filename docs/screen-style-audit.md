@@ -26,7 +26,7 @@ Small leftovers:
 - [x] **Alerts:** replace bordered boxes with rows showing the capsule's cover or the person's photo. Group by day.
 - [x] **Other people's profiles:** new header and buttons. Show shared capsules with covers.
 - [x] **Blocked users:** new header and buttons.
-- [ ] **Camera:** new buttons and icons. The layout can stay.
+- [x] **Camera:** new buttons, icons and layout.
 - [x] **Photo preview** (after taking a photo): new buttons, icons and sheet. The layout can stay.
 - [x] **QR scanner:** new buttons, icons and sheet. The layout can stay.
 - [x] **Welcome:** gradient look and pill buttons.

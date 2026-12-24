@@ -22,10 +22,11 @@ export type AppTabParamList = {
   Home: undefined;
   // Only the tab bar's button: the create flow is the stack's CreateCapsule.
   Create: undefined;
-  // targetCapsuleId: set by CapsuleDetail's "Open Camera" picker option so a
-  // capture made from a specific capsule preselects that capsule on Preview.
-  // Cleared by CameraScreen on blur so a later direct tab visit isn't sticky.
-  Camera: { targetCapsuleId?: string } | undefined;
+  // targetCapsuleId: where the camera's shots go. Set by CapsuleDetail's "Open
+  // Camera" or the camera's own picker, remembered until its close button.
+  // openedTitle: set with it for a capsule that was already open, which the
+  // camera's list of active capsules doesn't have.
+  Camera: { targetCapsuleId?: string; openedTitle?: string } | undefined;
   Notifications: undefined;
   Profile: undefined;
 };
