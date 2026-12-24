@@ -24,6 +24,7 @@ export function limitsForTier(tier: string | null | undefined): TierLimits {
 }
 
 /** A capsule's limits: a group (a dorm) can raise people and items; the rest follows the tier. */
+// Group numbers are groups.member_limit / photo_limit, set by hand (docs/architecture/groups.md).
 export function limitsForCapsule(
   tier: string | null | undefined,
   group?: { member_limit: number | null; photo_limit: number | null } | null,

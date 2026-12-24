@@ -632,6 +632,46 @@ try {
   assert.deepEqual([claim(), claim(), claim()], [500, 101, 0], 'at most 500 a call, so the caller can loop');
   refused(() => as(dormant, `select public.claim_contribution_nudge_tier('1d');`), /permission denied/, 'cron only');
 
+  // ── the SQL in docs/architecture/groups.md ──────────────────────────────
+  // Run by hand on production, so the text in the doc is what runs here.
+  const [dormSetup, addByLink, ...extra] = [...readFileSync(join(ROOT, 'docs', 'architecture', 'groups.md'), 'utf8')
+    .matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
+  assert.ok(dormSetup && addByLink && extra.length === 0, 'groups.md has the two dorm blocks');
+  const fillIn = (sql: string, g: string) => sql.replace("'<group id>'", `'${g}'`).replace("'<code>'", "'owen-hall'");
+  const ra = user('pro');
+  const owen = weekly(ra);
+  const early = user();
+  addMembers(ra, owen, [early]);
+  const owenWeek = scheduled(owen);
+  const stamps = () => psql(`select (unlock_reminder_1d_sent_at is not null)::text || (unlock_reminder_1h_sent_at is null)::text
+      || (unlock_reminder_10m_sent_at is not null)::text from public.capsules where id = '${owenWeek}';
+    select count(*) from public.capsule_members where capsule_id = '${owenWeek}'
+      and (contribution_nudge_7d_sent_at is null or contribution_nudge_3d_sent_at is null or contribution_nudge_1d_sent_at is not null);`);
+  assert.equal(stamps(), 'falsetruefalse\n2', 'made while the group was small');
+  psql(fillIn(dormSetup, owen));
+  assert.equal(stamps(), 'truetruetrue\n0', 'as a large group\'s capsule is stamped');
+  assert.equal(groupField(owen, 'member_limit, photo_limit, owner_early_look, invite_code'), '200|3000|t|owen-hall');
+  refused(() => psql(fillIn(dormSetup, randomUUID())), /No such group/, 'a wrong id changes nothing');
+  refused(() => psql(fillIn(dormSetup, manual(user()))), /not Pro/, 'the owner must be Pro');
+
+  const [first2, second2, gone, invited] = users(4);
+  psql(`insert into public.capsule_members (capsule_id, user_id, role, joined_at) values
+    ('${owenWeek}', '${first2}', 'contributor', now()), ('${owenWeek}', '${second2}', 'contributor', now() + interval '1 second'),
+    ('${owenWeek}', '${gone}', 'contributor', now()), ('${owenWeek}', '${invited}', 'contributor', null);
+    insert into public.group_removed_members (group_id, user_id) values ('${owen}', '${gone}');`);
+  const footprint = () => psql(`select (select count(*) from public.notifications where capsule_id = '${owenWeek}'),
+    (select count(*) from public.capsule_members where capsule_id = '${owenWeek}');`);
+  const beforeAdd = footprint();
+  psql(`update public.groups set member_limit = 3 where id = '${owen}';`);
+  psql(fillIn(addByLink, owen));
+  assert.ok(inGroup(owen, first2) && !inGroup(owen, second2), 'stops at the group limit, earliest first');
+  psql(`update public.groups set member_limit = 200 where id = '${owen}';`);
+  psql(fillIn(addByLink, owen));
+  psql(fillIn(addByLink, owen));
+  assert.ok(inGroup(owen, second2) && !inGroup(owen, gone) && !inGroup(owen, invited), 'not the removed or the pending');
+  assert.equal(footprint(), beforeAdd, 'no notification and no second capsule row');
+  refused(() => psql(fillIn(addByLink, manual(ra))), /No collecting capsule/, 'nothing to add from');
+
   // ── grants ──────────────────────────────────────────────────────────────
   const grants = (fn: string) => psql(`select concat_ws(',',
     case when has_function_privilege('anon', oid, 'execute') then 'anon' end,

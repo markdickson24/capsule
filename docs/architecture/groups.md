@@ -4,54 +4,169 @@ Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the s
 
 ## Groups
 
-Named member sets with an optional recurrence schedule that auto-creates capsules — e.g. a family that wants a fresh time-locked capsule every month without anyone manually starting one.
+Named member sets with an optional schedule that starts a capsule by itself. A repeating group always has one capsule collecting photos; it opens on the group's day and time, and the next one starts.
 
-**Schema:** `groups` (id, name, `created_by` → `users(id)` **on delete cascade**, `recurrence_interval` [`weekly`/`monthly`/`yearly`/`manual`], `unlock_duration_hours`, `next_capsule_at`, `last_capsule_at`, `created_at`, `anchor_weekday`/`anchor_day_of_month`/`anchor_month`/`anchor_day`/`anchor_hour`/`anchor_minute`, `recurrence_paused_at`, `reminder_lead_hours`, `next_reminder_sent_at` — see "Fixed calendar anchors, pause/resume, and reminders" below); `group_members` (`group_id`, `user_id`, `joined_at`, unique on the pair); `capsules.group_id` — nullable FK, set on any capsule (manual or cron-created) that originated from a group.
+Server side: `20261224120000_groups_rework.sql`. Tier 0: `src/lib/groupsRework.test.ts`.
 
-**Group creation goes through the `create_group_with_creator(...)` RPC** (`20260718091000_create_group_with_creator.sql`), not a direct client insert — the same fix `create_capsule_with_owner` applies to capsules (see "Key RLS Constraints"). `createGroup()` (`src/lib/groups.ts`) used to insert the `groups` row and the creator's `group_members` row as two separate requests; a failure on the second left the group orphaned with zero members, and since the `groups` SELECT policy is membership-gated via `get_my_group_ids()`, that group became permanently invisible to everyone, including its creator. The RPC does both inserts in one `security definer` function body so either insert raising rolls back the whole thing. It generates the group's UUID server-side and returns it; the client no longer generates it with `randomUUID()`.
+### Schema
 
-**RLS:** `get_my_group_ids()` (SECURITY DEFINER) avoids recursion on the `group_members` SELECT policy, same pattern as `get_my_capsule_ids()`. **`group_members` INSERT is creator-only**, enforced via `is_group_creator(p_group_id)` (SECURITY DEFINER). The original policy also allowed `user_id = auth.uid()` — self-insert — which was a real privilege escalation: `capsules.group_id` is a plain readable column on every group capsule, and `get_my_capsule_ids()` includes *pending* (not-yet-accepted) memberships, so being merely invited to one group capsule was enough to read the group's UUID and self-join it, thereafter auto-joining every future recurring capsule too. Closed in `20260710000000_groups_rls_selfinsert_fix.sql`. **DELETE still allows creator-or-self** — leaving a group you're a member of is legitimate and untouched. `is_group_creator` and `check_cron_secret` (below) are out-of-band functions that existed only in the live DB with no prior migration — both captured verbatim in `20260710020000_capture_group_helpers.sql`; treat any future groups-related live/migration mismatch the same way (verify with `pg_get_functiondef` before assuming the migration is current).
+- `groups`: id, name, `created_by` → `users(id)` **on delete cascade**, `recurrence_interval` (`weekly`/`monthly`/`yearly`/`manual`), `unlock_duration_hours`, `next_capsule_at`, `last_capsule_at`, `created_at`, `anchor_weekday`/`anchor_day_of_month`/`anchor_month`/`anchor_day`/`anchor_hour`/`anchor_minute`, `recurrence_paused_at`, `reminder_lead_hours`, `next_reminder_sent_at`, and:
+  - `time_zone`: the zone the anchors are wall clock in. Null = UTC (groups made before zones).
+  - `invite_code`: unique, `^[a-z0-9-]{3,32}$`, 12 random hex characters by default.
+  - `member_limit`, `photo_limit`: raised limits for a dorm group; null follows the capsule owner's tier.
+  - `owner_early_look`: the group's creator may see and take down photos before they open.
+- `group_members`: `group_id`, `user_id`, `joined_at`, unique on the pair.
+- `group_removed_members`: `group_id` + `user_id`, `removed_by`, `removed_at`. No client access.
+- `capsules.group_id`: set on any capsule made in a group, by hand or by the schedule. `capsules.from_schedule` marks the schedule's own.
 
-**Auto-join is standing consent.** Joining a group means consenting to its future capsules — so every group capsule, whether started manually or by the cron, inserts other members already-joined (`joined_at` set at insert time), not as a pending invite requiring a separate accept. The `notify_on_invite` trigger (fires on every `capsule_members` insert) has two branches: the original — non-owner, `joined_at IS NULL` → `'invite'` notification (a real pending invite) — and a second — non-owner, `joined_at IS NOT NULL`, and the capsule has a `group_id` → a `group_capsule` notification (new `notifications.type`, added to `notifications_type_check`) instead. The two can never double-fire for the same row since `joined_at` is either null or not. `NotificationsScreen` renders `group_capsule` with a `people-circle-outline` icon and treats it as capsule-nav (tap → `CapsuleDetail`, same as unlock/reaction/superlative cards). The `send-invite-push` edge function (still used to actually deliver the push after either insert path) reads `capsule.group_id`/`groups(name)` and swaps its copy — a group capsule gets "New capsule for `<group>`" instead of "You were invited", since there's nothing to accept.
+Clients can UPDATE only the schedule, name and reminder columns of `groups`. `invite_code`, the limits and `owner_early_look` are changed by RPC or SQL.
 
-**`create-group-capsules` cron** (`supabase/functions/create-group-capsules`), triggered every minute like the other crons:
-- **Claims each due group atomically first** — advances `next_capsule_at`/`last_capsule_at` gated on `next_capsule_at <= now()`, then only proceeds for rows the update actually matched (mirrors `unlock-capsules`' `dispatchReminders` claim-and-stamp). This is what makes overlapping ticks safe: a second concurrent tick's claim matches zero rows for a group already claimed this cycle.
-- **Re-checks the creator's Pro tier every tick, right after the claim.** Setting a real recurrence requires Pro at creation time (`guard_group_recurrence` trigger), but nothing re-verified it on each subsequent firing — a lapsed/downgraded creator's group would otherwise keep auto-creating capsules forever, and since the `capsule_members` fan-out here runs as `service_role` (bypassing `enforce_member_limit`), those capsules could also accumulate unlimited members. The due-groups query embeds `owner:users(subscription_tier)` (`groups.created_by` is the only FK from `groups` to `users`, so this is unambiguous with no FK-qualifier needed); if the embedded tier isn't `'pro'`, `processGroup` returns immediately — no capsule insert, no member fan-out, no awards, no push. **The claim from the bullet above is deliberately NOT released on this skip path** (unlike the failure-rollback bullet below) — `next_capsule_at` has already advanced to the next computed occurrence, so a lapsed group is silently skipped once per cycle, not retried every minute. PN-1.
-- **Every insert after the claim is checked; failures roll back.** If the `capsule_members` insert fails (or the group has zero members to insert), the just-created capsule row is deleted and the claim is released (`next_capsule_at`/`last_capsule_at` reset to their pre-claim values) so the *next* tick retries instead of silently skipping a cycle or leaving a members-less capsule that RLS hides from everyone, including its own owner.
-- **Seeds 4 default awards directly** — `superlative_categories` rows inserted with `status='live', is_default=true` from a `general`-occasion pool mirrored verbatim from `src/lib/awardPool.ts` (group capsules have no `occasion` column to pick a themed pool from, and the owner-gated `set_default_superlatives` RPC can't be called by the service role anyway).
-- **Pushes chunked ≤100** via a local `sendExpoPush()` — same ≤100-slice pattern as `unlock-capsules`/`send-superlative-pushes`.
-- **Titles are `"{name} — {Month Year}"` except weekly groups, which get day granularity** (`"{name} — July 20, 2026"`, via `capsuleTitleDate`) — a month-year title collides 4-5×/month for weekly recurrence (GROUPS.md #15).
-- **Auth now uses the shared `requireCronSecret` helper (`supabase/functions/_shared/cronAuth.ts`), like every other cron function** — the two styles no longer coexist. ⚠️ It used to call the `check_cron_secret(provided)` SECURITY DEFINER RPC, which reads `vault.decrypted_secrets` and returns the boolean comparison **to the caller**. Because it lives in the PostgREST-exposed `public` schema and `20260718120000_revoke_anon_rpc_execute.sql` revoked EXECUTE from `anon` *only* (explicitly leaving `authenticated` "fully intact"), any signed-in user could POST `/rest/v1/rpc/check_cron_secret` in an unlogged, unrate-limited loop as a **guess oracle for the project-wide CRON_SECRET** — the sole credential for all seven `verify_jwt=false` cron functions — and the SQL `=` was not constant-time. `20260802120100_security_hardening.sql` revokes EXECUTE to `service_role` only and hashes both sides. **If you add a cron function, use `requireCronSecret`; never publish a secret comparison through a `public`-schema RPC.** Note this function now reads the `CRON_SECRET` env var rather than Vault, so that env value and the Vault entry the cron job sends must stay in sync (they already are — see "Unlock Cron → Rotating the secret").
+**Group creation goes through `create_group_with_creator(...)`**, which inserts the group and the creator's membership in one transaction (two client requests could leave a group nobody can see, since the SELECT policy is membership-gated) and then runs the cycle, so a repeating group has its first capsule at once. `p_next_capsule_at` is still accepted for installed apps and ignored; `p_time_zone` is optional. A repeating group needs Pro (`GROUP_RECURRENCE_PRO`).
 
-**Manual create respects the schedule.** When a member manually starts a capsule for a group that has a real recurrence (not `manual`), `submitCapsule` (`src/lib/submitCapsule.ts`) bumps `next_capsule_at` forward from now (via `updateGroup(groupId, { recurrence: group.recurrence_interval })`, with no `anchor` argument — `updateGroup` re-fetches the group's own stored anchor and recomputes via `computeNextOccurrence`, see below) right after creating the capsule — otherwise the cron would still fire on the old schedule and double up. Best-effort/non-fatal: worst case on failure is one extra capsule next cycle, not worth surfacing to the user over their own "Lock Capsule" tap. The capsule itself is owned by whoever tapped create, not necessarily the group's creator — an accepted asymmetry, not a bug.
+**RLS:** `get_my_group_ids()` (SECURITY DEFINER) avoids recursion on the `group_members` SELECT policy. **`group_members` INSERT is creator-only** through `is_group_creator(p_group_id)`; adding yourself goes through `join_group` with the code. A self-insert arm would let anyone holding a group's id (it is readable on every group capsule) join it and every capsule after. DELETE allows creator or self. `is_group_creator` and `check_cron_secret` were made in the dashboard and are captured in `20260710020000_capture_group_helpers.sql`; check `pg_get_functiondef` before trusting a groups migration.
 
-**New group and Manage group** (`CreateGroupScreen`, `ManageGroupScreen`) share one form, built from parts in `src/components/group/`: `GroupCard` (faces, count and the name, typed on the card), `ScheduleSection` (Off / Weekly / Monthly / Yearly tabs, a sentence, the Day / Stays locked / Reminder rows and `NextSteps`, "What happens next") and `ScheduleSheet`, which edits one row on a copy that "Done" applies. Off has no rows; settings already picked survive switching to Off and back. The words, rows, date lists and what Save sends are pure functions in `src/lib/groupSchedule.ts` (Tier 0 tested). Schedule math is UTC and dates are shown device-local. A picked day is therefore stored at noon device time, so the UTC day and the local day are the same one; a group saved before that rule, or viewed from a far-off timezone, can still show a date one day off its number until its day is picked again.
+### The cycle
 
-- **New group** defaults to Off. "Who's in?" (`WhoStep`: friends, plus search by name from 2 letters) is a step inside the screen, not a route; Back and Android back keep the choices, and the swipe-to-dismiss gesture is off while it shows. "Create group" waits for a name. Free accounts stay on Off (tapping a repeating tab opens `recurrenceGate`) and see a "Want it to repeat?" row and the free people limit; while entitlements load the choice goes through and Create plus the server's `GROUP_RECURRENCE_PRO` decide. `createGroup()` returns `memberError: true` when the group was made but the member insert failed: the screen toasts and still opens the group, with `{ groupId, justCreated: true }`.
-- **Manage group** is creator-only (others are sent back), reached from the group page's ••• sheet. "Save" is off until something differs; changed row values show in accent. The "Schedule is running / paused" switch (only when the saved schedule repeats) saves at once, optimistic with rollback, and never lights up Save; paused, "What happens next" is one card. People are `GroupPeopleSheet`, which also saves at once. Coming back to the screen refreshes people and pause state only, so unsaved edits survive. A free owner whose Pro lapsed can keep, pause or turn off the saved schedule, but picking another repeating one opens the gate. A slow or failed load shows `RetryPrompt`. Newly added members join *future* group capsules only.
-- **`handleSave` sends only what changed** (`groupPatch`). `updateGroup` reschedules `next_capsule_at` whenever `recurrence` is present, and clears `next_reminder_sent_at` whenever `recurrence` or `reminderLeadHours` is, so a rename must carry neither or a reminder can go out twice. A day picked for one interval and then left doesn't count as a change. An Off group's hidden lock length is never rewritten.
+`run_group_cycle(p_group_id)` (`service_role` only) is the whole cycle in one transaction, under a `for no key update` lock on the group. The `create-group-capsules` cron calls it for every due group (see crons-and-notifications).
 
-**Group page (`GroupDetailScreen`, parts in `src/components/group/`)** — a coloured header (`paletteFor(group.id)`) with faces, name and "6 people · Repeats monthly", over a timeline with the newest at the top, and a fixed "Start a capsule" button. Back and ••• float over the list; a solid bar with the name fades in once the name scrolls under them. What the timeline shows is decided by `timelineItems` (`src/lib/groupTimeline.ts`, Tier 0 tested): the next scheduled capsule (or "paused"), the post-create nudge, waiting capsules soonest first (proximity last), opened ones newest first, and "Group made …". While capsules are loading or failed to load it holds a `pending` item, so a failure never reads as "No capsules yet". A proximity capsule's `unlock_at` is a placeholder and never reaches a label or countdown. Cron titles drop the "<group> — " prefix on this page (`capsuleName`), and `nextCapsuleName` mirrors the cron's `capsuleTitleDate`.
+1. Does nothing for a manual, paused or not-yet-due group.
+2. If a scheduled capsule is still collecting, sets `next_capsule_at` to its `unlock_at` and stops. "Collecting" = `from_schedule`, `active`, `unlock_mode = 'time'`, `unlock_at` ahead. A proximity or both capsule has a placeholder date, so it never counts.
+3. Takes the next occurrence from `group_next_occurrence`: the first one **more than an hour out**, at the anchor's wall clock in `time_zone`. A day past the month's end is its last day.
+4. If the creator is not Pro, only `next_capsule_at` moves. Nothing is made until a later cycle finds them Pro.
+5. Otherwise makes the capsule (`visibility 'invite'`, `unlock_mode 'time'`, surprise mode on, `from_schedule`, opening at that occurrence), adds the creator and every member already joined, and seeds 4 `live` default awards from the same pool as `src/lib/awardPool.ts`. Nobody is notified.
 
-- **Capsule cards** show covers through `useCapsuleCovers` and open through `capsuleMorph` (`pushed: true`).
-- **••• sheet** (`GroupMenuSheet`): the creator gets Manage group and Delete group, everyone else Leave group. Delete and Leave ask first in the same sheet; it can't be dismissed while working (`Sheet`'s `locked`), and the page goes back only on success.
-- **People sheet** (`GroupPeopleSheet` + `useGroupPeople`): opened from the faces' add circle, the people count or the nudge. The creator can search by name, add and remove (optimistic, rolled back on failure); others see the list. Blocked people are left out of the header's faces and count, and out of the list for non-creators; the creator still sees them in the list so they can be removed.
-- **Post-create nudge** — when `route.params.justCreated` and the unfiltered roster is just the creator, an "Add your people" card sits in the timeline. Not persisted: gone once dismissed or once someone joins.
+**Titles** are `"<group> — <dates>"`: a weekly group gets the days collected (`Jan 11 – 17`, at most seven), monthly the month collected (`January`), yearly the year (`2027`).
 
-### Fixed calendar anchors, pause/resume, and reminders
+**`next_capsule_at` is the server's.** `create_group_with_creator` and the cycle set it, and the `sync_group_schedule` trigger overrides whatever a client writes: an unchanged schedule keeps the old value (installed apps resend it, with a date of their own); a changed one takes the collecting capsule's `unlock_at`, or `now()` when nothing is collecting, so the next cron tick starts a capsule; manual is null. Only the anchor fields the interval uses count as a change. A change never moves the collecting capsule's date. Pause and resume are changes: resuming never replays missed cycles.
 
-A recurring group's schedule is a **fixed calendar anchor**, not "N days/months/years from whenever it last fired": weekly picks a weekday, monthly a day-of-month, yearly a month+day, and all three share a fixed time-of-day (`anchor_hour`/`anchor_minute`, noon device time when the day is picked — no time-picker UI, since the whole Groups UI only ever displays dates, never times).
+**Known gap:** deleting the collecting capsule, or opening it early, leaves nothing collecting until its scheduled time comes round.
 
-- **`src/lib/recurrence.ts`** — pure module exporting `computeNextOccurrence(interval, anchor, from)` and `computeUpcomingOccurrences(interval, anchor, from, count)`. Clamps short months/non-leap-years (e.g. a day-31 monthly anchor lands on Apr 30, then correctly uses day 31 again in May — the clamp is recomputed fresh each cycle from the stored anchor, it doesn't stick). Verified via `src/lib/recurrence.test.ts`, a plain `node:assert/strict` script run with `npx tsx` (this repo has no test framework configured — deliberate, not a gap).
-- **All anchor fields are UTC, and the math is UTC-only on both sides.** `recurrence.ts`'s `Date` construction/access is exclusively `Date.UTC`/`getUTC*`/`setUTC*` — never a local accessor/mutator — so `computeNextOccurrence` produces the same absolute instant regardless of which timezone the runtime is in. This is what keeps the client (device-local runtime) and the Deno cron (UTC runtime; Supabase's Postgres session is also UTC) in agreement without either side needing to know about the other's timezone. `defaultAnchor()` and `atLocalNoon()` (`src/lib/groupSchedule.ts`) take today's date at noon device time and read every field from it with UTC getters; `seedAnchor()`, which fills a stored anchor's missing fields, reads UTC getters too. Don't reintroduce a local accessor on either side — the two copies (`src/lib/recurrence.ts` and `create-group-capsules`'s duplicate) must stay in sync.
-- **Duplicated verbatim into `create-group-capsules`** (Deno can't import `src/lib`) — same precedent as that file's `GENERAL_AWARD_POOL` mirroring `src/lib/awardPool.ts`. Keep the two copies in sync.
-- **Pause/resume** — `recurrence_paused_at` (null = active). `pauseGroupRecurrence`/`resumeGroupRecurrence` (`src/lib/groups.ts`). The cron's due-groups query filters `recurrence_paused_at is null`, so a paused group's `next_capsule_at` simply stops advancing — no backlog of missed cycles. Resuming recomputes `next_capsule_at` from *now* (not from wherever it was frozen), so it doesn't fire once immediately for every cycle missed while paused.
-- **Upcoming-occurrences preview** is purely client-side (`computeUpcomingOccurrences`, no RPC) — both the group page (`nextOccurrence` in `groupTimeline.ts`: the "Next" card) and the group forms ("What happens next", through `groupSchedule.ts`) call it directly off the group's own anchor columns. It recomputes from `anchor + now()`, not from reading back `next_capsule_at` — so it can't visually distinguish a successful reschedule write from a silently-failed one (a failed write still toasts; the preview just isn't a persistence confirmation).
-- **Every pre-existing group only has the anchor sub-field for its *original* `recurrence_interval` populated** (the revamp migration backfills just that one field per group; switching to a different interval leaves the others unset). `seedAnchor()` defaults missing sub-fields to today's date (used by the forms, the group page and `updateGroup`/`resumeGroupRecurrence`) so switching intervals never leaves `computeNextOccurrence` with a required field missing (it throws otherwise) — this bit both a render and a save before being fixed; any new call site that reads a group's anchor needs the same defaulting.
-- **Reminders** — `reminder_lead_hours` (null = off; 24/72/168 = 1 day/3 days/1 week in the UI) and `next_reminder_sent_at` (dedupe stamp, reset to `null` everywhere `next_capsule_at` changes: `updateGroup`, `resumeGroupRecurrence`, and the cron's own claim). The cron's `processReminders()` pass (run *before* the capsule-creation pass each tick) claims due groups atomically (same claim-and-stamp pattern as the creation claim) and inserts a `group_capsule_upcoming` notification (new type; `capsule_id` null, `group_id` set) per joined member, pushed inline. Wrapped in its own try/catch — matches `unlock-capsules`' `dispatchReminders` isolation ("reminders are best-effort") so a reminder failure can never block that tick's capsule creation. `NotificationsScreen` renders it with a `calendar-outline` icon, tap → `GroupDetail`; the native push handler routes `data.groupId` the same way.
+### Joining
+
+The code is the invitation: `https://getcapsuleapp.com/g/<code>` (poster and QR) and `capsule://group/<code>` (see auth-and-navigation).
+
+- `group_join_preview(p_code)` (`anon` and `authenticated`): group id and name, owner's name, member count, `is_full`, when the collecting (else next) capsule opens, interval, early look, whether I am already in, whether a capsule has ever opened, and the collecting capsule's id. No row = no such code.
+- `join_group(p_code)` returns `joined`, `already`, `full`, `removed` or `not_found`. It adds me to the group, then to **every capsule not opened yet** (hand-started ones too) **and the one opened most recently**. Older ones stay with the people who were there. A pending invite becomes joined, a capsule I was removed from stays closed to me, and a full capsule is skipped.
+- A group is **full** at its `member_limit` (else 10 or 50 by the creator's tier), or when the collecting capsule has no room.
+- **Adding by hand** (`group_members` insert, creator only) puts the person in the collecting capsule, if any, through the `on_group_member_added` trigger. The trigger clears a past removal from the group and from that capsule, and skips a full capsule without failing the insert.
+- **Removed people:** any delete of a `group_members` row by someone other than that person records them in `group_removed_members` (SQL run by hand included). `join_group` refuses them, and `can_insert_capsule_member` refuses their self-insert into scheduled capsules, whose ids are on the public page. Leaving by yourself is not a removal.
+- `reset_group_invite_code(p_group_id)` (creator only) replaces the code; printed posters stop working.
+
+A group capsule's members are **joined, not invited**: joining a group is standing consent to its future capsules. `notify_on_invite` sends `group_capsule` only for a hand-started group capsule, and only for people someone else added; scheduled capsules and self-joins are silent. A pending row (`joined_at` null) still sends `invite`. For a hand-started one the app also calls `send-invite-push`, which words it as a new group capsule.
+
+### Limits
+
+A capsule in a group with `member_limit` or `photo_limit` uses those instead of the owner's tier, whoever owns it (`enforce_member_limit`, `enforce_photo_limit`; `capsuleCap` in `tierLimits.ts` on the client). A full dorm capsule says "This capsule is full." and nothing is sold. A group is **large** (`group_is_large`) with `member_limit` over 50 or more than 50 members, which quiets its notifications (see crons-and-notifications).
+
+### Early look and removal
+
+With `owner_early_look` on, someone who **both created the group and owns the capsule** (`is_early_look_owner`) can read its media and files before it opens, surprise mode or not. The app draws it, and offers removal, only on scheduled capsules (`canModerate` in `src/lib/earlyLook.ts`; see capsule-lifecycle). The join sheet and the web page say so. It is switched off when the group changes hands.
+
+- `remove_group_photo(p_media_id)`: group creator with early look.
+- `remove_group_person(p_group_id, p_user_id)`: same, never yourself. Bans them, removes them from the group, and deletes their media and membership from every scheduled, unopened capsule you own in it. Opened capsules and their own capsules are untouched.
+
+**Files first** (`src/lib/moderateGroup.ts`): once the row is gone nothing names them, so the app removes them through the Storage API and only then calls the RPC. `remove()` returns short without an error both when a policy blocks it and when an earlier try already deleted the file, so the app tries to sign the batch: a key that still signs still exists, and the removal fails with the rows kept. Only a capsule's owner can delete its files.
+
+### New group and Manage group
+
+`CreateGroupScreen` and `ManageGroupScreen` share one form, built from parts in `src/components/group/`: `GroupCard` (faces, count and the name, typed on the card), `ScheduleSection` (Off / Weekly / Monthly / Yearly tabs, a sentence, the **Opens on / Time / Reminder** rows and `NextSteps`, "What happens next") and `ScheduleSheet`, which edits one row on a copy that "Done" applies. Off has no rows; picks survive switching to Off and back. The words, rows and what Save sends are pure functions in `src/lib/groupSchedule.ts`.
+
+- A new schedule defaults to Sunday, or today's date, at 8 PM in the device's zone. A zoned group is edited in its own zone. A group with no zone has its UTC anchors converted for display (`editableSchedule`), and saving a schedule change writes the converted anchors and the zone.
+- "What happens next" uses the collecting capsule's date (`getCollectingOpening`) and unsaved changes, so it can say a capsule starts within a minute of saving.
+- **New group** defaults to Off. "Who's in?" (`WhoStep`: friends, plus search by name from 2 letters) is a step inside the screen, not a route; Back and Android back keep the choices, and the swipe-to-dismiss gesture is off while it shows. "Create group" waits for a name. Free accounts stay on Off (a repeating tab opens `recurrenceGate`); while entitlements load the choice goes through and the server decides. `createGroup()` returns `memberError: true` when the group was made but the member insert failed. There is no lock-length setting: new groups store 720 hours, used only to suggest a date for hand-started capsules.
+- **Manage group** is creator-only, reached from the group page's ••• sheet. "Save" is off until something differs. The "Schedule is running / paused" switch saves at once, optimistic with rollback, and never lights up Save. People are `GroupPeopleSheet`, which also saves at once. Coming back to the screen refreshes people and pause state only, so unsaved edits survive. A free owner whose Pro lapsed can keep, pause or turn off the saved schedule, but picking another repeating one opens the gate.
+- **Save sends only what changed** (`groupPatch`). A lead-time change clears `next_reminder_sent_at`, so a rename must not carry the reminder or it can go out twice.
+
+**Schedule math** (`src/lib/recurrence.ts`): `nextOccurrenceInZone` is what `group_next_occurrence` does (null zone = UTC, one-hour margin), so the app previews the server's dates. `computeNextOccurrence` is the UTC-only form. No local `Date` accessors in that module.
+
+### Group page
+
+`GroupDetailScreen`, parts in `src/components/group/`: a coloured header (`paletteFor(group.id)`) with faces, name and "142 people · Opens Sundays at 8 PM" (or "Paused"). Back, the code button and ••• float over the list; a solid bar with the name fades in once the name scrolls under them. `timelineItems` (`src/lib/groupTimeline.ts`) decides the list. While capsules are loading or failed to load it holds a `pending` item, so a failure never reads as "No capsules yet". A proximity capsule's `unlock_at` never reaches a label or countdown.
+
+- **A repeating group** has no timeline rail: the big `CollectingCard` ("This week", with how many photos are waiting, via `capsule_media_count`) or else the next or paused card; other unopened capsules soonest first; then opened ones newest first, scheduled ones as a `WeekRow` of thumbnails. `useWeekPhotos` loads those ten capsules at a time, opened capsules only, block list applied. **A manual group** keeps the rail and capsule cards.
+- The list ends with "Group made …", or, for someone who joined after older scheduled capsules they can't see, "You joined the week of …" (`joinedLater`).
+- An owner whose Pro lapsed, with nothing collecting, gets the `lapsed` card with an upgrade button. Unknown entitlements are never a lapse.
+- The bottom button is **Add photos** (camera with the collecting capsule chosen) when a repeating group has one, else **Start a capsule**. A repeating group shows none until its capsules are known. A hand-started capsule does not move the schedule and belongs to whoever made it.
+- **Code sheet** (`GroupCodeSheet`): QR, link, Copy and Share for anyone in the group; "Reset code" for the creator. Copy uses React Native's deprecated `Clipboard`.
+- Capsule cards show covers through `useCapsuleCovers` and open through `capsuleMorph` (`pushed: true`).
+- **••• sheet** (`GroupMenuSheet`): the creator gets Manage group and Delete group, everyone else Leave group. Both ask first in the same sheet, which can't be dismissed while working.
+- **People sheet** (`GroupPeopleSheet` + `useGroupPeople`): the creator can search, add and remove (optimistic, rolled back on failure); removing bans them from the code. Others see the list. Blocked people are left out of faces, count and list, except that the creator still sees them in the list.
+- **Post-create nudge**: with `route.params.justCreated` and only the creator in the group, an "Add your people" card. Not persisted.
+
+### Reminders
+
+`reminder_lead_hours` (null = off; 24/72/168) and `next_reminder_sent_at` (dedupe stamp, cleared whenever `next_capsule_at` moves). The cron's reminder pass sends `group_capsule_upcoming` rows (`capsule_id` null, `group_id` set) and pushes; a tap opens `GroupDetail`. Most are not sent today: see the cron's known issue in crons-and-notifications.
+
+### Setting up a dorm group
+
+A dorm group takes 200 people and 3,000 items a week. These limits are never shown or sold in the app.
+
+First make the group in the app, signed in as the Pro account that will run it: weekly, Sunday, 8 PM. Get its id from `groups`, then run this in one go, replacing `<group id>` and `<code>`. Codes are lowercase letters, digits and hyphens, 3 to 32, and unique. Edit a dorm only from an app version with group codes: older ones write UTC anchors and no `time_zone`.
+
+The first capsule was made while the group was still small, so the statement also stamps the reminders a large group never gets (what `_group_add_to_capsule` does from then on).
+
+```sql
+do $$
+declare
+  v_group uuid := '<group id>';
+  v_capsule uuid;
+begin
+  if not exists (
+    select 1 from public.groups g join public.users u on u.id = g.created_by
+     where g.id = v_group and u.subscription_tier = 'pro'
+  ) then
+    raise exception 'No such group, or its owner is not Pro';
+  end if;
+
+  update public.groups
+     set member_limit = 200, photo_limit = 3000, owner_early_look = true, invite_code = '<code>'
+   where id = v_group;
+
+  v_capsule := public._group_collecting_capsule(v_group);
+  update public.capsules
+     set unlock_reminder_1d_sent_at = coalesce(unlock_reminder_1d_sent_at, now()),
+         unlock_reminder_10m_sent_at = coalesce(unlock_reminder_10m_sent_at, now())
+   where id = v_capsule;
+  update public.capsule_members
+     set contribution_nudge_7d_sent_at = coalesce(contribution_nudge_7d_sent_at, now()),
+         contribution_nudge_3d_sent_at = coalesce(contribution_nudge_3d_sent_at, now())
+   where capsule_id = v_capsule;
+end $$;
+```
+
+**People who joined by capsule link** are in that week's capsule but not in the group (the web page links to the capsule until `GROUP_LINKS_LIVE` is on). This adds them, up to the group's limit, leaving out anyone removed. It notifies nobody: they are in the capsule already, so the trigger adds no row there. It reads the capsule collecting now; for one that has opened, put its id in `v_capsule` instead.
+
+```sql
+do $$
+declare
+  v_group uuid := '<group id>';
+  v_capsule uuid;
+  v_room int;
+begin
+  v_capsule := public._group_collecting_capsule(v_group);
+  select g.member_limit - (select count(*) from public.group_members m where m.group_id = g.id)
+    into v_room from public.groups g where g.id = v_group;
+  if v_capsule is null or v_room is null then
+    raise exception 'No collecting capsule, or not a dorm group';
+  end if;
+
+  insert into public.group_members (group_id, user_id)
+  select v_group, cm.user_id
+    from public.capsule_members cm
+   where cm.capsule_id = v_capsule
+     and cm.joined_at is not null
+     and not exists (select 1 from public.group_members m where m.group_id = v_group and m.user_id = cm.user_id)
+     and not exists (select 1 from public.group_removed_members r where r.group_id = v_group and r.user_id = cm.user_id)
+   order by cm.joined_at
+   limit greatest(v_room, 0)
+  on conflict (group_id, user_id) do nothing;
+end $$;
+```
+
+### Errors and account deletion
 
 **Data-layer error handling** (`src/lib/groups.ts`) — `deleteGroup`/`removeGroupMember` return `{ error?: string }` rather than `Promise<void>`; `GroupDetailScreen`'s delete/leave handlers check it, toast on failure, and only navigate/invalidate on success (previously they proceeded unconditionally, so a failed delete still looked like it worked). `listMyGroups`/`getGroup`/`getGroupMembers` `console.warn` (rather than throw) on a fetch error and fall back to an empty result — a deliberate choice: `useCachedFetch` has no error/retry path for a throwing fetcher (a throw just yields `loading:false` + `data:null` plus an unhandled-rejection warning, not a retry prompt), so throwing here would only add noise without giving the user anything actionable.
 
 **Ownership safety net (groups and capsules).** `groups.created_by` and `capsules.owner_id` are both `on delete cascade` to `users(id)` — deleting an owner used to silently delete every group or capsule they owned for every other member too, with no warning, even for one with years of history and (for capsules) real photos/videos from other people. `delete_my_account` handles both the same way: immediately before the final `auth.users` delete, every group the caller created (`20260710030000_delete_account_group_transfer.sql`) and every capsule the caller owns (`20260711170000_delete_account_capsule_transfer.sql`) is reassigned to another existing member — oldest-`joined_at`, deterministic — if one exists (for capsules, specifically another **joined**, not pending, member; the RPC also bumps that member's `capsule_members.role` to `'owner'`). Either kind with no other (joined) member needs no special handling — it still cascade-deletes/gets swept by the existing `delete from capsules where owner_id = v_uid` exactly as before, since "delete only if they were the last one" falls out of the existing logic once the transfer-if-possible case runs first. `SettingsScreen`'s delete-account copy (both the inline `Account` section helper text and the confirmation sheet body) mentions that owned capsules and groups are handed off rather than destroyed.
 
-**Storage cleanup is server-side, inside `delete_my_account` itself** (`20260717120000_delete_account_server_storage_cleanup.sql`), not client-side. It used to run in `SettingsScreen`'s `confirm()` before the RPC call — a real data-loss bug with two failure modes: (a) if the RPC then failed, other users' photos were permanently destroyed while every DB row survived, and (b) even on RPC success it also wiped storage for capsules the RPC *transfers* (see above) rather than deletes, whose media rows — and thus other members' photos — are meant to survive. Storage cleanup can't simply be reordered to run *after* the RPC instead: once `delete_my_account` succeeds the auth user (and the client's JWT) is gone, so a follow-up storage call would 401. The fix: at the top of the function, before any mutation, it computes the exact `storage_key`/`thumbnail_key`/`alt_storage_key` set for media it's actually about to delete — media in owned capsules with **no other joined member** (these fall through to the cascade-delete, independent of the transfer loop's order) plus, when `p_delete_contributions`, the caller's own contributed media in *any* capsule (including ones being transferred) — and deletes those rows directly from `storage.objects` (`bucket_id = 'capsule-media'`), plus the caller's `avatars/<uid>/avatar.jpg` row. Deleting `storage.objects` rows directly (not via the storage API) is the accepted pattern for this kind of server-side cleanup; orphaned S3 blobs on an edge case are acceptable. `SettingsScreen.confirm()` is now just the RPC call — no client-side key collection or `storage.remove()`.
+**Storage cleanup on account deletion is client-side and runs before the RPC** (`SettingsScreen`): `storage.protect_delete` blocks deleting `storage.objects` from SQL, and the JWT dies with the auth user. `my_account_storage_keys()` returns the keys `delete_my_account` is about to orphan (not those of capsules it hands on), and the app removes those and the avatar through the Storage API. A cleanup failure never blocks the deletion.

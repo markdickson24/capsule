@@ -45,7 +45,7 @@ src/
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
     edit/                    # Edit capsule's parts: EditCard, EditDateSheet, EditOptionsSheet
     group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
-                             # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
+                             # GroupCapsuleCard, WeekRow, GroupCodeSheet, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
                              # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
                              # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
     camera/                  # The camera's controls: GlassButton, ZoomStops, RecordShutter, LockTrack, CameraIcons
@@ -63,6 +63,7 @@ src/
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
+    JoinGroupConfirm.tsx     # The group join sheet's store and body; shown inside JoinCapsuleConfirm's sheet
     RetryPrompt.tsx          # Inline "taking longer than expected" + Retry button, shown after useLoadingTimeout fires
     alerts/                  # Alerts tab: AlertRow (with its capsule/person pictures), NeedsAnswerCard
     PeopleIcons.tsx          # Outline icons for Alerts and profiles
@@ -75,6 +76,7 @@ src/
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
     useDestinations.ts      # Capsules a shot can go to, with counts (camera and Preview)
     useGroupPeople.ts       # A group's members with search, add and remove
+    useWeekPhotos.ts        # Counts and thumbnails for the group page's week rows
     useKeyboardHeight.ts    # How much of the screen the keyboard covers
     usePeopleSearch.ts      # Debounced search of everyone by name (no self, no demo accounts)
     useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
@@ -97,6 +99,14 @@ src/
     editCapsule.ts          # Pure: Edit capsule's form, dirty check, summary and quick dates
     groupSchedule.ts        # Pure: the group forms' sentence, labels, "what happens next" and save patch
     groupTimeline.ts        # Pure: the group page's timeline, names and meta line
+    groupWeek.ts            # Pure: wording and picks for the group page's big card and week rows
+    groups.ts               # Group reads and writes
+    recurrence.ts           # Pure: schedule dates, UTC and wall clock in a zone
+    groupInvite.ts          # Pure: group links and parsing scanned codes
+    groupJoinCopy.ts, joinGroup.ts  # The group join sheet's words; its preview and join calls
+    pendingJoinStash.ts     # The join link tapped while signed out
+    earlyLook.ts            # Pure: who may look into a group's week, and the words
+    moderateGroup.ts        # Early look removal: files first, then the RPC
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
     sharedCovers.ts         # Copies covers into the App Group for widgets and Live Activity
@@ -169,6 +179,12 @@ supabase/
     revenuecat-webhook/      # Edge function: mirrors the Capsule Pro entitlement into users.subscription_tier.
                              # Auth: shared-secret Authorization header (REVENUECAT_WEBHOOK_SECRET), not CRON_SECRET
                              # — RevenueCat calls this directly, not via pg_cron. See "Monetization".
+    create-group-capsules/   # Edge function: group reminders, then run_group_cycle per due group
+    _shared/                 # cronAuth.ts, contributionText.ts, joinCover.ts, paging.ts (chunked and paged reads),
+                             # groupOpenText.ts (the opening push for group capsules)
   migrations/                # Timestamped SQL migrations applied to the remote DB. supabase-schema.sql
                              # is the original schema and has drifted — the migrations are the source of truth.
+netlify/
+  edge-functions/            # join.ts (/join/*), group.ts (/g/*, the group poster page; rendering in
+                             # _shared/groupPage.ts)
 ```
