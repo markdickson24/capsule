@@ -11,7 +11,9 @@ import JoinCard, { JoinButtons, JoinError, JoinPill } from '../../components/joi
 import PressableScale from '../../components/PressableScale';
 import { Camera, Close } from '../../components/capsule/CapsuleIcons';
 import { AlertCircle } from '../../components/PeopleIcons';
+import { joinGroupConfirm } from '../../components/JoinGroupConfirm';
 import { sessionStore } from '../../lib/sessionStore';
+import { parseScannedCode } from '../../lib/groupInvite';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
 import { EASE_OUT, reduceMotion } from '../../lib/motion';
@@ -83,6 +85,15 @@ export default function QRScannerScreen() {
     }, 2000);
   }
 
+  // A group code opens the app's join sheet; scan again once it has gone.
+  const groupOpen = useRef(false);
+  useEffect(() => joinGroupConfirm.subscribe(() => {
+    if (!groupOpen.current || joinGroupConfirm.get().code) return;
+    groupOpen.current = false;
+    // Not at once: the camera may still be on the poster.
+    rearmAfterError();
+  }), []);
+
   // The re-arm timer outlives the screen if the user closes it inside the 2s
   // window; clear it so it can't fire against an unmounted component.
   useEffect(() => () => {
@@ -99,8 +110,8 @@ export default function QRScannerScreen() {
     setScanError(null);
     setJoinError(null);
 
-    const match = data.match(/(?:capsule:\/\/join\/|https:\/\/getcapsuleapp\.com\/join\/)([a-zA-Z0-9-]+)/);
-    if (!match) {
+    const code = parseScannedCode(data);
+    if (!code) {
       showScanError(LOOKUP_ERRORS.badCode);
       return;
     }
@@ -113,9 +124,15 @@ export default function QRScannerScreen() {
       return;
     }
 
+    if (code.kind === 'group') {
+      joinGroupConfirm.request(code.code, groupId => navigation.replace('GroupDetail', { groupId }));
+      groupOpen.current = true;
+      return;
+    }
+
     setLoading(true);
     try {
-      const found = await fetchJoinPreview(match[1]);
+      const found = await fetchJoinPreview(code.id);
       if (!found) {
         showScanError(LOOKUP_ERRORS.notFound);
         return;

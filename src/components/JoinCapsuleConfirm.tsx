@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Sheet from './capsule/Sheet';
 import JoinCard, { JoinButtons, JoinError, JoinPill } from './join/JoinCard';
 import SkeletonBox from './Skeleton';
+import { JoinGroupBody, joinGroupConfirm } from './JoinGroupConfirm';
 import { sessionStore } from '../lib/sessionStore';
 import { navigationRef } from '../lib/navigationRef';
 import { haptics } from '../lib/haptics';
@@ -64,6 +65,7 @@ function navigateToCapsule(capsuleId: string) {
  */
 export const joinCapsuleConfirm = {
   async request(capsuleId: string) {
+    joinGroupConfirm.hide();
     const request = ++latestRequest;
     setState({ ...INITIAL_STATE, visible: true, loading: true });
     try {
@@ -91,7 +93,16 @@ export const joinCapsuleConfirm = {
   },
 };
 
-/** Mounted once near the app root, alongside <ToastHost/> and <LimitSheetHost/>. */
+// A group link or scan takes the sheet over. One sheet for both: iOS won't
+// present a second Modal while the first is still sliding away.
+joinGroupConfirm.subscribe(() => {
+  if (joinGroupConfirm.get().code) joinCapsuleConfirm.hide();
+});
+
+/**
+ * Mounted once near the app root, alongside <ToastHost/> and <LimitSheetHost/>.
+ * Also the sheet for joining a group (JoinGroupConfirm).
+ */
 export function JoinCapsuleConfirmHost() {
   const [local, setLocal] = useState(state);
   const [joining, setJoining] = useState(false);
@@ -101,6 +112,13 @@ export function JoinCapsuleConfirmHost() {
   if (local.visible) shown.current = local;
 
   useEffect(() => joinCapsuleConfirm.subscribe(() => setLocal(joinCapsuleConfirm.get())), []);
+
+  const [group, setGroup] = useState(joinGroupConfirm.get());
+  useEffect(() => joinGroupConfirm.subscribe(() => setGroup(joinGroupConfirm.get())), []);
+  // The group whose contents the sheet holds, kept while it slides away.
+  const shownGroup = useRef<typeof group | null>(null);
+  if (group.visible) shownGroup.current = group;
+  else if (local.visible) shownGroup.current = null;
 
   function unlock() {
     joinLock.current = false;
@@ -149,9 +167,11 @@ export function JoinCapsuleConfirmHost() {
   const { loading, preview, failure, joinError } = shown.current;
 
   return (
-    <Sheet visible={visible} onClose={dismiss}>
+    <Sheet visible={visible || group.visible} onClose={group.visible ? joinGroupConfirm.hide : dismiss}>
       <View>
-        {loading ? (
+        {shownGroup.current ? (
+          <JoinGroupBody state={shownGroup.current} />
+        ) : loading ? (
           <View accessible accessibilityLabel="Looking up capsule…">
             <SkeletonBox height={CARD.minHeight} borderRadius={22} />
           </View>

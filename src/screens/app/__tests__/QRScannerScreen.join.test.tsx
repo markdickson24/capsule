@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import QRScannerScreen from '../QRScannerScreen';
+import { joinGroupConfirm } from '../../../components/JoinGroupConfirm';
 
 const mockReplace = jest.fn();
 jest.mock('@react-navigation/native', () => ({
@@ -59,6 +60,24 @@ beforeEach(() => {
 });
 
 describe('QR scanner join', () => {
+  it('hands a group poster to the sheet, stays locked while it is open, then scans again', async () => {
+    const request = jest.spyOn(joinGroupConfirm, 'request');
+    mockRow = { group_id: 'g-1', name: 'Owen Hall', member_count: 3, recurrence_interval: 'weekly' };
+    await render(<QRScannerScreen />, { wrapper: AllProviders });
+    jest.useFakeTimers();
+    const camera = () => screen.getByTestId('camera');
+    await act(async () => { fireEvent(camera(), 'barcodeScanned', { data: 'https://getcapsuleapp.com/g/Owen' }); });
+    expect(request).toHaveBeenCalledWith('owen', expect.any(Function));
+    expect(camera().props.onBarcodeScanned).toBeUndefined();
+    await act(async () => { joinGroupConfirm.hide(); });
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(camera().props.onBarcodeScanned).toEqual(expect.any(Function));
+    // Joining from here replaces the scanner, as with a capsule.
+    request.mock.calls[0][1]!('g-1');
+    expect(mockReplace).toHaveBeenCalledWith('GroupDetail', { groupId: 'g-1' });
+    jest.useRealTimers();
+  });
+
   it('shows the card and joins with an INSERT', async () => {
     await scan();
     expect(screen.getByText('Beach trip')).toBeTruthy();
