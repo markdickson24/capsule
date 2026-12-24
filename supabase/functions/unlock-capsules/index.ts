@@ -1,5 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireCronSecret } from '../_shared/cronAuth.ts';
+import { openedPush } from '../_shared/groupOpenText.ts';
+import { chunk, readAllPages } from '../_shared/paging.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -52,13 +54,24 @@ async function pushTokensForMany(capsuleIds: string[]): Promise<Map<string, Memb
   const byCapsule = new Map<string, MemberPush>();
   if (capsuleIds.length === 0) return byCapsule;
 
-  const { data: members } = await supabase
-    .from('capsule_members')
-    .select('capsule_id, user_id, users(push_token)')
-    .in('capsule_id', capsuleIds)
-    .not('joined_at', 'is', null);
+  // Ids go in the URL, so they are chunked; each chunk is read to the end.
+  const members: any[] = [];
+  for (const ids of chunk(capsuleIds, 100)) {
+    const { rows, error } = await readAllPages<any, { message: string }>((from, to) =>
+      supabase
+        .from('capsule_members')
+        .select('capsule_id, user_id, users(push_token)')
+        .in('capsule_id', ids)
+        .not('joined_at', 'is', null)
+        .order('capsule_id')
+        .order('user_id')
+        .range(from, to)
+    );
+    if (error) console.error(`member read failed for capsules ${ids.join(', ')}:`, error.message);
+    members.push(...rows);
+  }
 
-  for (const m of (members ?? []) as any[]) {
+  for (const m of members) {
     let entry = byCapsule.get(m.capsule_id);
     if (!entry) {
       entry = { tokens: [], userIds: [] };
@@ -124,9 +137,9 @@ async function dispatchReminders(messages: ExpoMessage[]): Promise<number> {
       // Durable in-app rows (pushed_at set — we push inline below). The tier
       // stamp already committed, so a failed insert is unrecoverable — at
       // least make it visible in the function logs instead of silent.
-      if (userIds.length) {
+      for (const uids of chunk(userIds, 500)) {
         const { error: reminderInsertError } = await supabase.from('notifications').insert(
-          userIds.map((uid) => ({
+          uids.map((uid) => ({
             user_id: uid,
             capsule_id: capsule.id,
             type: 'unlock_reminder',
@@ -201,7 +214,7 @@ Deno.serve(async (req) => {
     .eq('status', 'unlocked')
     .eq('unlock_mode', 'time')
     .is('unlock_notified_at', null)
-    .select('id, title');
+    .select('id, title, from_schedule, groups(name)');
 
   if (claimError) {
     console.error('Failed to claim unlock notifications:', claimError);
@@ -215,9 +228,9 @@ Deno.serve(async (req) => {
     // Durable in-app rows FIRST, to every joined member (not just those with a
     // push token) — this is the fallback if the push below fails or the member
     // never granted notification permission.
-    if (userIds.length) {
+    for (const uids of chunk(userIds, 500)) {
       const { error: notifyError } = await supabase.from('notifications').insert(
-        userIds.map((uid) => ({
+        uids.map((uid) => ({
           user_id: uid,
           capsule_id: capsule.id,
           type: 'unlock',
@@ -229,11 +242,11 @@ Deno.serve(async (req) => {
       }
     }
 
+    const push = openedPush(capsule, capsule.from_schedule ? (capsule as any).groups?.name ?? null : null);
     for (const token of tokens) {
       messages.push({
         to: token,
-        title: '🔓 Your capsule just opened!',
-        body: `"${capsule.title}" is unlocked — see what's inside and vote on awards.`,
+        ...push,
         data: { capsuleId: capsule.id },
         sound: 'default',
       });
