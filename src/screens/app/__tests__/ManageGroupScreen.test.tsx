@@ -24,6 +24,8 @@ jest.mock('../../../hooks/useEntitlements', () => ({
 }));
 
 let mockUpdateError: { message: string } | null = null;
+let mockInterval = 'monthly';
+let mockCollecting: { unlock_at: string } | null = null;
 const mockUpdate = jest.fn();
 jest.mock('../../../lib/supabase', () => ({
   supabase: {
@@ -33,17 +35,21 @@ jest.mock('../../../lib/supabase', () => ({
       const chain: any = {
         select: () => chain,
         eq: () => chain,
+        gt: () => chain,
+        order: () => chain,
+        limit: () => chain,
         single: () => chain,
         update: (patch: any) => { writing = true; mockUpdate(patch); return chain; },
         then: (resolve: (v: any) => void) => {
           if (writing) return resolve({ error: mockUpdateError });
           if (table === 'groups') {
             return resolve({ error: null, data: {
-              id: 'g1', name: 'Sunday Hikers', created_by: 'owner', recurrence_interval: 'monthly',
+              id: 'g1', name: 'Sunday Hikers', created_by: 'owner', recurrence_interval: mockInterval,
               unlock_duration_hours: 672, reminder_lead_hours: 24, recurrence_paused_at: null,
               anchor_day_of_month: 3, anchor_hour: 12, anchor_minute: 0,
             } });
           }
+          if (table === 'capsules') return resolve({ error: null, data: mockCollecting ? [mockCollecting] : [] });
           resolve({ error: null, data: [
             { user_id: 'owner', joined_at: '2026-01-01', users: { display_name: 'Jordan Reyes', avatar_url: null } },
           ] });
@@ -67,6 +73,8 @@ describe('ManageGroupScreen', () => {
     jest.clearAllMocks();
     cache.clear();
     mockUpdateError = null;
+    mockInterval = 'monthly';
+    mockCollecting = null;
   });
 
   it('enables Save only once something changed', async () => {
@@ -102,5 +110,27 @@ describe('ManageGroupScreen', () => {
     await act(async () => { mockFocus(); });
     expect(screen.getByDisplayValue('Hikers')).toBeTruthy();
     expect(saveDisabled()).toBe(false);
+  });
+
+  it('sets a day and a time, never how long it stays locked', async () => {
+    await open();
+    expect(screen.getByText('Opens on')).toBeTruthy();
+    expect(screen.getByText('Time')).toBeTruthy();
+    expect(screen.getByText('Reminder')).toBeTruthy();
+    expect(screen.queryByText('Stays locked')).toBeNull();
+  });
+
+  it('says a change waits for the next capsule while one is collecting', async () => {
+    mockCollecting = { unlock_at: new Date(Date.now() + 3 * 86_400_000).toISOString() };
+    await open();
+    expect(screen.getByText('Changes start with the next capsule. This one keeps its date.')).toBeTruthy();
+  });
+
+  it('says a capsule starts at once when a manual group starts repeating', async () => {
+    mockInterval = 'manual';
+    await open();
+    expect(screen.queryByText('Within a minute of saving')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Weekly'));
+    expect(screen.getByText('Within a minute of saving')).toBeTruthy();
   });
 });

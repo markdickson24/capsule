@@ -79,7 +79,9 @@ export default function GroupHeader({ groupId, name, members, meta, isCreator, o
           </PressableScale>
         )}
         {members && meta.schedule && <Text style={styles.metaText} maxFontSizeMultiplier={1.2}>·</Text>}
-        {meta.schedule && <Text style={styles.metaText} maxFontSizeMultiplier={1.2}>{meta.schedule}</Text>}
+        {meta.schedule && (
+          <Text style={[styles.metaText, styles.schedule]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{meta.schedule}</Text>
+        )}
       </View>
     </View>
   );
@@ -105,5 +107,6 @@ const styles = StyleSheet.create({
   // 44 tall for the button's sake; the negative margin keeps the text 7 under the name.
   meta: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, marginTop: -6, marginBottom: 18 },
   people: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 44 },
+  schedule: { flexShrink: 1 },
   metaText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.82)' },
 });

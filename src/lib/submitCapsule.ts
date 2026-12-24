@@ -8,7 +8,7 @@ import { toast } from './toast';
 import { reportError } from './sentry';
 import { uploadQueue } from './uploadQueue';
 import { uploadCover } from './capsuleCover';
-import { getGroup, getGroupMembers, updateGroup } from './groups';
+import { getGroupMembers } from './groups';
 import { pickDefaults } from './awardPool';
 import { limitsForTier } from './tierLimits';
 import type { FriendProfile } from './friends';
@@ -178,20 +178,6 @@ async function addGroup(capsuleId: string, groupId: string, userId: string) {
   } catch (err) {
     reportError(err, { where: 'submitCapsule.groupMembers' });
     toast.error("Couldn't add the group's members — you can invite them from the capsule.");
-  }
-
-  try {
-    // GROUPS.md #12 — a manually-started capsule for a scheduled group
-    // shouldn't leave the cron free to also fire one an interval later on
-    // the group's old schedule. Push next_capsule_at out from now. Silent
-    // best-effort: worst case is one extra capsule next cycle, not worth
-    // alarming the user over on their own "Lock Capsule" tap.
-    const group = await getGroup(groupId);
-    if (group && group.recurrence_interval !== 'manual') {
-      await updateGroup(groupId, { recurrence: group.recurrence_interval });
-    }
-  } catch (err) {
-    reportError(err, { where: 'submitCapsule.groupSchedule' });
   }
 
   cache.invalidate('groups', `group:${groupId}`, `group-capsules:${groupId}`);

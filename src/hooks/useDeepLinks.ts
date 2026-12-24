@@ -9,6 +9,7 @@ import { pendingJoinStash } from '../lib/pendingJoinStash';
 import { pendingOpenStash } from '../lib/pendingOpenStash';
 import { parseDeepLink } from '../lib/deepLinkRoute';
 import { joinCapsuleConfirm } from '../components/JoinCapsuleConfirm';
+import { joinGroupConfirm } from '../components/JoinGroupConfirm';
 
 function navigateWhenReady(fn: () => void) {
   if (navigationRef.isReady()) {
@@ -142,10 +143,20 @@ async function handleUrl(url: string | null) {
         // Signed out: stash the id instead of dropping the link. useDeepLinks
         // drains this the moment a session shows up (sign-in / sign-up) —
         // draining still only opens the confirm sheet, never auto-joins.
-        pendingJoinStash.set(route.capsuleId);
+        pendingJoinStash.set({ kind: 'capsule', id: route.capsuleId });
         return;
       }
       joinCapsuleConfirm.request(route.capsuleId);
+      return;
+    }
+
+    case 'group': {
+      // Same trust level as 'join': this only ever opens the confirm sheet.
+      if (!sessionStore.get()) {
+        pendingJoinStash.set({ kind: 'group', code: route.code });
+        return;
+      }
+      joinGroupConfirm.request(route.code);
       return;
     }
   }
@@ -161,7 +172,7 @@ export function useDeepLinks(session?: Session | null) {
   useEffect(() => {
     if (!session) return;
 
-    const stashedCapsuleId = pendingJoinStash.get();
+    const stashedJoin = pendingJoinStash.get();
     const stashedOpen = pendingOpenStash.get();
 
     // Both stashes are drained in the same pass. If both are set (the user
@@ -177,11 +188,12 @@ export function useDeepLinks(session?: Session | null) {
     // the bug this guards against.
     pendingOpenStash.clear();
 
-    if (stashedCapsuleId) {
+    if (stashedJoin) {
       pendingJoinStash.clear();
       // Draining after sign-in still only opens the confirm sheet — the
       // user must explicitly accept, same as the live-tap path above.
-      joinCapsuleConfirm.request(stashedCapsuleId);
+      if (stashedJoin.kind === 'group') joinGroupConfirm.request(stashedJoin.code);
+      else joinCapsuleConfirm.request(stashedJoin.id);
       return;
     }
 

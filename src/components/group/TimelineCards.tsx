@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import PressableScale from '../PressableScale';
-import { Close, UserPlus } from '../capsule/CapsuleIcons';
+import { Close, Lock, UserPlus } from '../capsule/CapsuleIcons';
 
 /** Something that isn't a capsule yet. */
 export function DashedCard({ title, line }: { title: string; line: string }) {
@@ -25,6 +25,32 @@ export function NudgeCard({ onAdd, onDismiss }: { onAdd: () => void; onDismiss: 
       <PressableScale style={styles.dismiss} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Dismiss add members prompt">
         <Close size={16} color="#888888" />
       </PressableScale>
+    </View>
+  );
+}
+
+/** The owner's Pro ended, so the schedule starts nothing. */
+export function LapsedCard({ onUpgrade }: { onUpgrade: () => void }) {
+  return (
+    <View style={styles.nudge}>
+      <Text style={styles.nudgeTitle} maxFontSizeMultiplier={1.3}>Your group has stopped</Text>
+      <Text style={styles.nudgeBody} maxFontSizeMultiplier={1.3}>
+        Repeating groups need Capsule Pro. Get it back and the next one starts.
+      </Text>
+      <PressableScale style={styles.pill} onPress={onUpgrade} accessibilityRole="button" accessibilityLabel="Get Capsule Pro">
+        <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>Get Capsule Pro</Text>
+      </PressableScale>
+    </View>
+  );
+}
+
+/** Closes the list for someone who can't see the capsules from before they joined. */
+export function JoinedLater({ title, line }: { title: string; line: string }) {
+  return (
+    <View style={styles.joined}>
+      <Lock size={22} color="#888888" />
+      <Text style={styles.joinedTitle} maxFontSizeMultiplier={1.3}>{title}</Text>
+      <Text style={styles.joinedLine} maxFontSizeMultiplier={1.3}>{line}</Text>
     </View>
   );
 }
@@ -65,6 +91,9 @@ const styles = StyleSheet.create({
   },
   pillText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
   dismiss: { position: 'absolute', top: 4, right: 4, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  joined: { alignItems: 'center', gap: 6, paddingHorizontal: 32, paddingTop: 12 },
+  joinedTitle: { fontSize: 14, fontWeight: '700', color: '#FFFFFF', textAlign: 'center' },
+  joinedLine: { fontSize: 13, fontWeight: '500', color: '#888888', textAlign: 'center' },
   placeholders: { gap: 12 },
   placeholder: { height: 132, borderRadius: 18, backgroundColor: '#1A1A1A' },
   tall: { height: 150, borderRadius: 20 },

@@ -1,16 +1,19 @@
 // Pure decisions behind the New group and Manage group forms. No react-native imports.
-import { computeUpcomingOccurrences, RecurrenceAnchor, RecurrenceInterval } from './recurrence';
+import {
+  computeNextOccurrence, nextOccurrenceInZone, zonedParts, RecurrenceAnchor, RecurrenceInterval,
+} from './recurrence';
+import type { GroupRow } from './groups';
 
 export interface ScheduleDraft {
   recurrence: RecurrenceInterval;
   anchor: RecurrenceAnchor;
-  unlockDays: number;
+  /** The zone the anchor's wall clock is read in. */
+  timeZone: string;
   reminderLeadHours: number | null;
 }
 
 export type FormMode = 'new' | 'manage';
 
-export const DAY_PRESETS = [7, 30, 90];
 export const REMINDER_OPTIONS: (number | null)[] = [null, 24, 72, 168];
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -21,39 +24,64 @@ export const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-/** Every field is UTC, like the math that reads it (see recurrence.ts). */
-export function seedAnchor(stored: Partial<RecurrenceAnchor>, now: Date): RecurrenceAnchor {
-  return {
-    weekday: stored.weekday ?? now.getUTCDay(),
-    dayOfMonth: stored.dayOfMonth ?? now.getUTCDate(),
-    month: stored.month ?? now.getUTCMonth() + 1,
-    day: stored.day ?? now.getUTCDate(),
-    hour: stored.hour ?? 9,
-    minute: stored.minute ?? 0,
-  };
+const DEFAULT_HOUR = 20;
+
+export function deviceTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
+
+/** Sunday 8 PM, or today's date at 8 PM, on the calendar of the zone. */
+export function defaultAnchor(now = new Date(), timeZone = deviceTimeZone()): RecurrenceAnchor {
+  const today = zonedParts(now, timeZone);
+  return { weekday: 0, dayOfMonth: today.day, month: today.month, day: today.day, hour: DEFAULT_HOUR, minute: 0 };
+}
+
+export type StoredSchedule = Pick<GroupRow,
+  'recurrence_interval' | 'time_zone' | 'anchor_weekday' | 'anchor_day_of_month' | 'anchor_month' | 'anchor_day' |
+  'anchor_hour' | 'anchor_minute'>;
 
 /**
- * A day picked here is stored in UTC. At noon on this device the UTC day is the
- * same one, so "the 23rd" starts on the 23rd; in the evening it would be the 22nd.
+ * A stored schedule as the forms show and save it. A group with a zone keeps it.
+ * An older one has UTC anchors, which are converted to the device's zone here;
+ * saving a schedule change then writes both.
  */
-function localNoon(now: Date): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
-}
+export function editableSchedule(
+  group: StoredSchedule, deviceZone: string, now: Date,
+): { anchor: RecurrenceAnchor; timeZone: string } {
+  const timeZone = group.time_zone ?? deviceZone;
+  const fresh = defaultAnchor(now, timeZone);
+  const interval = group.recurrence_interval;
+  if (interval === 'manual') return { anchor: fresh, timeZone };
+  const stored: RecurrenceAnchor = {
+    weekday: group.anchor_weekday ?? fresh.weekday,
+    dayOfMonth: group.anchor_day_of_month ?? fresh.dayOfMonth,
+    month: group.anchor_month ?? fresh.month,
+    day: group.anchor_day ?? fresh.day,
+    // The server's own fallback for a missing time.
+    hour: group.anchor_hour ?? 9,
+    minute: group.anchor_minute ?? 0,
+  };
+  if (group.time_zone) return { anchor: stored, timeZone };
 
-export function defaultAnchor(now = new Date()): RecurrenceAnchor {
-  return atLocalNoon(seedAnchor({}, localNoon(now)), now);
-}
-
-export function atLocalNoon(anchor: RecurrenceAnchor, now: Date): RecurrenceAnchor {
-  const noon = localNoon(now);
-  return { ...anchor, hour: noon.getUTCHours(), minute: noon.getUTCMinutes() };
-}
-
-/** What was typed, held to the database's 1 to 365 days. */
-export function clampDays(text: string, fallback: number): number {
-  const typed = parseInt(text, 10);
-  return Number.isNaN(typed) ? fallback : Math.max(1, Math.min(365, typed));
+  // The stored fields move by as many days as the next occurrence does between UTC and here.
+  const next = computeNextOccurrence(interval, stored, now)!;
+  const there = zonedParts(next, timeZone);
+  const days = Math.round((Date.UTC(there.year, there.month - 1, there.day)
+    - Date.UTC(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate())) / DAY_MS);
+  // In a leap year, so February 29 survives the trip.
+  const date = new Date(Date.UTC(2028, stored.month! - 1, stored.day! + days));
+  return {
+    timeZone,
+    anchor: {
+      weekday: (stored.weekday! + days + 7) % 7,
+      // 31 means the last day, so it wraps both ways.
+      dayOfMonth: ((stored.dayOfMonth! - 1 + days + 31) % 31) + 1,
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: there.hour,
+      minute: there.minute,
+    },
+  };
 }
 
 export function scheduleChanged(saved: ScheduleDraft, draft: ScheduleDraft): boolean {
@@ -72,7 +100,7 @@ export interface GroupPatch {
   name?: string;
   recurrence?: RecurrenceInterval;
   anchor?: RecurrenceAnchor;
-  unlockDurationHours?: number;
+  timeZone?: string;
   reminderLeadHours?: number | null;
 }
 
@@ -90,21 +118,30 @@ export function groupPatch(
   if (current.name.trim() !== saved.name.trim()) patch.name = current.name.trim();
   if (scheduleChanged(saved.draft, draft)) {
     patch.recurrence = draft.recurrence;
-    if (repeats) patch.anchor = draft.anchor;
+    if (repeats) {
+      patch.anchor = draft.anchor;
+      patch.timeZone = draft.timeZone;
+    }
   }
-  // An Off group shows no lock length, so its stored one is left alone.
-  if (repeats && draft.unlockDays !== saved.draft.unlockDays) patch.unlockDurationHours = draft.unlockDays * 24;
   const lead = repeats ? draft.reminderLeadHours : null;
   if (lead !== (saved.draft.recurrence === 'manual' ? null : saved.draft.reminderLeadHours)) patch.reminderLeadHours = lead;
   return patch;
 }
 
-/** "Sun, Jan 3" in the device's time, with the year when it is more than 11 months away. */
-export function dayLabel(date: Date, now: number): string {
+/** "Sun, Jan 3" in the device's time or the zone's, with the year when it is more than 11 months away. */
+export function dayLabel(date: Date, now: number, timeZone?: string): string {
   const far = new Date(now);
   far.setMonth(far.getMonth() + 11);
-  const year = date > far ? `, ${date.getFullYear()}` : '';
-  return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}${year}`;
+  const at = timeZone ? zonedParts(date, timeZone)
+    : { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), weekday: date.getDay() };
+  const year = date > far ? `, ${at.year}` : '';
+  return `${WEEKDAYS[at.weekday]}, ${MONTHS[at.month - 1]} ${at.day}${year}`;
+}
+
+/** "8 PM", "8:30 PM". */
+export function timeLabel(hour: number, minute: number): string {
+  const minutes = minute ? `:${String(minute).padStart(2, '0')}` : '';
+  return `${hour % 12 || 12}${minutes} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 /** "1 week", "4 weeks", "1 month", "1 year", otherwise "10 days". */
@@ -135,94 +172,138 @@ export function dayValue({ recurrence, anchor }: ScheduleDraft): string {
 export type SentencePart = { text: string; accent?: boolean };
 
 export function scheduleSentence(draft: ScheduleDraft): SentencePart[] {
-  const { recurrence, anchor, unlockDays } = draft;
+  const { recurrence, anchor } = draft;
   if (recurrence === 'manual') return [{ text: 'Only when someone in the group starts one.' }];
   const [every, when] = recurrence === 'weekly' ? ['week', dayValue(draft)]
     : recurrence === 'yearly' ? ['year', dayValue(draft)]
     : ['month', anchor.dayOfMonth === 31 ? 'the last day' : `the ${ordinal(anchor.dayOfMonth!)}`];
-  return [
-    { text: `Every ${every} on ` },
-    { text: when, accent: true },
-    { text: ', locked for ' },
-    { text: lockLabel(unlockDays), accent: true },
-    { text: '.' },
-  ];
+  return [{ text: `Every ${every} on ` }, { text: when, accent: true }, { text: '.' }];
 }
 
-/** The next starts of a repeating draft. */
-function starts(draft: ScheduleDraft, now: number, count: number): Date[] {
-  return computeUpcomingOccurrences(draft.recurrence, draft.anchor, new Date(now), count);
+/** The group page's "Opens Sundays at 8 PM". Empty when nothing opens by itself. */
+export function scheduleLine(
+  group: StoredSchedule & Pick<GroupRow, 'recurrence_paused_at'>,
+  deviceZone = deviceTimeZone(),
+  now = new Date(),
+): string {
+  const interval = group.recurrence_interval;
+  if (interval === 'manual') return '';
+  if (group.recurrence_paused_at !== null) return 'Paused';
+  // Without the day its interval needs, the server never fires it.
+  if ((interval === 'weekly' && group.anchor_weekday === null)
+    || (interval === 'monthly' && group.anchor_day_of_month === null)
+    || (interval === 'yearly' && (group.anchor_month === null || group.anchor_day === null))) return '';
+  const { anchor } = editableSchedule(group, deviceZone, now);
+  const when = interval === 'weekly' ? `${LONG_WEEKDAYS[anchor.weekday!]}s`
+    : interval === 'yearly' ? `${LONG_MONTHS[anchor.month! - 1]} ${anchor.day}`
+    : anchor.dayOfMonth === 31 ? 'on the last day' : `on the ${ordinal(anchor.dayOfMonth!)}`;
+  return `Opens ${when} at ${timeLabel(anchor.hour, anchor.minute)}`;
 }
 
-const opening = (start: Date, days: number) => new Date(start.getTime() + days * DAY_MS);
+/** The next openings of a repeating draft, as the server will pick them. */
+function openings(draft: ScheduleDraft, now: number, count: number): Date[] {
+  const found: Date[] = [];
+  let from = new Date(now);
+  for (let i = 0; i < count; i++) {
+    from = nextOccurrenceInZone(draft.recurrence, draft.anchor, draft.timeZone, from)!;
+    found.push(from);
+  }
+  return found;
+}
+
+/** "Sun, Feb 21 at 8 PM", in the schedule's own zone. */
+function momentLabel(date: Date, draft: ScheduleDraft, now: number): string {
+  const { hour, minute } = zonedParts(date, draft.timeZone);
+  return `${dayLabel(date, now, draft.timeZone)} at ${timeLabel(hour, minute)}`;
+}
+
 const PERIOD = { weekly: 'week', monthly: 'month', yearly: 'year' } as const;
 
-export interface NextRow { when: string; title: string; sub: string; now: boolean }
+/** Only the Off rows have a date column. */
+export interface NextRow { when?: string; title: string; sub: string; now: boolean }
 
-export function whatHappensNext({ draft, people, now, mode }: {
+/**
+ * `collecting` is when the capsule taking photos now opens: a schedule change
+ * leaves it that date. `changed` is an unsaved schedule change, which with
+ * nothing collecting makes the server start a capsule at once.
+ */
+export function whatHappensNext({ draft, people, now, mode, collecting = null, changed = false }: {
   draft: ScheduleDraft;
   people: number;
   now: number;
   mode: FormMode;
+  collecting?: number | null;
+  changed?: boolean;
 }): NextRow[] {
-  const everyone = people === 2 ? 'Both of you are in it' : people > 2 ? `All ${people} people are in it` : 'Just you for now';
-  const opens = { title: 'It opens', sub: 'Everyone sees it at once' };
   if (draft.recurrence === 'manual') {
+    const everyone = people === 2 ? 'Both of you are in it' : people > 2 ? `All ${people} people are in it` : 'Just you for now';
     const rows = [
       { when: 'Today', title: 'You make the group', sub: everyone, now: true },
       { when: 'Any time', title: 'Someone starts one', sub: 'Everyone joins, no invites', now: false },
-      { when: 'Its date', ...opens, now: false },
+      { when: 'Its date', title: 'It opens', sub: 'Everyone sees it at once', now: false },
     ];
     return mode === 'new' ? rows : rows.slice(1);
   }
 
-  const [start, after] = starts(draft, now, 2);
-  const rows: { at: Date; title: string; sub: string; now: boolean }[] = [];
-  if (draft.reminderLeadHours !== null) {
-    const at = new Date(start.getTime() - draft.reminderLeadHours * HOUR_MS);
-    if (at.getTime() > now) rows.push({ at, title: 'Reminder', sub: 'Everyone gets a heads-up', now: false });
+  const current = mode === 'manage' ? collecting : null;
+  const upcoming = openings(draft, current ?? now, 2).map(at => momentLabel(at, draft, now));
+  const another = 'That one opens and another starts';
+  const opensAndStarts = 'It opens and the next one starts';
+  let rows: { title: string; sub: string }[];
+  if (mode === 'new') {
+    // A new group's first capsule starts as it is made.
+    rows = [
+      { title: 'Today', sub: 'The first capsule starts right away' },
+      { title: upcoming[0], sub: opensAndStarts },
+      { title: upcoming[1], sub: another },
+    ];
+  } else if (current !== null) {
+    rows = [
+      { title: momentLabel(new Date(current), draft, now), sub: `This ${PERIOD[draft.recurrence]} opens and the next one starts` },
+      { title: upcoming[0], sub: another },
+    ];
+  } else if (changed) {
+    rows = [
+      { title: 'Within a minute of saving', sub: 'A capsule starts' },
+      { title: upcoming[0], sub: opensAndStarts },
+      { title: upcoming[1], sub: another },
+    ];
+  } else {
+    rows = [{ title: upcoming[0], sub: 'The next capsule starts' }, { title: upcoming[1], sub: another }];
   }
-  rows.push(
-    { at: start, title: `${mode === 'new' ? 'First' : 'Next'} capsule starts`, sub: everyone, now: true },
-    { at: opening(start, draft.unlockDays), ...opens, now: false },
-    { at: after, title: 'The next one starts', sub: `And so on, every ${PERIOD[draft.recurrence]}`, now: false },
-  );
-  // A long lock can open after the next one has started.
-  return rows
-    .sort((a, b) => a.at.getTime() - b.at.getTime())
-    .map(({ at, ...row }) => ({ when: dayLabel(at, now), ...row }));
+  return [...rows, { title: 'And so on', sub: '' }].map((row, i) => ({ ...row, now: i === 0 }));
 }
 
-export function pausedNote(draft: ScheduleDraft, now: number): string {
-  const [start] = starts(draft, now, 1);
+export function pausedNote(draft: ScheduleDraft, now: number, collecting: number | null = null): string {
+  if (collecting !== null) {
+    return `No new capsules start. The one collecting now still opens ${dayLabel(new Date(collecting), now, draft.timeZone)}.`;
+  }
+  const [next] = openings(draft, now, 1);
   const period = PERIOD[draft.recurrence as keyof typeof PERIOD];
-  return `No capsules start by themselves. Turn it back on today and the next one is ${dayLabel(start, now)}. Missed ${period}s aren’t made up.`;
+  return `No capsules start by themselves. Turn it back on today and one starts right away, opening ${dayLabel(next, now, draft.timeZone)}. Missed ${period}s aren’t made up.`;
 }
 
 export type Summary = { title: string; sub: string };
 
-export function daySummary(draft: ScheduleDraft, now: number, mode: FormMode): Summary {
-  const [start] = starts(draft, now, 1);
-  return {
-    title: `${mode === 'new' ? 'First' : 'Next'} one starts ${dayLabel(start, now)}`,
-    sub: `It opens ${dayLabel(opening(start, draft.unlockDays), now)}`,
-  };
+export function daySummary(
+  draft: ScheduleDraft, now: number, mode: FormMode, collecting: number | null = null, changed = false,
+): Summary {
+  const current = mode === 'manage' ? collecting : null;
+  const when = momentLabel(openings(draft, current ?? now, 1)[0], draft, now);
+  if (mode === 'new') return { title: 'First one starts right away', sub: `It opens ${when}` };
+  if (current !== null) return { title: `After this one, opens ${when}`, sub: 'Changes start with the next capsule' };
+  if (changed) return { title: 'A capsule starts within a minute of saving', sub: `It opens ${when}` };
+  return { title: `Next one opens ${when}`, sub: 'Changes start with the next capsule' };
 }
 
-export function lockSummary(draft: ScheduleDraft, now: number, mode: FormMode): Summary {
-  const [start] = starts(draft, now, 1);
-  return {
-    title: `The ${mode === 'new' ? 'first' : 'next'} one opens ${dayLabel(opening(start, draft.unlockDays), now)}`,
-    sub: `${lockLabel(draft.unlockDays)} after it starts`,
-  };
-}
-
-export function reminderSummary(draft: ScheduleDraft, now: number): Summary {
+export function reminderSummary(draft: ScheduleDraft, now: number, collecting: number | null = null): Summary {
   const lead = draft.reminderLeadHours;
-  if (lead === null) return { title: 'No reminder', sub: 'Capsules start without a heads-up' };
-  const [first, second] = starts(draft, now, 2).map(d => new Date(d.getTime() - lead * HOUR_MS));
+  if (lead === null) return { title: 'No reminder', sub: 'Capsules open without a heads-up' };
+  const dates = collecting === null ? openings(draft, now, 2)
+    : [new Date(collecting), ...openings(draft, collecting, 1)];
+  const [first, second] = dates.map(d => new Date(d.getTime() - lead * HOUR_MS));
   return {
-    title: `Reminder goes out ${dayLabel(first.getTime() > now ? first : second, now)}`,
-    sub: `${reminderLabel(lead)} before each capsule starts`,
+    title: `Reminder goes out ${dayLabel(first.getTime() > now ? first : second, now, draft.timeZone)}`,
+    sub: `${reminderLabel(lead)} before it opens`,
   };
 }

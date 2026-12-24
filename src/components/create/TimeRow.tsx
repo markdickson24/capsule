@@ -47,8 +47,9 @@ export function ValueRow({ icon, label, value, open, onPress, compact = false }:
  * second one. Android's picker is a native dialog; the web has no
  * DateTimePicker at all, so it gets the browser's time input.
  */
-export default function TimeRow({ value, open, onToggle, onChange }: {
+export default function TimeRow({ value, open, onToggle, onChange, minuteInterval }: {
   value: Date;
+  minuteInterval?: 15;
   open: boolean;
   onToggle: () => void;
   onChange: (hours: number, minutes: number) => void;
@@ -81,6 +82,7 @@ export default function TimeRow({ value, open, onToggle, onChange }: {
         <DateTimePicker
           value={value}
           mode="time"
+          minuteInterval={minuteInterval}
           style={styles.wheel}
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           themeVariant="dark"

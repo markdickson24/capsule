@@ -11,7 +11,7 @@ import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList, PendingMedia } from '../../types/navigation';
 import { uploadQueue } from '../../lib/uploadQueue';
-import { limitsForTier, videoCapTier } from '../../lib/tierLimits';
+import { capsuleCap, GROUP_FULL_MESSAGE, limitsForTier, videoCapTier } from '../../lib/tierLimits';
 import { useEntitlements } from '../../hooks/useEntitlements';
 import { useDestinations } from '../../hooks/useDestinations';
 import { proGateHit } from '../../lib/proGate';
@@ -185,9 +185,11 @@ export default function PreviewScreen({ route, navigation }: Props) {
     const ids = selected.filter(id => {
       const cap = capsules.find(c => c.id === id);
       if (!cap) return true; // shouldn't happen; fail open rather than silently drop
-      const photoCap = limitsForTier(cap.owner?.subscription_tier).photosPerCapsule;
+      const limit = capsuleCap(cap, 'photosPerCapsule');
       const existing = countMap.get(id) ?? 0;
-      if (existing + items.length > photoCap) {
+      if (limit && existing + items.length > limit.cap) {
+        if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return false; }
+        const photoCap = limit.cap;
         proGateHit({
           currentUserIsHost: cap.owner_id === currentUserId,
           guestMessage: `This capsule is full — free capsules hold up to ${photoCap} photos.`,

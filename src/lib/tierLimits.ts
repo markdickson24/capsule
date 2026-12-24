@@ -23,6 +23,44 @@ export function limitsForTier(tier: string | null | undefined): TierLimits {
   return TIER_LIMITS[tier as Tier] ?? TIER_LIMITS.free;
 }
 
+/** A capsule's limits: a group (a dorm) can raise people and items; the rest follows the tier. */
+// Group numbers are groups.member_limit / photo_limit, set by hand (docs/architecture/groups.md).
+export function limitsForCapsule(
+  tier: string | null | undefined,
+  group?: { member_limit: number | null; photo_limit: number | null } | null,
+): TierLimits {
+  const limits = limitsForTier(tier);
+  return {
+    ...limits,
+    membersPerCapsule: group?.member_limit ?? limits.membersPerCapsule,
+    photosPerCapsule: group?.photo_limit ?? limits.photosPerCapsule,
+  };
+}
+
+/**
+ * One cap for one capsule row. `fromGroup` marks a group's own number, which is
+ * never shown or sold. null = only the server knows: a group's scheduled
+ * capsule whose group I can't read (in the capsule, not in the group).
+ */
+export function capsuleCap(
+  capsule: {
+    from_schedule?: boolean;
+    owner?: { subscription_tier: string | null } | null;
+    group?: { member_limit: number | null; photo_limit: number | null } | null;
+  } | null | undefined,
+  key: 'membersPerCapsule' | 'photosPerCapsule',
+): { cap: number; fromGroup: boolean } | null {
+  if (capsule?.from_schedule && !capsule.group) return null;
+  const own = key === 'membersPerCapsule' ? capsule?.group?.member_limit : capsule?.group?.photo_limit;
+  return {
+    cap: limitsForCapsule(capsule?.owner?.subscription_tier, capsule?.group)[key],
+    fromGroup: own != null,
+  };
+}
+
+/** What a capsule with a group's own limit says when full: no number, no upgrade. */
+export const GROUP_FULL_MESSAGE = 'This capsule is full.';
+
 export function tierFromIsPro(isPro: boolean): Tier {
   return isPro ? 'pro' : 'free';
 }

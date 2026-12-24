@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { cache } from './cache';
+import { readAllPages } from '../../supabase/functions/_shared/paging';
 import { SuperlativeStatus, SuperlativeTargetType } from '../types/database';
 
 export type CurrentVote = {
@@ -57,10 +58,14 @@ export async function fetchAwardsData(
     // above), not on the upvotes/myVotes results — fold it into the same
     // wave instead of fetching it afterward.
     const [{ data: upData }, { data: voteData }, { data: winData }] = await Promise.all([
-      supabase
+      // Paged: a dorm's upvotes pass the 1,000 rows of one response.
+      readAllPages((from, to) => supabase
         .from('superlative_upvotes')
         .select('category_id, user_id')
-        .in('category_id', catIds),
+        .in('category_id', catIds)
+        .order('category_id')
+        .order('user_id')
+        .range(from, to)).then(({ rows }) => ({ data: rows })),
       userId
         ? supabase
             .from('superlative_votes')

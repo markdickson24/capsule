@@ -19,14 +19,17 @@ import { cache } from '../../lib/cache';
 import { haptics } from '../../lib/haptics';
 import { reportError } from '../../lib/sentry';
 import { blockStore } from '../../lib/blocks';
-import { limitsForTier } from '../../lib/tierLimits';
+import { capsuleCap, GROUP_FULL_MESSAGE } from '../../lib/tierLimits';
+import { canModerate, earlyLookBanner, isEarlyLook } from '../../lib/earlyLook';
+import { removeGroupPerson, removeGroupPhoto } from '../../lib/moderateGroup';
+import { chunk } from '../../../supabase/functions/_shared/paging';
 import { pickMedia } from '../../lib/pickMedia';
 import { proGateHit } from '../../lib/proGate';
 import { presentPaywall } from '../../lib/purchases';
 import { exportCapsule, isExportSupported, ExportItem } from '../../lib/exportCapsule';
 import { mergeCapsuleUpdate } from '../../lib/mergeCapsuleUpdate';
 import { recordUnlockedView } from '../../lib/reviewPromptStore';
-import { capsuleQuery } from '../../lib/capsuleFetch';
+import { capsuleQuery, signMedia } from '../../lib/capsuleFetch';
 import { paletteFor } from '../../lib/homeCapsules';
 import { heroButtonsTop, heroHeight, heroStatsTop } from '../../lib/capsuleHero';
 import { chipText, createFlipQueue, dayAndTime, FlipQueue, gridHeading, mainAction, visibleTiles } from '../../lib/capsuleScreen';
@@ -63,7 +66,7 @@ import CapsuleSkeleton, {
   BUTTONS_BELOW_STATS, BUTTON_SIZE, GRID_GAP, HEADING_GAP, HEADING_HEIGHT,
 } from '../../components/capsule/CapsuleSkeleton';
 import CheckInCard, { CHECKIN_WINDOW_MS } from '../../components/capsule/CheckInCard';
-import MediaViewerModal, { MediaItem, MEDIA_CACHE_TTL } from '../../components/capsule/MediaViewer';
+import MediaViewerModal, { MediaItem, MEDIA_CACHE_TTL, Moderation } from '../../components/capsule/MediaViewer';
 import MediaGalleryModal from '../../components/capsule/MediaGallery';
 import AwardsSheet from '../../components/capsule/AwardsSheet';
 import CapsuleMenuSheet from '../../components/capsule/CapsuleMenuSheet';
@@ -84,6 +87,16 @@ type CapsuleRow = Capsule & {
   cover_key?: string | null;
   unlocked_at?: string | null;
   owner?: { subscription_tier: string | null } | null;
+  from_schedule?: boolean;
+  group_id?: string | null;
+  /** Null for someone in the capsule but not in its group (RLS). */
+  group?: {
+    created_by: string;
+    name: string;
+    owner_early_look: boolean;
+    member_limit: number | null;
+    photo_limit: number | null;
+  } | null;
 };
 
 type MemberRow = {
@@ -300,8 +313,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         p_capsule_id: capsuleId,
       });
       if (keysErr) throw new Error(keysErr.message);
-      if (keys?.length) {
-        const { error: rmErr } = await supabase.storage.from('capsule-media').remove(keys);
+      for (const part of chunk(keys ?? [], 1000)) {
+        const { error: rmErr } = await supabase.storage.from('capsule-media').remove(part);
         if (rmErr) throw new Error(rmErr.message);
       }
     } catch (e) {
@@ -343,7 +356,16 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     // Alongside the rows, not after them: a locked capsule always needs it.
     const total = mediaData?.length ? null : capsuleQuery('count', capsuleId, force);
     if (!mediaData) {
-      const { data } = await capsuleQuery('media', capsuleId, force);
+      const { data, error } = await capsuleQuery('media', capsuleId, force);
+      if (error) {
+        // What is on screen stays. Nothing is cached, so the next fetch asks again.
+        reportError(error, { where: 'CapsuleDetail.media', extra: { capsuleId } });
+        toast.error('Couldn’t load the photos. Pull down to try again.');
+        const count = await total;
+        if (typeof count?.data === 'number') setMediaCount(count.data);
+        onRows?.();
+        return;
+      }
       mediaData = data ?? [];
       cache.set(mediaCacheKey, mediaData);
     }
@@ -377,14 +399,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
     let signedUrlMap = cache.get<Record<string, string>>(urlCacheKey, URL_TTL);
     if (!signedUrlMap || allKeysToSign.some(k => !signedUrlMap![k])) {
-      const { data: signedData } = await supabase.storage
-        .from('capsule-media')
-        .createSignedUrls(allKeysToSign, 3600);
-      signedUrlMap = {};
-      allKeysToSign.forEach((k, i) => {
-        const u = signedData?.[i]?.signedUrl;
-        if (u) signedUrlMap![k] = u;
-      });
+      signedUrlMap = await signMedia(allKeysToSign);
       cache.set(urlCacheKey, signedUrlMap);
     }
 
@@ -407,6 +422,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         thumbnailUri: m.media_type === 'video' ? uploadedThumbUrl : undefined,
         altSignedUrl: m.alt_storage_key ? signedUrlMap![m.alt_storage_key] : undefined,
         altStorageKey: m.alt_storage_key ?? undefined,
+        thumbnailKey: m.thumbnail_key ?? undefined,
         caption: m.caption ?? null,
       };
     });
@@ -485,7 +501,9 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     setCapsule(prev => mergeCapsuleUpdate(prev as any, fresh as any) as unknown as CapsuleRow);
     if (fresh.status === 'unlocked' && was !== null && was !== 'unlocked') {
       // An owner without surprise mode already sees the photos: nothing to turn.
-      const sawPhotos = !!before && before.owner_id === sessionStore.get()?.user.id && !before.owner_preview_locked;
+      const me = sessionStore.get()?.user.id ?? '';
+      // Nor does an early look owner.
+      const sawPhotos = !!before && ((before.owner_id === me && !before.owner_preview_locked) || isEarlyLook(before, me));
       startReveal(!sawPhotos);
       if (!sawPhotos) setPhotosLoaded(false);
       // Surprise-mode owners couldn't read media rows pre-unlock (RLS), so a
@@ -653,8 +671,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const myMember = members.find(m => m.user_id === currentUserId);
   const myRole = myMember?.role ?? null;
   const isJoined = myMember?.joined_at != null;
-  // Surprise mode: even the owner is locked out of previewing until unlock.
-  const canSeePhotos = opened || (isOwner && !!capsule && !capsule.owner_preview_locked);
+  // Surprise mode: even the owner is locked out of previewing until unlock,
+  // except in a group with early look.
+  const earlyLook = isEarlyLook(capsule, currentUserId);
+  const canSeePhotos = opened || earlyLook || (isOwner && !!capsule && !capsule.owner_preview_locked);
   const contributionLocked = capsule?.contribution_lock_at
     ? new Date(capsule.contribution_lock_at) <= new Date()
     : false;
@@ -859,8 +879,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     if (media.length === 0) return;
     // Pro gate: this screen only ever targets its own capsule, so the whole
     // batch is blocked up front. Keyed off the OWNER's tier — see proGateHit.
-    const photoCap = limitsForTier(ownerTier).photosPerCapsule;
-    if (mediaCount + media.length > photoCap) {
+    const limit = capsuleCap(capsule, 'photosPerCapsule');
+    if (limit && mediaCount + media.length > limit.cap) {
+      if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return; }
+      const photoCap = limit.cap;
       proGateHit({
         currentUserIsHost: isOwner,
         guestMessage: `This capsule is full — free capsules hold up to ${photoCap} photos.`,
@@ -1020,7 +1042,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
   const openedAt = capsule.unlocked_at ?? (capsule.unlock_mode === 'proximity' ? null : capsule.unlock_at);
   const chip = chipText({
-    opened, openedAt, notStarted: notStartedYet, surprise: capsule.owner_preview_locked, now: Date.now(),
+    opened, openedAt, notStarted: notStartedYet, surprise: capsule.owner_preview_locked && !earlyLook, now: Date.now(),
   });
   const heading = gridHeading({ opened, count: gridCount, mine: myCount });
   const awardsCount = opened ? awards.awardsCount ?? lockedAwards : lockedAwards;
@@ -1045,7 +1067,9 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       && Date.now() - new Date(m.checkin_at).getTime() < CHECKIN_WINDOW_MS,
     pro: m.role === 'owner' && ownerTier === 'pro',
   }));
-  const memberCap = limitsForTier(ownerTier).membersPerCapsule;
+  const memberLimit = capsuleCap(capsule, 'membersPerCapsule');
+  // A group's own limit is never named.
+  const memberCap = memberLimit && !memberLimit.fromGroup ? memberLimit.cap : Infinity;
 
   const header = (
     <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)}>
@@ -1198,6 +1222,13 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         />
       )}
 
+      {earlyLook && (
+        <View style={[styles.extra, styles.earlyLook]}>
+          <Ionicons name="eye-outline" size={18} color={accentColor} />
+          <Text style={styles.earlyLookText}>{earlyLookBanner(capsule.unlock_at, Date.now())}</Text>
+        </View>
+      )}
+
       {capsule.description ? <Text style={[styles.extra, styles.description]}>{capsule.description}</Text> : null}
 
       <View style={styles.heading}>
@@ -1231,6 +1262,34 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     </View>
   );
 
+  /** Takes removed items off the screen at once, then reads the truth back. */
+  function dropMedia(gone: (p: MediaItem) => boolean) {
+    const count = photos.filter(gone).length;
+    setPhotos(prev => prev.filter(p => !gone(p)));
+    setMediaCount(n => Math.max(0, n - count));
+    fetchPhotos(true);
+  }
+
+  const moderation: Moderation | undefined = canModerate(capsule, currentUserId) ? {
+    early: earlyLook,
+    groupName: capsule.group!.name,
+    uploader: id => people.find(p => p.id === id),
+    removePhoto: item => removeGroupPhoto({
+      id: item.id,
+      capsule_id: capsuleId,
+      storage_key: item.storage_key,
+      alt_storage_key: item.altStorageKey,
+      thumbnail_key: item.thumbnailKey,
+    }),
+    photoRemoved: id => dropMedia(p => p.id === id),
+    // Only while it is collecting.
+    removePerson: earlyLook ? userId => removeGroupPerson(capsule.group_id!, capsuleId, userId) : undefined,
+    personRemoved: userId => {
+      dropMedia(p => p.uploader_id === userId);
+      load();
+    },
+  } : undefined;
+
   // Rendered inside MediaGalleryModal or AwardsSheet while one of those is up,
   // at the top level otherwise. RN on iOS presents a Modal from the view
   // controller that owns its host view, so a top-level viewer would present
@@ -1241,6 +1300,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       startIndex={activeMediaIndex}
       capsuleId={capsuleId}
       currentUserId={currentUserId}
+      moderation={moderation}
       onClose={() => setActiveMediaIndex(null)}
       onCaptionSave={(itemId, caption) => {
         setPhotos(prev => prev.map(p => p.id === itemId ? { ...p, caption } : p));
@@ -1367,6 +1427,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         isOwner={isOwner}
         existingMemberIds={members.map(m => m.user_id)}
         ownerTier={ownerTier}
+        fromSchedule={capsule.from_schedule}
+        group={capsule.group}
         onInvited={load}
         initialQR={inviteQR}
       />
@@ -1464,6 +1526,8 @@ const styles = StyleSheet.create({
   headingRight: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   headingAction: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
   headingDetail: { fontSize: 13, fontWeight: '500', color: '#888888' },
+  earlyLook: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1A1A1A', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  earlyLookText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
   description: { fontSize: 14, color: '#888888', lineHeight: 20, textAlign: 'center' },
   muted: { color: '#888888', fontSize: 13 },
   progress: { gap: 8 },

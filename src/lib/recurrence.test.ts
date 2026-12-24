@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { computeNextOccurrence, computeUpcomingOccurrences, RecurrenceAnchor } from './recurrence';
+import { computeNextOccurrence, computeUpcomingOccurrences, nextOccurrenceInZone, RecurrenceAnchor } from './recurrence';
 
 // All `from` instants below are built with Date.UTC(...) (an absolute
 // instant, independent of the runtime's timezone) and all assertions check
@@ -151,6 +151,40 @@ import { computeNextOccurrence, computeUpcomingOccurrences, RecurrenceAnchor } f
   const next = computeNextOccurrence('yearly', anchor, from);
   assert.ok(next);
   assert.equal(next!.toISOString(), '2026-01-01T09:00:00.000Z');
+}
+
+// --- nextOccurrenceInZone: must agree with group_next_occurrence in SQL (the
+// cases in groupsRework.test.ts): wall clock in the zone, more than an hour out.
+{
+  const sunday: RecurrenceAnchor = { weekday: 0, hour: 20, minute: 0 };
+  const next = (from: string, anchor = sunday, zone: string | null = 'America/New_York') =>
+    nextOccurrenceInZone('weekly', anchor, zone, new Date(from))?.toISOString();
+  assert.equal(next('2027-01-13T17:00Z'), '2027-01-18T01:00:00.000Z'); // the first dorm Sunday, 8 PM Eastern
+  assert.equal(next('2027-03-08T01:00Z'), '2027-03-15T00:00:00.000Z'); // after the clocks go forward
+  assert.equal(next('2027-11-01T00:00Z'), '2027-11-08T01:00:00.000Z'); // after the clocks go back
+  assert.equal(next('2027-01-18T00:30Z'), '2027-01-25T01:00:00.000Z'); // 30 minutes out is too late
+  assert.equal(next('2027-01-18T00:00Z'), '2027-01-25T01:00:00.000Z'); // exactly an hour is not "more than"
+  // A time the spring change skips is read with the old offset, a repeated one with the new, as Postgres does.
+  assert.equal(next('2027-03-10T00:00Z', { weekday: 0, hour: 2, minute: 30 }), '2027-03-14T07:30:00.000Z');
+  assert.equal(next('2027-11-03T00:00Z', { weekday: 0, hour: 1, minute: 30 }), '2027-11-07T06:30:00.000Z');
+  // Southern hemisphere and a half-hour zone.
+  assert.equal(next('2027-04-01T00:00Z', sunday, 'Australia/Adelaide'), '2027-04-04T10:30:00.000Z');
+  // Midnight must come out as hour 0, not 24.
+  assert.equal(next('2027-01-13T17:00Z', { weekday: 0, hour: 0, minute: 0 }), '2027-01-17T05:00:00.000Z');
+  // Null is UTC; a zone this phone doesn't know falls back to it instead of throwing on render.
+  assert.equal(next('2027-01-13T17:00Z', sunday, null), '2027-01-17T20:00:00.000Z');
+  assert.equal(next('2027-01-13T17:00Z', sunday, 'Mars/Olympus'), '2027-01-17T20:00:00.000Z');
+
+  const at = (interval: 'monthly' | 'yearly' | 'manual', anchor: RecurrenceAnchor, from: string) =>
+    nextOccurrenceInZone(interval, anchor, null, new Date(from))?.toISOString() ?? null;
+  // The 31st clamps to the end of February; a leap day falls back to the 28th.
+  assert.equal(at('monthly', { dayOfMonth: 31, hour: 12, minute: 0 }, '2027-02-10T00:00Z'), '2027-02-28T12:00:00.000Z');
+  assert.equal(at('yearly', { month: 2, day: 29, hour: 0, minute: 15 }, '2027-12-31T23:30Z'), '2028-02-29T00:15:00.000Z');
+  assert.equal(at('yearly', { month: 1, day: 1, hour: 0, minute: 15 }, '2027-12-31T23:30Z'), '2029-01-01T00:15:00.000Z');
+  // Manual, and rows missing what their interval needs: SQL says null.
+  assert.equal(at('manual', { hour: 9, minute: 0 }, '2027-01-01T00:00Z'), null);
+  assert.equal(at('monthly', { hour: 9, minute: 0 }, '2027-01-01T00:00Z'), null);
+  assert.equal(at('yearly', { month: 2, hour: 9, minute: 0 }, '2027-01-01T00:00Z'), null);
 }
 
 console.log('recurrence.test.ts: all assertions passed');

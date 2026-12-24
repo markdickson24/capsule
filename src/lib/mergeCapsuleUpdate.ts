@@ -33,5 +33,9 @@ export function mergeCapsuleUpdate(
   prev: CapsuleWithOwner | null,
   fresh: CapsuleWithOwner,
 ): CapsuleWithOwner {
-  return { ...fresh, owner: fresh.owner ?? prev?.owner ?? null };
+  const merged = { ...fresh, owner: fresh.owner ?? prev?.owner ?? null };
+  // Same for `group`, where a fetched null is an answer and only a missing key isn't.
+  const before = prev as { group?: unknown } | null;
+  if (!('group' in fresh) && before && 'group' in before) Object.assign(merged, { group: before.group });
+  return merged;
 }

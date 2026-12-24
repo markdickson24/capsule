@@ -1,14 +1,14 @@
 import { supabase } from './supabase';
 import { sessionStore } from './sessionStore';
-import { computeNextOccurrence, RecurrenceAnchor, RecurrenceInterval } from './recurrence';
-import { seedAnchor } from './groupSchedule';
+import { RecurrenceAnchor, RecurrenceInterval } from './recurrence';
+import { deviceTimeZone } from './groupSchedule';
 
 export type GroupRecurrence = RecurrenceInterval;
 
 const GROUP_COLUMNS =
   'id, name, created_by, recurrence_interval, unlock_duration_hours, next_capsule_at, last_capsule_at, created_at, ' +
   'anchor_weekday, anchor_day_of_month, anchor_month, anchor_day, anchor_hour, anchor_minute, ' +
-  'recurrence_paused_at, reminder_lead_hours';
+  'recurrence_paused_at, reminder_lead_hours, time_zone, invite_code, member_limit, photo_limit, owner_early_look';
 
 export interface GroupRow {
   id: string;
@@ -28,6 +28,13 @@ export interface GroupRow {
   anchor_minute: number | null;
   recurrence_paused_at: string | null;
   reminder_lead_hours: number | null;
+  /** Null on groups made before zones: their anchors are UTC. */
+  time_zone: string | null;
+  invite_code: string;
+  /** Raised limits for dorm groups; null follows the owner's tier. */
+  member_limit: number | null;
+  photo_limit: number | null;
+  owner_early_look: boolean;
 }
 
 export interface GroupMemberProfile {
@@ -37,40 +44,6 @@ export interface GroupMemberProfile {
 }
 
 function myId() { return sessionStore.get()?.user?.id ?? null; }
-
-// Extracts a RecurrenceAnchor from a fetched GroupRow's anchor columns.
-// hour/minute default to 9:00 only as a defensive fallback — every non-manual
-// group always has them populated (set at creation, backfilled by the
-// 20260713010000 migration for pre-existing rows).
-export function anchorFromGroup(group: GroupRow): RecurrenceAnchor {
-  return {
-    weekday: group.anchor_weekday ?? undefined,
-    dayOfMonth: group.anchor_day_of_month ?? undefined,
-    month: group.anchor_month ?? undefined,
-    day: group.anchor_day ?? undefined,
-    hour: group.anchor_hour ?? 9,
-    minute: group.anchor_minute ?? 0,
-  };
-}
-
-// A stored row as a complete anchor, whichever interval it was last saved with.
-function defaultAnchorFields(raw: {
-  anchor_weekday: number | null;
-  anchor_day_of_month: number | null;
-  anchor_month: number | null;
-  anchor_day: number | null;
-  anchor_hour: number | null;
-  anchor_minute: number | null;
-}): RecurrenceAnchor {
-  return seedAnchor({
-    weekday: raw.anchor_weekday ?? undefined,
-    dayOfMonth: raw.anchor_day_of_month ?? undefined,
-    month: raw.anchor_month ?? undefined,
-    day: raw.anchor_day ?? undefined,
-    hour: raw.anchor_hour ?? undefined,
-    minute: raw.anchor_minute ?? undefined,
-  }, new Date());
-}
 
 export async function listMyGroups(): Promise<GroupRow[]> {
   const me = myId();
@@ -114,6 +87,24 @@ export async function getGroup(groupId: string): Promise<GroupRow | null> {
   };
 }
 
+/** When the capsule the schedule is collecting into opens, or null. As _group_collecting_capsule picks it. */
+export async function getCollectingOpening(group: Pick<GroupRow, 'id' | 'next_capsule_at'>): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('capsules')
+    .select('unlock_at')
+    .eq('group_id', group.id)
+    .eq('from_schedule', true)
+    .eq('status', 'active')
+    .eq('unlock_mode', 'time')
+    .gt('unlock_at', new Date().toISOString())
+    .order('unlock_at')
+    .limit(1);
+  // The server keeps next_capsule_at on that date while one is collecting.
+  const iso = error ? group.next_capsule_at : data?.[0]?.unlock_at;
+  const at = iso ? new Date(iso).getTime() : 0;
+  return at > Date.now() ? at : null;
+}
+
 export async function getGroupMembers(groupId: string): Promise<GroupMemberProfile[]> {
   const { data, error } = await supabase
     .from('group_members')
@@ -128,6 +119,7 @@ export async function createGroup(params: {
   memberIds: string[];
   recurrence: GroupRecurrence;
   anchor?: RecurrenceAnchor; // required (by the caller) for any non-'manual' recurrence
+  timeZone?: string; // the zone the anchor is in; the device's when omitted
   unlockDurationHours: number;
   reminderLeadHours: number | null;
 }): Promise<{ groupId?: string; error?: string; memberError?: boolean }> {
@@ -135,9 +127,6 @@ export async function createGroup(params: {
   if (!me) return { error: 'Not signed in' };
 
   const isManual = params.recurrence === 'manual';
-  const nextCapsuleAt = !isManual && params.anchor
-    ? computeNextOccurrence(params.recurrence, params.anchor, new Date())
-    : null;
 
   // Atomic: the groups insert + creator group_members insert happen inside
   // one PL/pgSQL function so a failure partway through can't leave an
@@ -148,7 +137,6 @@ export async function createGroup(params: {
     p_name: params.name.trim(),
     p_recurrence_interval: params.recurrence,
     p_unlock_duration_hours: params.unlockDurationHours,
-    p_next_capsule_at: nextCapsuleAt ? nextCapsuleAt.toISOString() : null,
     p_anchor_weekday: !isManual ? params.anchor?.weekday ?? null : null,
     p_anchor_day_of_month: !isManual ? params.anchor?.dayOfMonth ?? null : null,
     p_anchor_month: !isManual ? params.anchor?.month ?? null : null,
@@ -156,6 +144,7 @@ export async function createGroup(params: {
     p_anchor_hour: !isManual ? params.anchor?.hour ?? null : null,
     p_anchor_minute: !isManual ? params.anchor?.minute ?? null : null,
     p_reminder_lead_hours: !isManual ? params.reminderLeadHours : null,
+    p_time_zone: params.timeZone ?? deviceTimeZone(),
   });
 
   // Surface the Pro-gate error verbatim so the caller can route it to the
@@ -180,20 +169,22 @@ export async function createGroup(params: {
   return { groupId };
 }
 
+// next_capsule_at is the server's: a trigger sets it when the schedule changes.
 export async function updateGroup(groupId: string, updates: {
   name?: string;
   recurrence?: GroupRecurrence;
-  anchor?: RecurrenceAnchor; // if recurrence is set to non-'manual' and this is omitted, the group's current stored anchor is reused
+  anchor?: RecurrenceAnchor; // with a non-'manual' recurrence
+  timeZone?: string; // the anchor's zone, sent only with a schedule change
   unlockDurationHours?: number;
   reminderLeadHours?: number | null;
 }): Promise<{ error?: string }> {
   type GroupPatch = {
     name?: string;
     recurrence_interval?: string;
-    next_capsule_at?: string | null;
     next_reminder_sent_at?: null;
     unlock_duration_hours?: number;
     reminder_lead_hours?: number | null;
+    time_zone?: string;
     anchor_weekday?: number | null;
     anchor_day_of_month?: number | null;
     anchor_month?: number | null;
@@ -204,60 +195,36 @@ export async function updateGroup(groupId: string, updates: {
   const patch: GroupPatch = {};
   if (updates.name) patch.name = updates.name.trim();
   if (updates.unlockDurationHours) patch.unlock_duration_hours = updates.unlockDurationHours;
-  if (updates.reminderLeadHours !== undefined) patch.reminder_lead_hours = updates.reminderLeadHours;
 
   if (updates.recurrence) {
     patch.recurrence_interval = updates.recurrence;
-
+    const { anchor } = updates;
     if (updates.recurrence === 'manual') {
-      patch.next_capsule_at = null;
       patch.anchor_weekday = null;
       patch.anchor_day_of_month = null;
       patch.anchor_month = null;
       patch.anchor_day = null;
       patch.anchor_hour = null;
       patch.anchor_minute = null;
-    } else {
-      let anchor = updates.anchor;
-      if (!anchor) {
-        // Caller didn't supply a new anchor (e.g. submitCapsule's "same
-        // recurrence, just reschedule" call) — reuse what's already stored
-        // rather than requiring every caller to carry full anchor state.
-        const { data, error: fetchErr } = await supabase
-          .from('groups')
-          .select('anchor_weekday, anchor_day_of_month, anchor_month, anchor_day, anchor_hour, anchor_minute')
-          .eq('id', groupId)
-          .single();
-        if (fetchErr || !data) return { error: 'Could not update group.' };
-        // The stored row can be missing a required sub-field for this
-        // interval (see defaultAnchorFields above) — default before use.
-        anchor = defaultAnchorFields(data);
-      }
+    } else if (anchor) {
       patch.anchor_weekday = anchor.weekday ?? null;
       patch.anchor_day_of_month = anchor.dayOfMonth ?? null;
       patch.anchor_month = anchor.month ?? null;
       patch.anchor_day = anchor.day ?? null;
       patch.anchor_hour = anchor.hour;
       patch.anchor_minute = anchor.minute;
-      let nextAt: Date | null;
-      try {
-        nextAt = computeNextOccurrence(updates.recurrence, anchor, new Date());
-      } catch {
-        return { error: 'Could not update group.' };
-      }
-      patch.next_capsule_at = nextAt ? nextAt.toISOString() : null;
+      if (updates.timeZone) patch.time_zone = updates.timeZone;
     }
-    // next_capsule_at just changed (or was cleared) — a stale reminder stamp
-    // from the previous cycle must not suppress the next real reminder.
+  }
+
+  // A lead-time change must clear the stamp: if the old lead already fired this
+  // cycle, it would suppress the reminder the user just reconfigured.
+  if (updates.reminderLeadHours !== undefined) {
+    patch.reminder_lead_hours = updates.reminderLeadHours;
     patch.next_reminder_sent_at = null;
   }
 
-  // A lead-time change alone must also clear the stamp: if the old lead
-  // already fired this cycle, the stale stamp would suppress the reminder
-  // the user just reconfigured until the next cycle resets it.
-  if (updates.reminderLeadHours !== undefined) patch.next_reminder_sent_at = null;
-
-  const { error } = await supabase.from('groups').update(patch as any).eq('id', groupId);
+  const { error } = await supabase.from('groups').update(patch).eq('id', groupId);
   return error ? { error: 'Could not update group.' } : {};
 }
 
@@ -270,39 +237,7 @@ export async function pauseGroupRecurrence(groupId: string): Promise<{ error?: s
 }
 
 export async function resumeGroupRecurrence(groupId: string): Promise<{ error?: string }> {
-  const { data, error: fetchErr } = await supabase
-    .from('groups')
-    .select('recurrence_interval, anchor_weekday, anchor_day_of_month, anchor_month, anchor_day, anchor_hour, anchor_minute')
-    .eq('id', groupId)
-    .single();
-  if (fetchErr || !data) return { error: 'Could not resume this group.' };
-
-  const interval = data.recurrence_interval as GroupRecurrence;
-  if (interval === 'manual') {
-    const { error } = await supabase.from('groups').update({ recurrence_paused_at: null }).eq('id', groupId);
-    return error ? { error: 'Could not resume this group.' } : {};
-  }
-
-  // The stored row can be missing a required sub-field for this interval
-  // (see defaultAnchorFields above) — default before use.
-  const anchor: RecurrenceAnchor = defaultAnchorFields(data);
-  // Resume computes the next occurrence from NOW, not from wherever
-  // next_capsule_at was frozen — so no backlog of missed cycles fires at once.
-  let nextAt: Date | null;
-  try {
-    nextAt = computeNextOccurrence(interval, anchor, new Date());
-  } catch {
-    return { error: 'Could not resume this group.' };
-  }
-
-  const { error } = await supabase
-    .from('groups')
-    .update({
-      recurrence_paused_at: null,
-      next_capsule_at: nextAt ? nextAt.toISOString() : null,
-      next_reminder_sent_at: null,
-    })
-    .eq('id', groupId);
+  const { error } = await supabase.from('groups').update({ recurrence_paused_at: null }).eq('id', groupId);
   return error ? { error: 'Could not resume this group.' } : {};
 }
 

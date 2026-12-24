@@ -78,7 +78,7 @@ export function useAuth() {
         cache.clear();
         blockStore.clear();
         // A shared/handed-off device: don't let the next signed-in user drain
-        // this user's stashed capsule-join or shared-media intent.
+        // this user's stashed join link or shared-media intent.
         pendingJoinStash.clear();
         shareIntentStash.clear();
         // Same shared-device concern as the stashes above, for two more

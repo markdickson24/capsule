@@ -14,6 +14,8 @@ export type Destination = {
   unlock_mode: string;
   /** Photo and video caps key off the owner's tier. */
   owner: { subscription_tier: string } | null;
+  from_schedule?: boolean;
+  group?: { member_limit: number | null; photo_limit: number | null } | null;
 };
 
 export type LoadState = 'loading' | 'ready' | 'error';

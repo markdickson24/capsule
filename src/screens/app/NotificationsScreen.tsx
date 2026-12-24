@@ -25,7 +25,7 @@ import { toast } from '../../lib/toast';
 import { acceptFriendRequest, removeFriendship } from '../../lib/friends';
 import { haptics } from '../../lib/haptics';
 import { useListItemEntrance, useFadeIn } from '../../lib/animations';
-import { limitsForTier } from '../../lib/tierLimits';
+import { capsuleCap, GROUP_FULL_MESSAGE } from '../../lib/tierLimits';
 import { proGateHit } from '../../lib/proGate';
 import { reportError } from '../../lib/sentry';
 import {
@@ -232,7 +232,7 @@ export default function NotificationsScreen() {
     const [capsuleRes, countRes] = await Promise.all([
       supabase
         .from('capsules')
-        .select('owner:users!capsules_owner_id_fkey(subscription_tier)')
+        .select('from_schedule, group:groups!capsules_group_id_fkey(member_limit, photo_limit), owner:users!capsules_owner_id_fkey(subscription_tier)')
         .eq('id', capsuleId)
         .single(),
       supabase
@@ -245,9 +245,10 @@ export default function NotificationsScreen() {
         // deadlocks them out of ever accepting (see FIX 1 in review notes).
         .neq('id', memberId),
     ]);
-    const ownerTier: string = (capsuleRes.data as any)?.owner?.subscription_tier ?? 'free';
+    const limit = capsuleCap(capsuleRes.data as any, 'membersPerCapsule');
     const otherMemberCount = countRes.count ?? 0;
-    if (otherMemberCount >= limitsForTier(ownerTier).membersPerCapsule) {
+    if (limit && otherMemberCount >= limit.cap) {
+      if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return; }
       proGateHit({
         currentUserIsHost: false,
         guestMessage: 'This capsule is full — its host is on the free plan.',

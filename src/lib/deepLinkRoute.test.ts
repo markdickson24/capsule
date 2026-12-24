@@ -105,6 +105,13 @@ async function main() {
     'scheme comparison is case-insensitive',
   );
 
+  // Group invite codes: lowercased, 3 to 32 of a-z, 0-9 and hyphen.
+  assert.deepEqual(parseDeepLink('capsule://group/owen-hall'), { kind: 'group', code: 'owen-hall' });
+  assert.deepEqual(parseDeepLink('CAPSULE://group/A1B2C3D4E5F6?x=1#y'), { kind: 'group', code: 'a1b2c3d4e5f6' });
+  for (const bad of ['group', 'group/ab', `group/${'a'.repeat(33)}`, 'group/a_b', 'group/a%20b', 'group/abc/x', 'Group/abc']) {
+    assert.equal(parseDeepLink(`capsule://${bad}`), null, bad);
+  }
+
   console.log('deepLinkRoute: all assertions passed');
 }
 main();

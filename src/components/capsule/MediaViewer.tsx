@@ -8,6 +8,8 @@ import * as MediaLibrary from 'expo-media-library';
 import { Ionicons } from '@expo/vector-icons';
 import LoadingBrand from '../LoadingBrand';
 import ReportModal from '../ReportModal';
+import RemoveSheet from './RemoveSheet';
+import { chunk, readAllPages } from '../../../supabase/functions/_shared/paging';
 import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
@@ -16,7 +18,7 @@ import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { haptics } from '../../lib/haptics';
 import { blockStore } from '../../lib/blocks';
-import { shouldMountVideoPlayer } from '../../lib/viewerWindow';
+import { mountedSlides, shouldMountVideoPlayer } from '../../lib/viewerWindow';
 import { viewerClaimsTouch } from '../../lib/viewerGestures';
 import { clampPan, distanceBetween, scaleFromPinch, shouldSnapBack } from '../../lib/zoomMath';
 
@@ -41,6 +43,7 @@ export type MediaItem = {
   altSignedUrl?: string;
   /** Storage path of the swap composite — stable cacheKey for the alt image. */
   altStorageKey?: string;
+  thumbnailKey?: string;
   caption?: string | null;
 };
 
@@ -106,6 +109,8 @@ function ReactionsBar({
         <TouchableOpacity
           style={rs.pill}
           onPress={() => setShowPicker(p => !p)}
+          accessibilityRole="button"
+          accessibilityLabel={showPicker ? 'Close reactions' : 'Add reaction'}
         >
           <Ionicons name={showPicker ? 'close' : 'add'} size={16} color="#fff" />
         </TouchableOpacity>
@@ -136,11 +141,25 @@ function VideoSlide({ item, isActive }: { item: MediaItem; isActive: boolean }) 
   );
 }
 
+/** What an early look group's owner can take down from here. */
+export type Moderation = {
+  /** Before it opens: reactions and saving are not switched on yet. */
+  early: boolean;
+  groupName: string;
+  uploader: (userId: string) => { id: string; name: string; avatarUrl: string | null } | undefined;
+  removePhoto: (item: MediaItem) => Promise<boolean>;
+  photoRemoved: (mediaId: string) => void;
+  /** Missing once opened. */
+  removePerson?: (userId: string) => Promise<boolean>;
+  personRemoved: (userId: string) => void;
+};
+
 export default function MediaViewerModal({
   items,
   startIndex,
   capsuleId,
   currentUserId,
+  moderation,
   onClose,
   onCaptionSave,
 }: {
@@ -148,6 +167,7 @@ export default function MediaViewerModal({
   startIndex: number;
   capsuleId: string;
   currentUserId: string;
+  moderation?: Moderation;
   onClose: () => void;
   onCaptionSave: (itemId: string, caption: string | null) => void;
 }) {
@@ -217,16 +237,33 @@ export default function MediaViewerModal({
     // appended to the capsule while the viewer is open (e.g. a background
     // upload landing), without re-fetching on every parent re-render that
     // hands down a new-but-same-length `items` reference.
-  }, [items.length]);
+  }, [items.length, moderation?.early]);
 
   async function loadReactions() {
-    const mediaIds = items.map(i => i.id);
-    const { data } = await supabase
-      .from('reactions')
-      .select('id, media_id, user_id, emoji')
-      .in('media_id', mediaIds);
+    if (moderation?.early) return;
+    // In pieces: a dorm week's ids don't fit one URL, nor its reactions one response.
+    const results = await Promise.all(chunk(items.map(i => i.id), 200).map(ids =>
+      readAllPages((from, to) => supabase
+        .from('reactions')
+        .select('id, media_id, user_id, emoji')
+        .in('media_id', ids)
+        .order('id')
+        .range(from, to))));
+    if (results.some(r => r.error)) return;
     // Hide reactions from users this person has blocked.
-    if (data) setReactions((data as Reaction[]).filter(r => !blockStore.has(r.user_id)));
+    setReactions(results.flatMap(r => r.rows as Reaction[]).filter(r => !blockStore.has(r.user_id)));
+  }
+
+  /** The item being removed, held so nothing retargets under the sheet. */
+  const [removing, setRemoving] = useState<MediaItem | null>(null);
+  const [showRemove, setShowRemove] = useState(false);
+
+  // Move to a neighbour that is staying before the items go, so the viewer
+  // stays open on it. With none left it closes itself.
+  function stayOpen(gone: (item: MediaItem) => boolean) {
+    const at = currentIndexRef.current;
+    const next = items.slice(at + 1).find(i => !gone(i)) ?? items.slice(0, at).reverse().find(i => !gone(i));
+    if (next) setCurrentItemId(next.id);
   }
 
   async function addReaction(mediaId: string, emoji: string) {
@@ -616,13 +653,24 @@ export default function MediaViewerModal({
     <Modal testID="media-viewer" visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <Animated.View style={{ flex: 1, backgroundColor: '#000', opacity: bgOpacity }}>
         <Animated.View
+          testID="viewer-surface"
           style={{ flex: 1, transform: [{ translateY }] }}
           {...panResponder.panHandlers}
         >
-          {/* Slide row — all items side by side, moved with translateX */}
-          <Animated.View style={{ flexDirection: 'row', width: SCREEN_WIDTH * items.length, flex: 1, transform: [{ translateX }] }}>
-            {items.map((item, index) => (
-              <View key={item.id} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}>
+          {/* Slide row — items side by side, moved with translateX. Only those
+              near the current one are mounted, each placed by its index so
+              nothing shifts as the window moves. The viewed item's own index is
+              included because `items` can change a render before currentIndex
+              catches up (see the resync effect). */}
+          <Animated.View style={{ width: SCREEN_WIDTH * items.length, flex: 1, transform: [{ translateX }] }}>
+            {mountedSlides(items.length, currentIndex, items.findIndex(i => i.id === currentItemId)).map(index => {
+              const item = items[index];
+              return (
+              <View
+                key={item.id}
+                testID={`viewer-slide-${item.id}`}
+                style={{ position: 'absolute', top: 0, left: index * SCREEN_WIDTH, width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}
+              >
                 {item.mediaType === 'video' ? (
                   shouldMountVideoPlayer(index, currentIndex) ? (
                     <VideoSlide item={item} isActive={index === currentIndex} />
@@ -650,7 +698,7 @@ export default function MediaViewerModal({
                       style={{
                         width: SCREEN_WIDTH,
                         height: SCREEN_HEIGHT,
-                        // Applied to every photo cell, not just the current one,
+                        // Applied to every mounted photo cell, not just the current one,
                         // which avoids swapping a native-driven transform on and
                         // off a mounted view. Only safe because each cell clips
                         // to its own bounds (overflow above) — the neighbours
@@ -697,7 +745,7 @@ export default function MediaViewerModal({
                         // loadPlaceholderIfNecessary -> imageManager.loadImage), and
                         // fetchPhotos' `Image.prefetch` warm-up does NOT cover it —
                         // prefetch takes no cacheKey, so it fills the URL-keyed slot,
-                        // never the `:thumb` slot this reads. Set on all N cells, opening
+                        // never the `:thumb` slot this reads. Set on every cell (all N were mounted then), opening
                         // a capsule fired one thumbnail request per photo, queued ahead
                         // of the full-res bytes for the photo actually on screen in
                         // SDWebImage's 6-slot downloader (making the tapped photo
@@ -760,17 +808,20 @@ export default function MediaViewerModal({
                   </View>
                 ) : null}
               </View>
-            ))}
+              );
+            })}
           </Animated.View>
 
           {/* Reactions */}
-          <ReactionsBar
-            mediaId={items[currentIndex]?.id ?? ''}
-            reactions={reactions}
-            currentUserId={currentUserId}
-            onAdd={addReaction}
-            onRemove={removeReaction}
-          />
+          {!moderation?.early && (
+            <ReactionsBar
+              mediaId={items[currentIndex]?.id ?? ''}
+              reactions={reactions}
+              currentUserId={currentUserId}
+              onAdd={addReaction}
+              onRemove={removeReaction}
+            />
+          )}
 
           {/* Header gradient + controls */}
           <LinearGradient
@@ -810,22 +861,38 @@ export default function MediaViewerModal({
                     <Ionicons name="pencil-outline" size={22} color="#fff" />
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
-                  <Ionicons name="flag-outline" size={22} color="#fff" />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={downloadCurrent}
-                  disabled={downloading}
-                  style={{ padding: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
-                >
-                  {downloading ? (
-                    <LoadingBrand size="small" color="#fff" />
-                  ) : (
-                    <Ionicons name={downloadDone ? 'checkmark-circle' : 'download-outline'} size={24} color={downloadDone ? '#30D158' : '#fff'} />
-                  )}
-                </TouchableOpacity>
+                {/* Three buttons is what fits beside the date, so an owner who can remove
+                    their own photo isn't also offered to report it. */}
+                {!(moderation && items[currentIndex]?.uploader_id === currentUserId) && (
+                  <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
+                    <Ionicons name="flag-outline" size={22} color="#fff" />
+                  </TouchableOpacity>
+                )}
+                {!moderation?.early && (
+                  <TouchableOpacity
+                    onPress={downloadCurrent}
+                    disabled={downloading}
+                    style={{ padding: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
+                  >
+                    {downloading ? (
+                      <LoadingBrand size="small" color="#fff" />
+                    ) : (
+                      <Ionicons name={downloadDone ? 'checkmark-circle' : 'download-outline'} size={24} color={downloadDone ? '#30D158' : '#fff'} />
+                    )}
+                  </TouchableOpacity>
+                )}
+                {moderation && (
+                  <TouchableOpacity
+                    onPress={() => { setRemoving(items[currentIndex] ?? null); setShowRemove(true); }}
+                    style={{ padding: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove"
+                  >
+                    <Ionicons name="trash-outline" size={22} color="#fff" />
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           </LinearGradient>
@@ -869,6 +936,18 @@ export default function MediaViewerModal({
                 </View>
               </Animated.View>
             </View>
+          )}
+
+          {moderation && (
+            <RemoveSheet
+              visible={showRemove}
+              onClose={() => setShowRemove(false)}
+              item={removing}
+              currentUserId={currentUserId}
+              moderation={moderation}
+              onPhotoRemoved={item => { stayOpen(i => i.id === item.id); moderation.photoRemoved(item.id); }}
+              onPersonRemoved={userId => { stayOpen(i => i.uploader_id === userId); moderation.personRemoved(userId); }}
+            />
           )}
 
           <ReportModal

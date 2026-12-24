@@ -9,7 +9,7 @@ import { supabase } from '../../lib/supabase';
 import { blockStore } from '../../lib/blocks';
 import { isDemoAccountId } from '../../lib/demoAccounts';
 import { listFriends, type FriendProfile } from '../../lib/friends';
-import { limitsForTier } from '../../lib/tierLimits';
+import { capsuleCap, GROUP_FULL_MESSAGE } from '../../lib/tierLimits';
 import { proGateHit } from '../../lib/proGate';
 import { toast } from '../../lib/toast';
 import { reportError } from '../../lib/sentry';
@@ -30,6 +30,9 @@ type Props = {
   /** Everyone already in, joined or invited. */
   existingMemberIds: string[];
   ownerTier: string;
+  /** A group's scheduled capsule follows the group's limit. */
+  fromSchedule?: boolean;
+  group?: { member_limit: number | null; photo_limit: number | null } | null;
   onInvited: () => void;
   /** Open straight on the QR code. */
   initialQR?: boolean;
@@ -95,7 +98,7 @@ export default function InviteSheet(props: Props) {
 
 // Mounted by the Sheet only while it's up, so every opening starts clean.
 function Body({
-  capsuleId, title, isOwner, existingMemberIds, ownerTier, onInvited, allFriends, showQR, onShowQR, closeThen,
+  capsuleId, title, isOwner, existingMemberIds, ownerTier, fromSchedule, group, onInvited, allFriends, showQR, onShowQR, closeThen,
 }: Props & { allFriends: FriendProfile[] | null; showQR: boolean; onShowQR: () => void; closeThen: (run: () => void) => void }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
@@ -142,7 +145,12 @@ function Body({
 
   async function invite(userId: string) {
     // The member cap keys off the capsule OWNER's tier.
-    if (takenSpots(existingMemberIds, invitedIds) >= limitsForTier(ownerTier).membersPerCapsule) {
+    const limit = capsuleCap(
+      { from_schedule: fromSchedule, group, owner: { subscription_tier: ownerTier } }, 'membersPerCapsule',
+    );
+    if (limit && takenSpots(existingMemberIds, invitedIds) >= limit.cap) {
+      // Said on the sheet's own toast: no upgrade to offer.
+      if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return; }
       // The limit sheet is its own Modal: this one has to leave first.
       Keyboard.dismiss();
       closeThen(() => proGateHit({
@@ -168,7 +176,9 @@ function Body({
       role: 'contributor',
     });
     if (err) {
-      setError('Could not send invite. They may already be a member.');
+      setError(err.message?.includes('MEMBER_LIMIT_REACHED')
+        ? GROUP_FULL_MESSAGE
+        : 'Could not send invite. They may already be a member.');
     } else {
       setInvitedIds(prev => [...prev, userId]);
       setResults(prev => prev.filter(u => u.id !== userId));

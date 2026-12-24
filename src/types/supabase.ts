@@ -13,9 +13,13 @@
 // p_description/p_group_id; submitCapsule.ts also passes null through
 // p_contribution_start_at when no Start Date is set.
 //
+// EXCEPTION 3: the nullable columns group_join_preview, join_group,
+// group_next_occurrence and run_group_cycle return are hand-typed `| null`
+// (see supabase/migrations/20261224120000_groups_rework.sql).
+//
 // EXCEPTION 2: create_group_with_creator's Args (p_anchor_day,
 // p_anchor_day_of_month, p_anchor_hour, p_anchor_minute, p_anchor_month,
-// p_anchor_weekday, p_next_capsule_at, p_reminder_lead_hours) need the same
+// p_anchor_weekday, p_next_capsule_at, p_reminder_lead_hours, p_time_zone) need the same
 // `| null` hand-restored — same root cause (all DEFAULT NULL, no STRICT, see
 // supabase/migrations/20260718091000_create_group_with_creator.sql).
 // src/lib/groups.ts's createGroup() passes literal `null` through several of
@@ -148,6 +152,7 @@ export type Database = {
           cover_key: string | null
           created_at: string
           description: string | null
+          from_schedule: boolean
           group_id: string | null
           id: string
           live_activity_enabled: boolean
@@ -177,6 +182,7 @@ export type Database = {
           cover_key?: string | null
           created_at?: string
           description?: string | null
+          from_schedule?: boolean
           group_id?: string | null
           id?: string
           live_activity_enabled?: boolean
@@ -206,6 +212,7 @@ export type Database = {
           cover_key?: string | null
           created_at?: string
           description?: string | null
+          from_schedule?: boolean
           group_id?: string | null
           id?: string
           live_activity_enabled?: boolean
@@ -426,6 +433,49 @@ export type Database = {
           },
         ]
       }
+      group_removed_members: {
+        Row: {
+          group_id: string
+          removed_at: string
+          removed_by: string | null
+          user_id: string
+        }
+        Insert: {
+          group_id: string
+          removed_at?: string
+          removed_by?: string | null
+          user_id: string
+        }
+        Update: {
+          group_id?: string
+          removed_at?: string
+          removed_by?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_removed_members_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_removed_members_removed_by_fkey"
+            columns: ["removed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_removed_members_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       groups: {
         Row: {
           anchor_day: number | null
@@ -437,13 +487,18 @@ export type Database = {
           created_at: string
           created_by: string
           id: string
+          invite_code: string
           last_capsule_at: string | null
+          member_limit: number | null
           name: string
           next_capsule_at: string | null
           next_reminder_sent_at: string | null
+          owner_early_look: boolean
+          photo_limit: number | null
           recurrence_interval: string
           recurrence_paused_at: string | null
           reminder_lead_hours: number | null
+          time_zone: string | null
           unlock_duration_hours: number
         }
         Insert: {
@@ -456,13 +511,18 @@ export type Database = {
           created_at?: string
           created_by: string
           id?: string
+          invite_code?: string
           last_capsule_at?: string | null
+          member_limit?: number | null
           name: string
           next_capsule_at?: string | null
           next_reminder_sent_at?: string | null
+          owner_early_look?: boolean
+          photo_limit?: number | null
           recurrence_interval?: string
           recurrence_paused_at?: string | null
           reminder_lead_hours?: number | null
+          time_zone?: string | null
           unlock_duration_hours?: number
         }
         Update: {
@@ -475,13 +535,18 @@ export type Database = {
           created_at?: string
           created_by?: string
           id?: string
+          invite_code?: string
           last_capsule_at?: string | null
+          member_limit?: number | null
           name?: string
           next_capsule_at?: string | null
           next_reminder_sent_at?: string | null
+          owner_early_look?: boolean
+          photo_limit?: number | null
           recurrence_interval?: string
           recurrence_paused_at?: string | null
           reminder_lead_hours?: number | null
+          time_zone?: string | null
           unlock_duration_hours?: number
         }
         Relationships: [
@@ -991,6 +1056,7 @@ export type Database = {
           p_next_capsule_at?: string | null
           p_recurrence_interval: string
           p_reminder_lead_hours?: number | null
+          p_time_zone?: string | null
           p_unlock_duration_hours: number
         }
         Returns: string
@@ -1019,12 +1085,52 @@ export type Database = {
       get_my_capsule_ids: { Args: never; Returns: string[] }
       get_my_group_ids: { Args: never; Returns: string[] }
       get_report_digest_admin: { Args: never; Returns: string }
+      group_is_large: { Args: { p_group_id: string }; Returns: boolean }
+      group_join_preview: {
+        Args: { p_code: string }
+        Returns: {
+          already_member: boolean
+          current_capsule_id: string | null
+          early_look: boolean
+          group_id: string
+          has_last: boolean
+          is_full: boolean
+          member_count: number
+          name: string
+          opens_at: string | null
+          owner_name: string
+          recurrence_interval: string
+        }[]
+      }
+      group_next_occurrence: {
+        Args: { p_from: string; p_group_id: string }
+        Returns: string | null
+      }
+      is_early_look_owner: { Args: { p_capsule_id: string }; Returns: boolean }
       is_group_creator: { Args: { p_group_id: string }; Returns: boolean }
+      join_group: {
+        Args: { p_code: string }
+        Returns: {
+          capsule_id: string | null
+          group_id: string | null
+          status: string
+        }[]
+      }
       my_capsule_media_count: { Args: { p_capsule_id: string }; Returns: number }
       my_account_storage_keys: {
         Args: { p_delete_contributions?: boolean }
         Returns: string[]
       }
+      remove_group_person: {
+        Args: { p_group_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      remove_group_photo: {
+        Args: { p_media_id: string }
+        Returns: undefined
+      }
+      reset_group_invite_code: { Args: { p_group_id: string }; Returns: string }
+      run_group_cycle: { Args: { p_group_id: string }; Returns: string | null }
       set_capsule_archived: {
         Args: { p_archived: boolean; p_capsule_id: string }
         Returns: undefined
