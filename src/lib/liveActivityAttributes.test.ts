@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// CapsuleActivityAttributes must be ONE type compiled into both the app target
-// and the widget extension. It's a symlink, but if any tooling replaces it
-// with a copy, the two can drift and ActivityKit silently stops matching the
-// activity type at runtime. Compare contents, which holds either way.
-const canonical = readFileSync('modules/expo-live-activity/ios/CapsuleActivityAttributes.swift', 'utf8');
-const target = readFileSync('targets/liveactivity/CapsuleActivityAttributes.swift', 'utf8');
+// Swift shared by app and widget extension must be ONE source compiled into
+// both targets. It's a symlink, but if any tooling replaces it with a copy, the
+// two can drift: ActivityKit silently stops matching the activity type, or the
+// widgets stop decoding what the app writes. Compare contents, which holds
+// either way.
+for (const file of ['CapsuleActivityAttributes.swift', 'CapsuleWidgetData.swift']) {
+  const canonical = readFileSync(`modules/expo-live-activity/ios/${file}`, 'utf8');
+  const target = readFileSync(`targets/liveactivity/${file}`, 'utf8');
 
-assert.equal(
-  target,
-  canonical,
-  'targets/liveactivity/CapsuleActivityAttributes.swift has drifted from the canonical copy in modules/expo-live-activity/ios/ — re-create the symlink.'
-);
+  assert.equal(
+    target,
+    canonical,
+    `targets/liveactivity/${file} has drifted from the canonical copy in modules/expo-live-activity/ios/ — re-create the symlink.`
+  );
+}
 
 console.log('liveActivityAttributes drift guard passed');

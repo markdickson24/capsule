@@ -292,6 +292,8 @@ const covers = useCapsuleCovers(rows);
 
 The owner's cover wins (hidden if the owner is blocked). An opened capsule without one uses its newest photo; a locked one never does. People who haven't joined can't sign a cover, so they get the gradient.
 
+The widgets and Live Activity can't sign URLs, so the app copies the same choice into the App Group as downsampled JPEGs (`src/lib/sharedCovers.ts`; see [live-activity](live-activity.md)).
+
 ---
 
 ## Skeleton Loaders (`src/components/Skeleton.tsx`)

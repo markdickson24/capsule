@@ -2,276 +2,361 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-// Hex -> Color. The activity carries the viewer's accent color as a hex
-// string, so the card matches the app they themed.
-//
-// Deliberately NOT named `accentColor` — `View` has a deprecated instance
-// method `accentColor(_ accentColor: Color?) -> some View`, and inside any
-// type conforming to `View`, Swift's unqualified name lookup finds that
-// member first and stops looking, even though it doesn't type-check for a
-// `String` argument. That shadowing silently breaks this helper at every
-// call site inside a `View` body. Keep this name (or another that can't
-// collide with `View`/`Widget`/`WidgetConfiguration` members) — don't rename
-// it back to `accentColor`.
-@available(iOS 16.2, *)
-private func colorFromHex(_ hex: String) -> Color {
-  var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-  if s.hasPrefix("#") { s.removeFirst() }
-  guard s.count == 6, let v = UInt32(s, radix: 16) else {
-    return Color(red: 0.99, green: 0.42, blue: 0.36) // brand #FC6A5B fallback
-  }
-  return Color(
-    red: Double((v >> 16) & 0xFF) / 255,
-    green: Double((v >> 8) & 0xFF) / 255,
-    blue: Double(v & 0xFF) / 255
-  )
-}
+// The views take a LiveActivityModel rather than the ActivityViewContext, so
+// every state can be rendered from fixtures.
 
-// Countdown display that stays inside the space the Dynamic Island and lock
-// screen actually give it.
-//
-// `Text(timerInterval:)` renders elapsed-style HH:MM:SS with no day rollover, so
-// a month-long window reads "742:55:38" and clips. Capsule windows are usually
-// weeks or months, so hours-since-epoch is both unreadable and the common case.
-//
-// Above a day, show whole days — that's the granularity anyone actually acts on
-// when a capsule locks in a month. Under a day, hand back to the ticking timer,
-// where seconds genuinely matter and HH:MM:SS comfortably fits.
-//
-// The day count is computed at render rather than self-updating. That's fine at
-// this granularity: iOS ends a Live Activity after ~8h and the reconcile pass
-// re-starts it, and update() runs on every foreground — so it re-renders far
-// more often than once a day. Under 24h it switches to a self-ticking timer, so
-// the precision that matters is never stale.
 @available(iOS 16.2, *)
-@ViewBuilder
-private func countdownLabel(
-  windowStart: Date,
-  deadline: Date
-) -> some View {
-  let remaining = deadline.timeIntervalSinceNow
-  if remaining > 86_400 {
-    // ceil so "1d left" covers the final 24h rather than showing "0d".
-    Text("\(Int(ceil(remaining / 86_400)))d left")
-  } else {
-    // Range stays windowStart...deadline, never Date()...deadline — a live
-    // lower bound traps the extension the moment the deadline passes.
-    Text(timerInterval: windowStart...deadline, countsDown: true)
-      .monospacedDigit()
+extension LiveActivityModel {
+  init(
+    attributes: CapsuleActivityAttributes,
+    state: CapsuleActivityAttributes.ContentState,
+    now: Date = Date()
+  ) {
+    self.init(
+      capsuleId: attributes.capsuleId,
+      title: attributes.title,
+      accentHex: attributes.accentHex,
+      windowStart: attributes.windowStart,
+      deadline: state.deadline ?? attributes.deadline,
+      gradient: attributes.gradient,
+      photoCount: state.photoCount,
+      memberCount: state.memberCount,
+      coverFile: state.coverFile,
+      openMode: state.openMode,
+      opensAt: state.opensAt,
+      canAdd: state.canAdd ?? true,
+      now: now
+    )
   }
 }
 
-// The "N photos · M members" line, shared by the lock-screen and Dynamic Island
-// expanded presentations so the two can't drift apart — they previously carried
-// the same interpolation twice, where changing one and missing the other would
-// leave the surfaces disagreeing.
-//
-// `memberCount` is joined members (capsule_members with joined_at set, pending
-// invites excluded). It used to read "M here", which collides with this app's
-// proximity check-in vocabulary, where "here" means physically present
-// ("We're here — check in", "N of M here" in CheckInCard) — a different meaning
-// for the same word in the same product.
-//
-// Not named `label`/`title`/anything matching a SwiftUI View member: a
-// file-scope helper here once had to be renamed from `accentColor` to
-// `colorFromHex` because `View.accentColor(_:)` shadowed it inside the View
-// conformance.
-private func countsLabel(photoCount: Int, memberCount: Int) -> String {
-  let photos = "\(photoCount) photo\(photoCount == 1 ? "" : "s")"
-  let members = "\(memberCount) member\(memberCount == 1 ? "" : "s")"
-  return "\(photos) · \(members)"
-}
+private let ink = colorFromHex("#0A0A0A")
+private let readyGreen = colorFromHex("#30D158")
 
-@available(iOS 16.2, *)
-struct CapsuleLiveActivityView: View {
-  let context: ActivityViewContext<CapsuleActivityAttributes>
-
-  private var accent: Color { colorFromHex(context.attributes.accentHex) }
-  private var deepLink: URL {
-    URL(string: "capsule://capsule/\(context.attributes.capsuleId)")!
-  }
-  private var cameraLink: URL {
-    URL(string: "capsule://capsule/\(context.attributes.capsuleId)/camera")!
-  }
+private struct TimeLabel: View {
+  let time: LiveActivityModel.TimeText
 
   var body: some View {
-    HStack(alignment: .top, spacing: 12) {
-      VStack(alignment: .leading, spacing: 6) {
-        Text(context.attributes.title)
-          .font(.headline)
-          .foregroundStyle(.white)
-          .lineLimit(2)
+    switch time {
+    case .words(let words):
+      Text(words)
+    case .timer(let range):
+      Text(timerInterval: range, countsDown: true).monospacedDigit()
+    }
+  }
+}
 
-        // The system ticks this on-device with no updates from the app, which
-        // is what lets the whole feature work with no server component.
-        //
-        // Range must be windowStart...deadline, NOT Date()...deadline: Swift's
-        // `...` preconditions lowerBound <= upperBound and TRAPS otherwise.
-        // ActivityKit re-invokes this view at exactly staleDate == deadline,
-        // the moment Date() >= deadline — so a live `Date()` lower bound
-        // crashes the widget extension at the end of every window, the most
-        // visible moment the feature has. windowStart < deadline is guaranteed
-        // by desiredActivities (only starts when windowStart <= now < deadline),
-        // and a past lower bound is the Apple-sanctioned pattern: countsDown
-        // counts down to upperBound regardless of where the interval began.
-        HStack(spacing: 4) {
-          Image(systemName: "clock")
-          countdownLabel(
-            windowStart: context.attributes.windowStart,
-            deadline: context.attributes.deadline
-          )
-        }
-        .font(.subheadline)
-        .foregroundStyle(.white.opacity(0.85))
+// MARK: - Lock screen
 
-        ProgressView(
-          timerInterval: context.attributes.windowStart...context.attributes.deadline,
-          countsDown: false
-        ) {
+struct CapsuleLiveActivityView: View {
+  let model: LiveActivityModel
+
+  var body: some View {
+    HStack(spacing: 0) {
+      info
+        .frame(maxWidth: model.action == nil ? .infinity : 250, alignment: .leading)
+      if let action = model.action {
+        Spacer(minLength: 8)
+        button(action)
+      }
+    }
+    .frame(height: 120)
+    .padding(16)
+    .background { backdrop }
+    .widgetURL(CapsuleLink.capsule(model.capsuleId))
+  }
+
+  private var info: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 6) {
+        CapsuleIcon(.logo, size: 18)
+        Text(model.title)
+          .font(.system(size: 15, weight: .semibold))
+          .tracking(-0.15)
+          .lineLimit(1)
+      }
+      .frame(height: 18)
+      Spacer(minLength: 0)
+      TimeLabel(time: model.headline)
+        .font(.system(size: 38, weight: .heavy))
+        .tracking(-1.5)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .multilineTextAlignment(.leading)
+        .frame(height: 44)
+      Text(model.line2())
+        .font(.system(size: 14, weight: .medium))
+        .tracking(-0.14)
+        .foregroundStyle(.white.opacity(0.75))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+      Spacer(minLength: 0)
+      progress
+    }
+    .foregroundStyle(.white)
+    .accessibilityElement(children: .combine)
+  }
+
+  private var progress: some View {
+    Group {
+      if model.bar == .running, let range = model.progressRange {
+        // The system advances this with no updates from the app.
+        ProgressView(timerInterval: range, countsDown: false) {
           EmptyView()
         } currentValueLabel: {
           EmptyView()
         }
-        .tint(accent)
+        .progressViewStyle(.linear)
         .labelsHidden()
-
-        Text(countsLabel(photoCount: context.state.photoCount, memberCount: context.state.memberCount))
-          .font(.caption)
-          .foregroundStyle(.white.opacity(0.6))
+        .tint(.white)
+        .background(Color.white.opacity(0.3))
+      } else {
+        Rectangle()
+          .fill(
+            model.bar == .ready
+              ? readyGreen
+              : Color.white.opacity(model.bar == .closed ? 1 : 0.3))
       }
-
-      Spacer(minLength: 0)
-
-      // Link (not Button/AppIntent) — the whole point is to open the camera in
-      // the app, and Link needs no AppIntent target wiring.
-      Link(destination: cameraLink) {
-        Image(systemName: "camera.fill")
-          .font(.system(size: 20, weight: .semibold))
-          .foregroundStyle(.white)
-          .frame(width: 52, height: 40)
-          .background(accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-      }
-      .accessibilityLabel("Add a photo")
     }
-    .padding(16)
-    .activityBackgroundTint(Color.black.opacity(0.55))
-    .activitySystemActionForegroundColor(.white)
-    .widgetURL(deepLink)
+    .frame(height: 4)
+    .clipShape(RoundedRectangle(cornerRadius: 2))
+    .accessibilityHidden(true)
+  }
+
+  private func button(_ action: LiveActivityModel.Action) -> some View {
+    let adds = action == .add
+    return Link(destination: adds ? CapsuleLink.camera(model.capsuleId) : CapsuleLink.capsule(model.capsuleId)) {
+      VStack(spacing: 6) {
+        CapsuleIcon(adds ? .camera : .open, size: 27)
+          .foregroundStyle(ink)
+          .frame(width: 60, height: 60)
+          .background(Color.white, in: Circle())
+        Text(adds ? "Add" : "Open")
+          .font(.system(size: 13, weight: .semibold))
+          .tracking(-0.13)
+          .foregroundStyle(.white)
+      }
+    }
+    .accessibilityLabel(adds ? "Add a photo" : "Open capsule")
+  }
+
+  private var backdrop: some View {
+    GeometryReader { geo in
+      ZStack {
+        // Scale 2: at 3 the card's image is past what ActivityKit will draw.
+        CoverImage(
+          file: model.coverFile, gradient: model.gradient, size: geo.size,
+          cssAngle: 157.72, scale: 2)
+        if CoverImage.exists(model.coverFile) {
+          LinearGradient(
+            stops: [
+              .init(color: .black.opacity(0.82), location: 0),
+              .init(color: .black.opacity(0.6), location: 0.55),
+              .init(color: .black.opacity(0.5), location: 1),
+            ],
+            startPoint: .leading, endPoint: .trailing)
+        } else {
+          LinearGradient(
+            colors: [.black.opacity(0.25), .black.opacity(0.05)],
+            startPoint: .leading, endPoint: .trailing)
+        }
+      }
+    }
+    .accessibilityHidden(true)
   }
 }
+
+// MARK: - Dynamic Island
+
+/// The cover inside a ring that fills as the deadline nears (compact, minimal).
+struct IslandRingView: View {
+  let model: LiveActivityModel
+  var size: CGFloat = 26
+  var coverSize: CGFloat = 18
+
+  var body: some View {
+    let accent = colorFromHex(model.accentHex)
+    ZStack {
+      if model.bar == .running, let range = model.progressRange {
+        ProgressView(timerInterval: range, countsDown: false) {
+          EmptyView()
+        } currentValueLabel: {
+          EmptyView()
+        }
+        .progressViewStyle(.circular)
+        .labelsHidden()
+        .tint(accent)
+      } else {
+        Circle()
+          .strokeBorder(accent.opacity(model.bar == .running ? 0.3 : 1), lineWidth: 2.5)
+      }
+      CoverImage(
+        file: model.coverFile, gradient: model.gradient,
+        size: CGSize(width: coverSize, height: coverSize))
+        .clipShape(Circle())
+    }
+    .frame(width: size, height: size)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(model.title), \(model.spokenTime)")
+  }
+}
+
+struct IslandCompactTimeView: View {
+  let model: LiveActivityModel
+
+  var body: some View {
+    text
+      .font(.system(size: 14, weight: .semibold))
+      .tracking(-0.14)
+      .foregroundStyle(colorFromHex(model.accentHex))
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+  }
+
+  // A timer text takes all the width it is offered, so it gets a cap; words
+  // keep their own width.
+  @ViewBuilder
+  private var text: some View {
+    if case .timer = model.islandTime {
+      TimeLabel(time: model.islandTime)
+        .multilineTextAlignment(.trailing)
+        .frame(maxWidth: 58, alignment: .trailing)
+    } else {
+      TimeLabel(time: model.islandTime)
+    }
+  }
+}
+
+struct IslandTileView: View {
+  let model: LiveActivityModel
+
+  var body: some View {
+    CoverImage(
+      file: model.coverFile, gradient: model.gradient,
+      size: CGSize(width: 52, height: 52))
+      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+  }
+}
+
+struct IslandTitleView: View {
+  let model: LiveActivityModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(model.title)
+        .font(.system(size: 15, weight: .bold))
+        .foregroundStyle(.white)
+      if !model.islandCounts.isEmpty {
+        Text(model.islandCounts)
+          .font(.system(size: 13))
+          .foregroundStyle(.white.opacity(0.75))
+      }
+    }
+    .tracking(-0.14)
+    .lineLimit(1)
+    .minimumScaleFactor(0.8)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+struct IslandTimeView: View {
+  let model: LiveActivityModel
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: 0) {
+      TimeLabel(time: model.islandTime)
+        .font(.system(size: 19, weight: .heavy))
+        .tracking(-0.57)
+        .foregroundStyle(colorFromHex(model.accentHex))
+        .multilineTextAlignment(.trailing)
+        .frame(height: 22)
+      if let caption = model.islandCaption {
+        Text(caption)
+          .font(.system(size: 12, weight: .medium))
+          .tracking(-0.12)
+          .foregroundStyle(.white.opacity(0.75))
+      }
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+    .frame(maxWidth: 80, alignment: .trailing)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+struct IslandButtonView: View {
+  let model: LiveActivityModel
+
+  private var content: (icon: CapsuleIcon.Kind, words: String, spoken: String, url: URL) {
+    switch model.action {
+    case .add:
+      return (.camera, "Add photos", "Add a photo", CapsuleLink.camera(model.capsuleId))
+    case .open:
+      return (.open, "Open", "Open capsule", CapsuleLink.capsule(model.capsuleId))
+    case nil:
+      return (.logo, "View capsule", "Open capsule", CapsuleLink.capsule(model.capsuleId))
+    }
+  }
+
+  var body: some View {
+    let content = content
+    Link(destination: content.url) {
+      HStack(spacing: 8) {
+        CapsuleIcon(content.icon, size: 18)
+        Text(content.words)
+          .font(.system(size: 16, weight: .semibold))
+          .tracking(-0.16)
+      }
+      .foregroundStyle(ink)
+      .frame(maxWidth: .infinity)
+      .frame(height: 44)
+      .background(Color.white, in: Capsule())
+    }
+    .accessibilityLabel(content.spoken)
+  }
+}
+
+// MARK: - Widget
 
 @available(iOS 16.2, *)
 struct CapsuleLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: CapsuleActivityAttributes.self) { context in
-      CapsuleLiveActivityView(context: context)
+      CapsuleLiveActivityView(model: LiveActivityModel(attributes: context.attributes, state: context.state))
+        .activityBackgroundTint(ink)
+        .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
-      DynamicIsland {
+      let model = LiveActivityModel(attributes: context.attributes, state: context.state)
+      return DynamicIsland {
+        // The title sits in the centre region, under the camera: nothing can be
+        // drawn behind it, and a full-width row below it would not fit 160 pt.
         DynamicIslandExpandedRegion(.leading) {
-          // Leading/trailing regions sit either side of the camera notch and
-          // are narrow — an icon plus one short word is the practical ceiling.
-          Label {
-            Text("Sealed").font(.caption2)
-          } icon: {
-            Image(systemName: "lock.fill")
-          }
-          .foregroundStyle(colorFromHex(context.attributes.accentHex))
-          // Expanded regions run to the pill's outer edge, and the rounded
-          // corners cut into that last few points — content sitting flush was
-          // clipping. Inset all three regions so nothing rides the curve.
-          .padding(.leading, 8)
-          .accessibilityLabel("Capsule locked")
-        }
-        DynamicIslandExpandedRegion(.trailing) {
-          // The countdown was previously absent from the expanded layout
-          // entirely — it existed only in compactTrailing and on the lock
-          // screen, so expanding (the deliberate "tell me more" gesture) showed
-          // strictly less information than the collapsed pill it came from.
-          countdownLabel(
-            windowStart: context.attributes.windowStart,
-            deadline: context.attributes.deadline
-          )
-          .font(.caption)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-          .multilineTextAlignment(.trailing)
-          .foregroundStyle(.white)
-          .padding(.trailing, 8)
-          .accessibilityLabel("Time left to add photos")
+          IslandTileView(model: model)
+            .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(context.attributes.title)
-            .font(.headline)
-            .lineLimit(1)
-            // Capsule titles are user-supplied and the centre region is narrow;
-            // shrink a little before truncating.
-            .minimumScaleFactor(0.75)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 4)
+          IslandTitleView(model: model)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        }
+        DynamicIslandExpandedRegion(.trailing) {
+          IslandTimeView(model: model)
+            .frame(height: 52)
+            .padding(.trailing, 4)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 8) {
-            ProgressView(
-              timerInterval: context.attributes.windowStart...context.attributes.deadline,
-              countsDown: false
-            ) { EmptyView() } currentValueLabel: { EmptyView() }
-            .tint(colorFromHex(context.attributes.accentHex))
-            .labelsHidden()
-
-            // The bottom region was a bare full-width bar. Near the start of a
-            // window it sits at ~0%, so it read as an empty divider rather than
-            // progress. Pairing it with the counts and a real action gives the
-            // region a reason to exist.
-            HStack(spacing: 8) {
-              Text(countsLabel(photoCount: context.state.photoCount, memberCount: context.state.memberCount))
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.7))
-                .lineLimit(1)
-
-              Spacer(minLength: 0)
-
-              Link(destination: URL(string: "capsule://capsule/\(context.attributes.capsuleId)/camera")!) {
-                Label("Add", systemImage: "camera.fill")
-                  .font(.caption.weight(.semibold))
-                  .foregroundStyle(.white)
-                  .padding(.horizontal, 12)
-                  .padding(.vertical, 6)
-                  .background(
-                    colorFromHex(context.attributes.accentHex),
-                    in: Capsule()
-                  )
-              }
-              .accessibilityLabel("Add a photo")
-            }
-          }
-          .padding(.horizontal, 6)
+          IslandButtonView(model: model)
+            .padding(.horizontal, 4)
+            .padding(.top, 4)
         }
       } compactLeading: {
-        Image(systemName: "lock.fill")
-          .foregroundStyle(colorFromHex(context.attributes.accentHex))
-          .accessibilityLabel("Capsule locked")
+        IslandRingView(model: model)
       } compactTrailing: {
-        // Was Text(timerInterval:) in a 44pt frame. That renders elapsed-style
-        // HH:MM:SS, so a month-long window becomes "743:21:05" and either
-        // truncates or blows the compact region's width. A ring carries the
-        // same information at any window length, never overflows, and still
-        // advances on-device with no updates from the app. The precise
-        // countdown lives in the expanded and lock-screen layouts, which have
-        // room for it.
-        ProgressView(
-          timerInterval: context.attributes.windowStart...context.attributes.deadline,
-          countsDown: false
-        ) { EmptyView() } currentValueLabel: { EmptyView() }
-        .progressViewStyle(.circular)
-        .tint(colorFromHex(context.attributes.accentHex))
-        .labelsHidden()
-        .accessibilityLabel("Time left to add photos")
+        IslandCompactTimeView(model: model)
       } minimal: {
-        Image(systemName: "lock.fill")
-          .foregroundStyle(colorFromHex(context.attributes.accentHex))
-          .accessibilityLabel("Capsule locked")
+        IslandRingView(model: model, size: 27, coverSize: 19)
       }
-      .widgetURL(URL(string: "capsule://capsule/\(context.attributes.capsuleId)")!)
+      .keylineTint(colorFromHex(model.accentHex))
+      .widgetURL(CapsuleLink.capsule(model.capsuleId))
     }
   }
 }
@@ -279,8 +364,8 @@ struct CapsuleLiveActivity: Widget {
 @main
 struct CapsuleLiveActivityBundle: WidgetBundle {
   var body: some Widget {
-    if #available(iOS 16.2, *) {
-      CapsuleLiveActivity()
-    }
+    CapsuleLiveActivity()
+    CapsuleCountdownWidget()
+    CapsuleAddPhotoWidget()
   }
 }

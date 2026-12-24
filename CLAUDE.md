@@ -55,7 +55,7 @@ Supabase project: `ezxxvvmesegegkdeniri`. Bundle ID `com.markdickson.capsule`. i
 | [awards](docs/architecture/awards.md) | Superlatives lifecycle, voting RLS, finalize, default awards |
 | [groups](docs/architecture/groups.md) | Groups, recurrence anchors, group cron, ownership transfer |
 | [social](docs/architecture/social.md) | Friends, report + block |
-| [live-activity](docs/architecture/live-activity.md) | iOS Live Activity countdown |
+| [live-activity](docs/architecture/live-activity.md) | iOS Live Activity countdown and widgets |
 | [monetization](docs/architecture/monetization.md) | RevenueCat client + webhook, entitlements, tier gates, export, App Store IAP setup |
 | [ui-and-theme](docs/architecture/ui-and-theme.md) | Design tokens, theme/accent, layout gotchas, onboarding, tour, settings, shared components, retry pattern |
 | [infrastructure](docs/architecture/infrastructure.md) | Utilities, cache, Sentry, native patches, environment variables, builds |
@@ -100,7 +100,8 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 - The native SecureStore adapter must keep `keychainAccessible: AFTER_FIRST_UNLOCK`.
 - Route `capsule://` URLs only through `parseDeepLink` (`src/lib/deepLinkRoute.ts`). Don't use the global `URL` class (RN polyfill breaks custom schemes). Don't add a `linking` prop to `NavigationContainer`.
 - A deep link or the join web page never writes membership on its own — it goes through the `JoinCapsuleConfirm` sheet.
-- Module-level state (caches, queues, stashes) must be bound to a user id and cleared on sign-out.
+- Module-level state (caches, queues, stashes) must be bound to a user id and cleared on sign-out; so must data in the App Group (widgets).
+- Outside the app (widgets, Live Activity), never show a `proximity`/`both` capsule as open unless its status is `unlocked`, and never read a `proximity` `unlock_at` ([live-activity](docs/architecture/live-activity.md)).
 
 ### Media and uploads ([storage-and-media](docs/architecture/storage-and-media.md))
 - All uploads go through `uploadQueue` (`src/lib/uploadQueue.ts`). Native: `FileSystem.uploadAsync` with both `Authorization` and `apikey` headers.

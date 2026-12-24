@@ -77,6 +77,8 @@ import SheetRow, { SheetDivider } from '../../components/capsule/SheetRow';
 import { useAfterClose } from '../../components/capsule/SheetAfterClose';
 import { Camera, ChevronLeft, Close, ImageIcon, More, Sparkle, Users } from '../../components/capsule/CapsuleIcons';
 import { isLiveActivitySupported, startLiveActivity, endLiveActivity } from '../../../modules/expo-live-activity';
+import { liveActivityStartConfig, planActivity, type DesiredActivity, type LiveActivityCapsuleRow } from '../../lib/liveActivityPlan';
+import { sharedOwnerCover } from '../../lib/sharedCovers';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'CapsuleDetail'>;
 
@@ -665,14 +667,25 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     : false;
   const canUpload = !!capsule && !notStartedYet && (isOwner || (myRole === 'contributor' && !contributionLocked));
 
-  // The capsule is "live" exactly when it's inside its contribution window —
-  // the same window the Live Activity itself runs for.
-  const deadlineRaw = capsule?.contribution_lock_at ?? capsule?.unlock_at;
-  const liveActivityWindowOpen =
-    !!capsule && !notStartedYet && !opened && !!deadlineRaw && new Date(deadlineRaw) > new Date();
-  const liveActivityShown = isLiveActivitySupported() && liveActivityWindowOpen;
+  // The toggle shows exactly when the sync would run a card (a proximity
+  // capsule without a lock date has no deadline, so none; nor has one I archived).
+  const liveActivity = capsule && isJoined && !myMember?.archived_at
+    ? planActivity({ ...capsule, role: myRole, live_activity_override: null } as unknown as LiveActivityCapsuleRow, new Date())
+    : null;
+  const liveActivityShown = isLiveActivitySupported() && !!liveActivity;
   const liveActivityOn =
     myMember?.live_activity_override ?? (capsule as any)?.live_activity_enabled ?? false;
+
+  async function startCard(activity: DesiredActivity, generation: number) {
+    const coverFile = await sharedOwnerCover(currentUserId, activity);
+    // Switched off again while the cover was downloading.
+    if (liveActivityGenRef.current !== generation) return;
+    await startLiveActivity(liveActivityStartConfig(
+      activity,
+      { photoCount: mediaCount, memberCount: joinedCount, coverFile },
+      accentColor,
+    ));
+  }
 
   // Writes the caller's own per-member override. This is the single choke
   // point for the setting, so a tier gate could later be added here alone.
@@ -692,24 +705,16 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
       );
     }
 
-    // Turning it on should show the card now. Fire-and-forget, same as OFF.
-    if (next) {
-      startLiveActivity({
-        capsuleId,
-        title: capsule.title,
-        accentHex: accentColor,
-        windowStartMs: new Date(capsule.contribution_start_at ?? (capsule as any).created_at).getTime(),
-        deadlineMs: new Date(deadlineRaw!).getTime(),
-        photoCount: mediaCount,
-        memberCount: joinedCount,
-      }).catch(err =>
-        reportError(err, { where: 'CapsuleDetail.startLiveActivity' })
-      );
-    }
-
     // Snapshot the write generation: a superseded write's result must not
     // clobber the newer intent. Mirrors uploadQueue.ts's cacheGeneration.
     const myGeneration = ++liveActivityGenRef.current;
+
+    // Turning it on should show the card now. Fire-and-forget, same as OFF.
+    if (next && liveActivity) {
+      startCard(liveActivity, myGeneration).catch(err =>
+        reportError(err, { where: 'CapsuleDetail.startLiveActivity' })
+      );
+    }
 
     const { error } = await supabase
       .from('capsule_members')

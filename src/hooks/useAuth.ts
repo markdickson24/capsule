@@ -7,8 +7,10 @@ import { cache } from '../lib/cache';
 import { blockStore } from '../lib/blocks';
 import { pendingJoinStash } from '../lib/pendingJoinStash';
 import { shareIntentStash } from '../lib/shareIntentStash';
-import { setSentryUser } from '../lib/sentry';
+import { setSentryUser, reportError } from '../lib/sentry';
 import { uploadQueue } from '../lib/uploadQueue';
+import { resetSharedCovers } from '../lib/sharedCovers';
+import { clearWidgetStore } from '../../modules/expo-live-activity/widgetStore';
 import { resetCachedFetchState } from './useCachedFetch';
 
 export function useAuth() {
@@ -19,12 +21,16 @@ export function useAuth() {
   const initial = sessionStore.get();
   const [session, setSession] = useState<Session | null>(initial);
   const [loading, setLoading] = useState(Platform.OS !== 'web');
+  // False while "no session" may only mean "not restored yet": `loading` also
+  // ends on a timeout. Gates what would wipe widgets and Live Activities.
+  const [sessionKnown, setSessionKnown] = useState(initial !== null);
 
   useEffect(() => {
     let settled = Platform.OS === 'web';
     const settle = (s: Session | null) => {
       sessionStore.set(s);
       setSession(s);
+      if (s) setSessionKnown(true);
       // Attach the user (id only) to Sentry so events are grouped per user;
       // cleared to null on sign-out. Runs on every real session update.
       setSentryUser(s?.user.id ?? null);
@@ -54,7 +60,11 @@ export function useAuth() {
     const timeout = setTimeout(settleLoadingOnly, 1500);
 
     supabase.auth.getSession()
-      .then(({ data: { session } }) => settle(session))
+      .then(({ data: { session }, error }) => {
+        settle(session);
+        // An error (offline with an expired token) is not "signed out".
+        if (!error) setSessionKnown(true);
+      })
       .catch(() => settle(sessionStore.get()));
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -64,6 +74,7 @@ export function useAuth() {
         if (session) blockStore.refresh();
       }
       if (event === 'SIGNED_OUT') {
+        setSessionKnown(true);
         cache.clear();
         blockStore.clear();
         // A shared/handed-off device: don't let the next signed-in user drain
@@ -82,6 +93,9 @@ export function useAuth() {
         // next user has already signed in.
         uploadQueue.reset();
         resetCachedFetchState();
+        // The widgets show capsule titles and covers outside the app.
+        resetSharedCovers();
+        clearWidgetStore().catch(err => reportError(err, { where: 'useAuth.clearWidgetStore' }));
         // If the user didn't trigger this (Sign Out button / account deletion),
         // mark the boot so WelcomeScreen can show a "session expired" banner.
         if (!sessionStore.consumeIntentionalSignOut()) {
@@ -96,5 +110,5 @@ export function useAuth() {
     };
   }, []);
 
-  return { session, loading };
+  return { session, loading, sessionKnown };
 }

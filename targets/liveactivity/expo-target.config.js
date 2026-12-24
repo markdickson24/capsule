@@ -8,4 +8,9 @@ module.exports = () => ({
   bundleIdentifier: '.liveactivity',
   frameworks: ['SwiftUI', 'ActivityKit', 'WidgetKit'],
   deploymentTarget: '16.2',
+  // The widgets read what the app writes here. It is the group
+  // expo-share-intent already gives the main app.
+  entitlements: {
+    'com.apple.security.application-groups': ['group.com.markdickson.capsule'],
+  },
 });

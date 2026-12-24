@@ -1,5 +1,6 @@
 import ActivityKit
 import ExpoModulesCore
+import Foundation
 
 struct LiveActivityStartConfig: Record {
   @Field var capsuleId: String = ""
@@ -9,8 +10,28 @@ struct LiveActivityStartConfig: Record {
   /// the Swift side entirely.
   @Field var windowStartMs: Double = 0
   @Field var deadlineMs: Double = 0
-  @Field var photoCount: Int = 0
-  @Field var memberCount: Int = 0
+  @Field var photoCount: Int?
+  @Field var memberCount: Int?
+  @Field var coverFile: String?
+  @Field var openMode: String?
+  @Field var opensAtMs: Double?
+  @Field var canAdd: Bool = true
+  @Field var gradient: [String] = []
+}
+
+struct LiveActivityStateConfig: Record {
+  /// A null count keeps the number already on the card.
+  @Field var photoCount: Int?
+  @Field var memberCount: Int?
+  @Field var coverFile: String?
+  @Field var openMode: String?
+  @Field var opensAtMs: Double?
+  @Field var canAdd: Bool = true
+  @Field var deadlineMs: Double = 0
+}
+
+private func date(epochMs: Double) -> Date {
+  Date(timeIntervalSince1970: epochMs / 1000)
 }
 
 public class ExpoLiveActivityModule: Module {
@@ -42,23 +63,30 @@ public class ExpoLiveActivityModule: Module {
       // otherwise crash the widget extension on its very first render.
       guard config.windowStartMs < config.deadlineMs else { return nil }
 
-      let deadline = Date(timeIntervalSince1970: config.deadlineMs / 1000)
+      let deadline = date(epochMs: config.deadlineMs)
       let attributes = CapsuleActivityAttributes(
         capsuleId: config.capsuleId,
         title: config.title,
         accentHex: config.accentHex,
-        windowStart: Date(timeIntervalSince1970: config.windowStartMs / 1000),
-        deadline: deadline
+        windowStart: date(epochMs: config.windowStartMs),
+        deadline: deadline,
+        gradient: config.gradient
       )
       let state = CapsuleActivityAttributes.ContentState(
-        photoCount: config.photoCount,
-        memberCount: config.memberCount
+        photoCount: config.photoCount ?? 0,
+        memberCount: config.memberCount ?? 0,
+        coverFile: config.coverFile,
+        openMode: config.openMode,
+        opensAt: config.opensAtMs.map { date(epochMs: $0) },
+        canAdd: config.canAdd
       )
 
-      // staleDate = the deadline: iOS marks the activity stale and dismisses
-      // it on its own, so a device that never opens the app again still ends
-      // up clean. This is what makes the no-server design work.
-      let content = ActivityContent(state: state, staleDate: deadline)
+      // staleDate only makes iOS re-render the card as stale when its text is
+      // due to change. It does not remove it; the next reconcile pass does.
+      let content = ActivityContent(
+        state: state,
+        staleDate: CapsuleTime.liveActivityStaleDate(deadline: deadline, now: Date())
+      )
 
       let activity = try Activity.request(
         attributes: attributes,
@@ -68,17 +96,30 @@ public class ExpoLiveActivityModule: Module {
       return activity.id
     }
 
-    AsyncFunction("update") { (capsuleId: String, photoCount: Int, memberCount: Int) in
+    AsyncFunction("update") { (capsuleId: String, config: LiveActivityStateConfig) in
       guard #available(iOS 16.2, *) else { return }
       guard let activity = Self.findActivity(capsuleId: capsuleId) else { return }
+      let current = activity.content.state
+
+      // A deadline at or before windowStart would trap the widget's
+      // windowStart...deadline range, so keep what the card already has.
+      let requested = date(epochMs: config.deadlineMs)
+      let override = requested > activity.attributes.windowStart ? requested : current.deadline
 
       let state = CapsuleActivityAttributes.ContentState(
-        photoCount: photoCount,
-        memberCount: memberCount
+        photoCount: config.photoCount ?? current.photoCount,
+        memberCount: config.memberCount ?? current.memberCount,
+        coverFile: config.coverFile,
+        openMode: config.openMode,
+        opensAt: config.opensAtMs.map { date(epochMs: $0) },
+        canAdd: config.canAdd,
+        deadline: override
       )
-      await activity.update(
-        ActivityContent(state: state, staleDate: activity.attributes.deadline)
+      let staleDate = CapsuleTime.liveActivityStaleDate(
+        deadline: override ?? activity.attributes.deadline,
+        now: Date()
       )
+      await activity.update(ActivityContent(state: state, staleDate: staleDate))
     }
 
     AsyncFunction("end") { (capsuleId: String, immediate: Bool) in

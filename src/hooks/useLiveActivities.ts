@@ -4,8 +4,12 @@ import { supabase } from '../lib/supabase';
 import { reportError } from '../lib/sentry';
 import { useTheme } from '../context/ThemeContext';
 import { uploadQueue } from '../lib/uploadQueue';
+import { blockStore } from '../lib/blocks';
+import { sharedOwnerCover } from '../lib/sharedCovers';
 import {
   desiredActivities,
+  liveActivityStartConfig,
+  liveActivityState,
   reconcileActivities,
   type LiveActivityCapsuleRow,
 } from '../lib/liveActivityPlan';
@@ -51,14 +55,17 @@ function isNotForegroundError(err: unknown): boolean {
 /**
  * Keeps iOS Live Activities in sync with the capsules that are currently open
  * for photos. Runs a reconcile pass on mount, on every foreground, and
- * whenever the signed-in user changes.
+ * whenever the signed-in user or the block list changes.
+ *
+ * `undefined` = the session isn't known yet, so nothing is touched; `null` =
+ * signed out, so every card is ended.
  *
  * There is deliberately no push-to-start: an activity appears the first time
  * the app runs inside a capsule's contribution window. Once started, iOS ticks
- * the countdown itself from the staleDate, so no further work is needed for
- * the countdown to stay correct.
+ * the countdown itself. It does NOT dismiss a stale card: one past its
+ * deadline shows "time's up" until a pass here ends it.
  */
-export function useLiveActivities(userId?: string | null) {
+export function useLiveActivities(userId: string | null | undefined) {
   const { accentColor } = useTheme();
   // Read the live accent color inside reconcile without making it a dependency
   // (a color change shouldn't trigger a reconcile pass).
@@ -66,6 +73,8 @@ export function useLiveActivities(userId?: string | null) {
   accentRef.current = accentColor;
 
   const runningRef = useRef(false);
+  // A request that arrived mid-pass (often the block list landing at launch).
+  const againRef = useRef(false);
   // Bumped every time a new pass actually begins (i.e. clears the runningRef
   // guard above). `withTimeout` below does not cancel an abandoned `runPass`
   // — RN has no AbortController wired through the Supabase client or the
@@ -84,6 +93,8 @@ export function useLiveActivities(userId?: string | null) {
   const reconcile = useCallback(async () => {
     if (Platform.OS !== 'ios') return;
     if (!isLiveActivitySupported()) return;
+    // Ending every card while the session is still loading would be wrong.
+    if (userId === undefined) return;
     // ActivityKit rejects start() off the foreground ("Target is not
     // foreground" — REACT-NATIVE-3, the app's top Sentry issue). The mount
     // effect was already gated, but the upload-drain subscriber below wasn't,
@@ -92,7 +103,7 @@ export function useLiveActivities(userId?: string | null) {
     if (AppState.currentState !== 'active') return;
     // A reconcile pass is a few round-trips; overlapping passes (foreground
     // event landing while the mount pass is still in flight) would double-start.
-    if (runningRef.current) return;
+    if (runningRef.current) { againRef.current = true; return; }
     runningRef.current = true;
     const myGeneration = ++generationRef.current;
 
@@ -102,8 +113,7 @@ export function useLiveActivities(userId?: string | null) {
       // routes every currently-running activity into `toEnd` — the exact same
       // code path a normal "nothing desired anymore" pass takes. This is what
       // ends a stale lock-screen card the instant the user signs out, instead
-      // of leaving someone else's capsule showing until iOS expires it ~12h
-      // later.
+      // of leaving someone else's capsule showing until the user removes it.
       let rows: LiveActivityCapsuleRow[] = [];
 
       if (userId) {
@@ -113,7 +123,7 @@ export function useLiveActivities(userId?: string | null) {
         const { data, error } = await supabase
           .from('capsule_members')
           .select(
-            'live_activity_override, capsules(id, title, status, created_at, contribution_start_at, contribution_lock_at, unlock_at, live_activity_enabled)'
+            'live_activity_override, role, capsules(id, title, status, created_at, contribution_start_at, contribution_lock_at, unlock_at, live_activity_enabled, unlock_mode, owner_id, cover_key)'
           )
           .eq('user_id', userId)
           .not('joined_at', 'is', null)
@@ -132,7 +142,7 @@ export function useLiveActivities(userId?: string | null) {
         rows = data
           .map((r: any) =>
             r.capsules
-              ? ({ ...r.capsules, live_activity_override: r.live_activity_override } as LiveActivityCapsuleRow)
+              ? ({ ...r.capsules, live_activity_override: r.live_activity_override, role: r.role } as LiveActivityCapsuleRow)
               : null
           )
           .filter(Boolean) as LiveActivityCapsuleRow[];
@@ -184,9 +194,10 @@ export function useLiveActivities(userId?: string | null) {
               extra: { capsuleId: d.capsuleId },
             });
           }
-          const photoCount = typeof countData === 'number' ? countData : 0;
+          // Null, not 0: the running card then keeps the number it has.
+          const photoCount = typeof countData === 'number' ? countData : null;
 
-          const { count: memberCount, error: memberError } = await supabase
+          const { count: members, error: memberError } = await supabase
             .from('capsule_members')
             .select('user_id', { count: 'exact', head: true })
             .eq('capsule_id', d.capsuleId)
@@ -197,28 +208,26 @@ export function useLiveActivities(userId?: string | null) {
               extra: { capsuleId: d.capsuleId },
             });
           }
-          // Best-effort: a failed count query shouldn't cost the user their
-          // countdown — proceed with 0 (already reported above) rather than
-          // aborting this capsule's start/update.
+          // Best-effort: a failed count or cover shouldn't cost the user their
+          // countdown.
+          const extras = {
+            photoCount,
+            memberCount: memberError ? null : members ?? null,
+            coverFile: userId ? await sharedOwnerCover(userId, d) : null,
+          };
 
-          // Re-check right before the native call: the two count queries
-          // above are awaits during which a newer pass may have taken over.
+          // Re-check right before the native call: the lookups above are
+          // awaits during which a newer pass may have taken over.
           if (generationRef.current !== myGeneration) return;
 
           if (startIds.has(d.capsuleId)) {
             // The awaits above can span a trip to the background.
             if (AppState.currentState !== 'active') return;
-            await startLiveActivity({
-              capsuleId: d.capsuleId,
-              title: d.title,
-              accentHex: accentRef.current || DEFAULT_ACCENT,
-              windowStartMs: d.windowStart.getTime(),
-              deadlineMs: d.deadline.getTime(),
-              photoCount,
-              memberCount: memberCount ?? 0,
-            });
+            await startLiveActivity(
+              liveActivityStartConfig(d, extras, accentRef.current || DEFAULT_ACCENT)
+            );
           } else {
-            await updateLiveActivity(d.capsuleId, photoCount, memberCount ?? 0);
+            await updateLiveActivity(d.capsuleId, liveActivityState(d, extras));
           }
         } catch (err) {
           // Backgrounded between the check above and the native call: expected,
@@ -242,8 +251,18 @@ export function useLiveActivities(userId?: string | null) {
     } finally {
       // An abandoned pass must not clear the guard out from under the newer
       // pass that has since taken it.
-      if (generationRef.current === myGeneration) runningRef.current = false;
+      if (generationRef.current === myGeneration) {
+        runningRef.current = false;
+        if (againRef.current) { againRef.current = false; reconcile(); }
+      }
     }
+  }, [userId]);
+
+  // A new user abandons the last one's pass rather than being dropped behind it.
+  useEffect(() => () => {
+    generationRef.current++;
+    runningRef.current = false;
+    againRef.current = false;
   }, [userId]);
 
   // Mount + whenever the signed-in user changes. Gated on the app actually
@@ -270,10 +289,14 @@ export function useLiveActivities(userId?: string | null) {
         // guard lets the next foreground start a fresh pass immediately.
         generationRef.current++;
         runningRef.current = false;
+        againRef.current = false;
       }
     });
     return () => sub.remove();
   }, [reconcile]);
+
+  // A blocked owner's cover leaves the card.
+  useEffect(() => blockStore.subscribe(() => { reconcile(); }), [reconcile]);
 
   // Upload-queue drain: photoCount is otherwise stale exactly when a user
   // would glance at their lock screen — right after adding photos. uploadQueue

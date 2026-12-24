@@ -35,7 +35,8 @@ const ID_PATTERN = /^[a-zA-Z0-9-]+$/;
 export type DeepLinkRoute =
   | { kind: 'reset'; code: string | null }
   | { kind: 'open'; capsuleId: string; camera: boolean }
-  | { kind: 'join'; capsuleId: string };
+  | { kind: 'join'; capsuleId: string }
+  | { kind: 'create' };
 
 /**
  * Parses `query` (already stripped of everything before the `?`, and never
@@ -139,6 +140,11 @@ export function parseDeepLink(url: string | null | undefined): DeepLinkRoute | n
       const capsuleId = segments[1];
       if (!ID_PATTERN.test(capsuleId)) return null;
       return { kind: 'join', capsuleId };
+    }
+    // The widgets' "Start a capsule" tap.
+    case 'create': {
+      if (segments.length !== 1) return null;
+      return { kind: 'create' };
     }
     default:
       return null;

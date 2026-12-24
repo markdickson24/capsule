@@ -48,9 +48,9 @@ function navigateUntilRouteActive(
   setTimeout(() => navigateUntilRouteActive(routeName, navigate, attempts - 1, intervalMs), intervalMs);
 }
 
-// Open an existing capsule from a Live Activity tap. Unlike a join link,
-// there's no membership write — the user is already a member (the activity
-// only exists on a member's device).
+// Open an existing capsule from a Live Activity or widget tap. Unlike a join link,
+// there's no membership write — the user is already a member (both only show
+// a member's own capsules).
 function openCapsule(capsuleId: string, camera: boolean) {
   navigateWhenReady(() => {
     if (camera) {
@@ -106,13 +106,25 @@ async function handleUrl(url: string | null) {
     }
 
     case 'open': {
-      // Live Activity taps: capsule://capsule/<id> and capsule://capsule/<id>/camera
+      // Live Activity and widget taps: capsule://capsule/<id> and capsule://capsule/<id>/camera
       if (!sessionStore.get()) {
         // Don't drop the tap — drain it after sign-in.
         pendingOpenStash.set({ capsuleId: route.capsuleId, camera: route.camera });
         return;
       }
       openCapsule(route.capsuleId, route.camera);
+      return;
+    }
+
+    case 'create': {
+      // Widget "Start a capsule". On a cold start the session may still be
+      // restoring, so wait for it; signed out, nothing happens.
+      const session = sessionStore.get() ?? (await supabase.auth.getSession()).data.session;
+      if (!session) return;
+      // AppNavigator, which has the route, may not be mounted yet.
+      navigateUntilRouteActive('CreateCapsule', () => {
+        (navigationRef as any).navigate('CreateCapsule');
+      });
       return;
     }
 

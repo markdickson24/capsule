@@ -90,5 +90,5 @@ Receives photos/videos shared from other apps (Photos, Files, Messages, Instagra
 - **Build requirements:**
   - **Cannot run in Expo Go** — requires a custom dev client / EAS build (iOS share extension is a separate native target)
   - Bumps native config; a fresh `eas build` is required before the share sheet entry appears
-  - The auto-generated iOS share extension target uses bundle ID `com.markdickson.capsule.share-extension` and app group `group.com.markdickson.capsule.share-extension`. **When prompted by `eas credentials`, register the extension target alongside the main app** — see the "iOS Extension Target" note in the `expo-share-intent` README
+  - The auto-generated iOS share extension target uses bundle ID `com.markdickson.capsule.share-extension` and app group `group.com.markdickson.capsule` (shared with the widgets, see [live-activity](live-activity.md)). **When prompted by `eas credentials`, register the extension target alongside the main app** — see the "iOS Extension Target" note in the `expo-share-intent` README
 - **Snapchat caveat:** Snapchat's "Share" sheet typically hands over a URL or text, not the underlying image. To get a Snap into Capsule, the user usually saves the Snap to Photos first, then shares from Photos → Capsule. Most other apps (Photos, Messages, Instagram saves, Files) share the actual image file

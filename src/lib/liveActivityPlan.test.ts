@@ -4,9 +4,13 @@ import {
   liveActivityDeadline,
   liveActivityWindowStart,
   desiredActivities,
+  liveActivityStartConfig,
+  liveActivityState,
+  planActivity,
   reconcileActivities,
   type LiveActivityCapsuleRow,
 } from './liveActivityPlan';
+import { paletteFor } from './homeCapsules';
 
 // All instants are built with Date.UTC(...) — absolute, timezone-independent —
 // so every assertion holds under both TZ=UTC and TZ=America/New_York.
@@ -24,6 +28,10 @@ function row(over: Partial<LiveActivityCapsuleRow> = {}): LiveActivityCapsuleRow
     unlock_at: new Date(Date.UTC(2026, 7, 1, 9, 0)).toISOString(),
     live_activity_enabled: true,
     live_activity_override: null,
+    unlock_mode: 'time',
+    owner_id: 'u1',
+    cover_key: null,
+    role: 'owner',
     ...over,
   };
 }
@@ -118,6 +126,66 @@ assert.equal(
     NOW
   );
   assert.deepEqual(d.map(x => x.capsuleId), ['a', 'c']);
+}
+
+// ---- proximity: unlock_at is a placeholder ----
+// No uploads deadline means there is nothing real to count down to.
+assert.equal(liveActivityDeadline(row({ unlock_mode: 'proximity', contribution_lock_at: null })), null);
+assert.equal(planActivity(row({ unlock_mode: 'proximity', contribution_lock_at: null }), NOW), null);
+// With a deadline it gets a card, but never an opening date.
+{
+  const a = planActivity(row({ unlock_mode: 'proximity' }), NOW)!;
+  assert.equal(a.deadline.toISOString(), '2026-07-24T18:00:00.000Z');
+  assert.equal(a.openMode, 'together');
+  assert.equal(a.opensAt, null);
+}
+// 'both' keeps its real date, including as the deadline fallback.
+{
+  const a = planActivity(row({ unlock_mode: 'both', contribution_lock_at: null }), NOW)!;
+  assert.equal(a.openMode, 'both');
+  assert.equal(a.deadline.toISOString(), '2026-08-01T09:00:00.000Z');
+  assert.equal(a.opensAt!.toISOString(), '2026-08-01T09:00:00.000Z');
+}
+// An unreadable opening date is null, not an Invalid Date.
+assert.equal(planActivity(row({ unlock_at: 'garbage' }), NOW)!.opensAt, null);
+
+// ---- planActivity: what the card carries ----
+{
+  const a = planActivity(row({ cover_key: 'u1/c1/cover.jpg' }), NOW)!;
+  assert.equal(a.openMode, 'time');
+  assert.equal(a.canAdd, true);
+  assert.deepEqual(a.gradient, paletteFor('c1').hero);
+  assert.equal(a.coverKey, 'u1/c1/cover.jpg');
+  assert.equal(a.ownerId, 'u1');
+}
+// A viewer sees the countdown without an Add button.
+assert.equal(planActivity(row({ role: 'viewer' }), NOW)!.canAdd, false);
+assert.equal(planActivity(row({ role: 'contributor' }), NOW)!.canAdd, true);
+// Switching the toggle on plans a card before the saved setting says so.
+assert.ok(planActivity(row({ live_activity_enabled: false, live_activity_override: false }), NOW));
+assert.equal(planActivity(row({ status: 'unlocked' }), NOW), null);
+
+// ---- what the native card is given ----
+{
+  const a = planActivity(row({ unlock_mode: 'proximity', role: 'viewer' }), NOW)!;
+  // A failed count stays null (the running card keeps its number), and a
+  // proximity capsule's placeholder date never reaches the card.
+  const extras = { photoCount: null, memberCount: 4, coverFile: null };
+  assert.deepEqual(liveActivityState(a, extras), {
+    ...extras,
+    openMode: 'together',
+    opensAtMs: null,
+    canAdd: false,
+    deadlineMs: Date.UTC(2026, 6, 24, 18, 0),
+  });
+  assert.deepEqual(liveActivityStartConfig(a, extras, '#123456'), {
+    ...liveActivityState(a, extras),
+    capsuleId: 'c1',
+    title: 'Wedding day',
+    accentHex: '#123456',
+    windowStartMs: Date.UTC(2026, 6, 20, 9, 0),
+    gradient: paletteFor('c1').hero,
+  });
 }
 
 // ---- reconcileActivities ----
