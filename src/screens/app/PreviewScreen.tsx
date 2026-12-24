@@ -333,10 +333,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
     // "Add to Capsule" path — captions are keyed by item index — so a caption
     // typed before hitting "Create Capsule" isn't silently dropped.
     const media = items.map((item, idx) => ({ ...item, caption: captions[idx] }));
-    navigation.replace('Tabs', {
-      screen: 'Create',
-      params: { pendingMedia: media },
-    });
+    navigation.replace('CreateCapsule', { pendingMedia: media });
   }
 
   const hasSelection = selectedIds.size > 0;

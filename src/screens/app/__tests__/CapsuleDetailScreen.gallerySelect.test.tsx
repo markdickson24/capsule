@@ -5,7 +5,7 @@ import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
 
 // Regression test for: tapping a thumbnail inside MediaGalleryModal (reached
-// from the grid heading's "Newest") never presented the full-screen viewer on iOS. RN presents a Modal from
+// by a long-press on a photo) never presented the full-screen viewer on iOS. RN presents a Modal from
 // the view controller that owns its host view, so a viewer rendered as a
 // SIBLING of the gallery presents from the screen's controller — already
 // presenting the gallery (refused), or, if the gallery is closed in the same
@@ -157,9 +157,9 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
       </AllProviders>,
     );
 
-    // Wait for the photos, then open the gallery from the heading.
+    // Wait for the photos, then open the gallery with a long-press.
     await waitFor(() => screen.getByTestId('capsule-thumb-0'));
-    await fireEvent.press(screen.getByLabelText('See all photos'));
+    await fireEvent(screen.getByTestId('capsule-thumb-0'), 'longPress');
 
     const galleryThumb0 = await waitFor(() => screen.getByTestId('gallery-thumb-0'));
     await fireEvent.press(galleryThumb0);
@@ -175,5 +175,30 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
     await fireEvent.press(within(screen.getByTestId('media-viewer')).getByLabelText('Close'));
     await waitFor(() => expect(screen.queryByTestId('media-viewer')).toBeNull());
     expect(screen.getByTestId('media-gallery')).toBeVisible();
+  });
+
+  it('"Newest" flips the order instead of opening the gallery, and a tapped photo is still the right one', async () => {
+    await render(
+      <AllProviders>
+        <CapsuleDetailScreen
+          route={{ key: 'CapsuleDetail', name: 'CapsuleDetail', params: { capsuleId: CAPSULE_ID } } as any}
+          navigation={makeNavigation()}
+        />
+      </AllProviders>,
+    );
+    // The mocked rows arrive as m1..m4, so m4 is last until the order flips.
+    await waitFor(() => screen.getByTestId('capsule-thumb-0'));
+    await fireEvent.press(screen.getByLabelText('Sorted by newest'));
+
+    expect(screen.getByLabelText('Sorted by oldest')).toBeTruthy();
+    expect(screen.queryByTestId('gallery-thumb-0')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('capsule-thumb-0'));
+    const viewer = await waitFor(() => screen.getByTestId('media-viewer'));
+    // Every slide is mounted, but the date in the top bar belongs to the current one.
+    const day = (n: number) => new Date(MEDIA_ROWS[n - 1].uploaded_at)
+      .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    expect(within(viewer).getByText(day(4))).toBeTruthy();
+    expect(within(viewer).queryByText(day(1))).toBeNull();
   });
 });

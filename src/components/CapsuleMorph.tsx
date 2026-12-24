@@ -246,8 +246,9 @@ function Layer({ run, uncover, onDone }: {
           if (uncovered) return;
           uncovered = true;
           later(() => {
-            backdrop.stopAnimation();
-            backdrop.setValue(0);
+            // An animation, not setValue: a value set while the page is hidden is
+            // lost, and leaving without the morph (a delete) showed it still shrunk.
+            Animated.timing(backdrop, { toValue: 0, duration: 1, useNativeDriver: true }).start();
             fade(layer, 0, 200, onDone);
           }, Math.max(90, openedAt + SETTLED_MS - Date.now()));
         };

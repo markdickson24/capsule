@@ -73,13 +73,11 @@ async function upload(key: string, uri: string): Promise<void> {
 }
 
 /**
- * Null when the picker is cancelled. Throws an Error whose message is ready to
- * toast. Don't call it while a Modal is closing: the picker needs the screen.
+ * Pick and resize; returns a local JPEG, or null when the picker is cancelled.
+ * Throws an Error whose message is ready to toast. Don't call it while a Modal
+ * is closing: the picker needs the screen.
  */
-export async function pickAndUploadCover(
-  capsuleId: string,
-  previousKey: string | null,
-): Promise<{ key: string; localUri: string } | null> {
+export async function pickCover(): Promise<string | null> {
   let picked: ImagePicker.ImagePickerResult;
   try {
     picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
@@ -89,16 +87,29 @@ export async function pickAndUploadCover(
   }
   if (picked.canceled) return null;
 
-  const key = `${capsuleId}/cover/${randomUUID()}.jpg`;
-  let localUri: string;
   try {
     const { uri, width, height } = picked.assets[0];
     const resize = Math.max(width, height) <= MAX_EDGE ? null
       : width >= height ? { width: MAX_EDGE } : { height: MAX_EDGE };
     // Always re-encoded: the library hands over HEIC and PNG too.
-    ({ uri: localUri } = await ImageManipulator.manipulateAsync(
+    const out = await ImageManipulator.manipulateAsync(
       uri, resize ? [{ resize }] : [], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
-    ));
+    );
+    return out.uri;
+  } catch (err) {
+    reportError(err, { where: 'capsuleCover.upload' });
+    throw new Error(SAVE_FAILED);
+  }
+}
+
+/** Uploads a picked cover and makes it the capsule's. Throws like pickCover. */
+export async function uploadCover(
+  capsuleId: string,
+  localUri: string,
+  previousKey: string | null,
+): Promise<{ key: string; localUri: string }> {
+  const key = `${capsuleId}/cover/${randomUUID()}.jpg`;
+  try {
     await upload(key, localUri);
   } catch (err) {
     reportError(err, { where: 'capsuleCover.upload' });
@@ -119,6 +130,15 @@ export async function pickAndUploadCover(
     await removeBlob(previousKey, 'capsuleCover.removePrevious');
   }
   return { key, localUri };
+}
+
+/** pickCover, then uploadCover. Null when the picker is cancelled. */
+export async function pickAndUploadCover(
+  capsuleId: string,
+  previousKey: string | null,
+): Promise<{ key: string; localUri: string } | null> {
+  const localUri = await pickCover();
+  return localUri ? uploadCover(capsuleId, localUri, previousKey) : null;
 }
 
 export async function removeCover(capsuleId: string, key: string): Promise<void> {

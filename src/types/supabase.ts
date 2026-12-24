@@ -8,9 +8,9 @@
 // no nullability metadata the way column types do; see
 // supabase/migrations/20260711160000_atomic_capsule_create.sql and
 // supabase/migrations/20260716120000_capsule_start_date.sql, no STRICT
-// modifier, all four genuinely accept null). CreateScreen.tsx and
+// modifier, all four genuinely accept null). submitCapsule.ts and
 // OnboardingScreen.tsx both pass null through p_contribution_lock_at/
-// p_description/p_group_id; CreateScreen.tsx also passes null through
+// p_description/p_group_id; submitCapsule.ts also passes null through
 // p_contribution_start_at when no Start Date is set.
 //
 // EXCEPTION 2: create_group_with_creator's Args (p_anchor_day,

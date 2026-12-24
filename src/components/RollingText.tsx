@@ -23,15 +23,18 @@ export default function RollingText({ text, style, distance, align = 'left', max
   useEffect(() => {
     shown.current = text;
     const anim = Animated.timing(t, { toValue: 1, duration: 340, easing: EASE_OUT, useNativeDriver: true });
-    anim.start();
-    return () => anim.stop();
+    // Next frame: started now, it runs ahead of the views this render adds.
+    const frame = requestAnimationFrame(() => anim.start());
+    return () => { cancelAnimationFrame(frame); anim.stop(); };
   }, [t]);
 
   // Room to spare, or a longer old value would be cut to the new one's width.
   const side: TextStyle = align === 'right' ? { right: 0, left: -60, textAlign: 'right' } : { left: 0, right: -60 };
   return (
     <View>
+      {/* Keyed: a reused view would show its old text with the new motion. */}
       <Animated.Text
+        key={`in ${text}`}
         style={[style, {
           opacity: t,
           transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) }],
@@ -43,6 +46,7 @@ export default function RollingText({ text, style, distance, align = 'left', max
       </Animated.Text>
       {from !== null && (
         <Animated.Text
+          key={`out ${from}`}
           style={[style, styles.leaving, side, {
             opacity: t.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),
             transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -distance] }) }],

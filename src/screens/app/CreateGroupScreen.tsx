@@ -541,8 +541,7 @@ const styles = StyleSheet.create({
     borderRadius: 20, borderWidth: 1, borderColor: '#2A2A2A', backgroundColor: '#1A1A1A',
   },
   recurrenceChipText: { fontSize: 13, fontWeight: '600', color: '#888888' },
-  // Collapsed-by-default "Schedule details" disclosure — mirrors CreateScreen's
-  // "More options" pattern exactly: a plain toggle row (no card/border — a
+  // Collapsed-by-default "Schedule details" disclosure: a plain toggle row (no card/border — a
   // bordered box here just nested redundantly around RecurrenceAnchorPicker's
   // own already-boxed card, which read as "boxes inside boxes" and crowded
   // the whole section) followed by a flat, gapped body.

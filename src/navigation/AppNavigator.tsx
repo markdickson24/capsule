@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Animated, View, Text, StyleSheet, Platform } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import { useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -120,7 +121,9 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
           const onPress = () => {
             if (isCamera) haptics.medium();
             else haptics.light();
-            if (!isFocused) navigation.navigate(route.name);
+            // Create is a full screen over the tabs, not a tab.
+            if (route.name === 'Create') navigation.navigate('CreateCapsule' as never);
+            else if (!isFocused) navigation.navigate(route.name);
           };
 
           if (isCamera) {
@@ -265,6 +268,15 @@ const styles = StyleSheet.create({
   cameraBtnActive: {},
 });
 
+/** The Create tab is only a button. Should anything select it, open the flow instead. */
+function CreateTab({ navigation }: BottomTabScreenProps<AppTabParamList, 'Create'>) {
+  useFocusEffect(useCallback(() => {
+    navigation.navigate('Home');
+    navigation.getParent()?.navigate('CreateCapsule');
+  }, [navigation]));
+  return <View style={{ flex: 1, backgroundColor: '#0A0A0A' }} />;
+}
+
 function TabNavigator() {
   const trail = React.useRef<TabTrail>({ current: 0, previous: 0 }).current;
   return (
@@ -279,14 +291,14 @@ function TabNavigator() {
         const { routes, index } = navigation.getState();
         const own = routes.findIndex(r => r.key === route.key);
         return (
-          <TabScene focused={own === index} index={own} rises={route.name === 'Create'} trail={trail}>
+          <TabScene focused={own === index} index={own} trail={trail}>
             {children}
           </TabScene>
         );
       }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Create" component={CreateScreen} />
+      <Tab.Screen name="Create" component={CreateTab} />
       <Tab.Screen name="Camera" component={CameraScreen} />
       <Tab.Screen name="Notifications" component={NotificationsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
@@ -391,7 +403,8 @@ export default function AppNavigator() {
       <Stack.Screen name="GroupDetail" component={GroupDetailScreen} />
       <Stack.Screen name="ManageGroup" component={ManageGroupScreen} options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="CreateGroup" component={CreateGroupScreen} options={{ animation: 'slide_from_bottom' }} />
-      <Stack.Screen name="CreateCapsule" component={CreateScreen} options={{ headerShown: false }} />
+      {/* A card, not a modal: CapsuleMorph has to be able to draw over it. */}
+      <Stack.Screen name="CreateCapsule" component={CreateScreen} options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
     </Stack.Navigator>
     <CapsuleMorphHost />
     </>

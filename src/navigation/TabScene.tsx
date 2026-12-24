@@ -6,14 +6,13 @@ import { EASE_OUT, reduceMotion } from '../lib/motion';
 export type TabTrail = { current: number; previous: number };
 
 /**
- * Settles a tab into place when it's selected: Create rises, the rest move a
- * little from the side their tab is on. It never fades: a see-through screen
+ * Settles a tab into place when it's selected: it moves a little from the side
+ * its tab is on. It never fades: a see-through screen
  * shows the navigator's background, which reads as a flash.
  */
-export default function TabScene({ focused, index, rises, trail, children }: {
+export default function TabScene({ focused, index, trail, children }: {
   focused: boolean;
   index: number;
-  rises: boolean;
   trail: TabTrail;
   children: React.ReactNode;
 }) {
@@ -40,11 +39,11 @@ export default function TabScene({ focused, index, rises, trail, children }: {
   const offset = t.interpolate({
     inputRange: [0, 1],
     // Within the 16pt screen margin, so no content is cut off at the edge.
-    outputRange: [rises ? 28 : trail.previous < index ? 14 : -14, 0],
+    outputRange: [trail.previous < index ? 14 : -14, 0],
   });
   return (
     <View style={styles.fill}>
-      <Animated.View style={[styles.fill, { transform: [rises ? { translateY: offset } : { translateX: offset }] }]}>
+      <Animated.View style={[styles.fill, { transform: [{ translateX: offset }] }]}>
         {children}
       </Animated.View>
     </View>

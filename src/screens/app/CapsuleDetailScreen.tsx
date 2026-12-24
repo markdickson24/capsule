@@ -45,6 +45,7 @@ import { Capsule } from '../../types/database';
 import { AppStackParamList } from '../../types/navigation';
 import { capsuleMorph } from '../../components/CapsuleMorph';
 import Enter, { Late } from '../../components/Enter';
+import RollingText from '../../components/RollingText';
 import LoadingBrand from '../../components/LoadingBrand';
 import ProgressBar from '../../components/ProgressBar';
 import PressableScale from '../../components/PressableScale';
@@ -151,6 +152,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const coverTouched = useRef(false);
   const [activeMediaIndex, setActiveMediaIndex] = useState<number | null>(null);
   const [showGallery, setShowGallery] = useState(false);
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
@@ -924,7 +926,10 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     else if (action.kind === 'vote' || action.kind === 'winners' || action.kind === 'suggest') setShowAwards(true);
   }
 
-  const tiles = useMemo<GridTile[]>(() => (canSeePhotos && photosLoaded ? photos.map(p => {
+  // `photos` stays newest first. The grid, gallery and viewer all go by position,
+  // so every one of them takes this list instead.
+  const ordered = useMemo(() => (oldestFirst ? [...photos].reverse() : photos), [photos, oldestFirst]);
+  const tiles = useMemo<GridTile[]>(() => (canSeePhotos && photosLoaded ? ordered.map(p => {
     const uri = p.mediaType === 'video' ? p.thumbnailUri : (p.thumbSignedUrl ?? p.signedUrl);
     return {
       id: p.id,
@@ -937,7 +942,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         : `${p.storage_key}:${p.thumbSignedUrl ? 'thumb' : 'full'}`,
       isVideo: p.mediaType === 'video',
     };
-  }) : []), [photos, canSeePhotos, photosLoaded]);
+  }) : []), [ordered, canSeePhotos, photosLoaded]);
   const gridCount = !capsule ? 0 : canSeePhotos && photosLoaded ? photos.length : mediaCount;
 
   const onPressTile = useCallback((index: number) => setActiveMediaIndex(index), []);
@@ -1210,9 +1215,17 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
               <Text style={styles.headingAction} maxFontSizeMultiplier={1.3}>Add photos</Text>
             </PressableScale>
           )}
-          {heading.detail && opened ? (
-            <PressableScale onPress={openGallery} hitSlop={12} accessibilityRole="button" accessibilityLabel="See all photos">
-              <Text style={styles.headingDetail} maxFontSizeMultiplier={1.3}>{heading.detail}</Text>
+          {opened && gridCount > 1 ? (
+            <PressableScale
+              onPress={() => { haptics.selection(); setOldestFirst(v => !v); }}
+              haptic={false}
+              scaleTo={0.9}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={`Sorted by ${oldestFirst ? 'oldest' : 'newest'}`}
+              accessibilityHint={`Sorts by ${oldestFirst ? 'newest' : 'oldest'} instead`}
+            >
+              <RollingText text={oldestFirst ? 'Oldest' : 'Newest'} style={styles.headingDetail} distance={12} align="right" maxFontSizeMultiplier={1.3} />
             </PressableScale>
           ) : heading.detail ? (
             <Text style={styles.headingDetail} maxFontSizeMultiplier={1.3}>{heading.detail}</Text>
@@ -1229,7 +1242,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   // from a controller that is already presenting — refused, and never retried.
   const viewer = activeMediaIndex !== null && (
     <MediaViewerModal
-      items={photos}
+      items={ordered}
       startIndex={activeMediaIndex}
       capsuleId={capsuleId}
       currentUserId={currentUserId}
@@ -1286,7 +1299,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
 
       <MediaGalleryModal
         visible={showGallery}
-        items={photos}
+        items={ordered}
         onClose={() => setShowGallery(false)}
         onSelect={(index) => setActiveMediaIndex(index)}
       >
@@ -1311,7 +1324,7 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
           isVideo: p.mediaType === 'video',
         }))}
         onOpenPhoto={mediaId => {
-          const index = photos.findIndex(p => p.id === mediaId);
+          const index = ordered.findIndex(p => p.id === mediaId);
           if (index >= 0) setActiveMediaIndex(index);
         }}
         overlay={showAwards ? viewer : null}

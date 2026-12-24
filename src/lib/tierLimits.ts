@@ -98,7 +98,7 @@ export function entitlementsResolved(rc: SourceState, db: SourceState): boolean 
  * correctly showed them Pro.
  *
  * While entitlements are still loading this fails OPEN to Pro, matching
- * CreateScreen's pendingMedia trim: video length has no server backstop, and
+ * submitCapsule's pendingMedia trim: video length has no server backstop, and
  * trimming a paying user's clip on a guess is irreversible.
  *
  * Video only. Photo/member caps are enforced by server triggers on the DB tier,

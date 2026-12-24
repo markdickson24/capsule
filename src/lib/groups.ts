@@ -233,7 +233,7 @@ export async function updateGroup(groupId: string, updates: {
     } else {
       let anchor = updates.anchor;
       if (!anchor) {
-        // Caller didn't supply a new anchor (e.g. CreateScreen's "same
+        // Caller didn't supply a new anchor (e.g. submitCapsule's "same
         // recurrence, just reschedule" call) — reuse what's already stored
         // rather than requiring every caller to carry full anchor state.
         const { data, error: fetchErr } = await supabase

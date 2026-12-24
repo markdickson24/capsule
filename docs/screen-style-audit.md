@@ -1,12 +1,13 @@
 # Screen style audit (2026-12-21)
 
-Every screen compared with the new style from the Home, Profile and Capsule redesigns. 7 of 23 screens match or nearly match; 16 still have the old look.
+Every screen compared with the new style from the Home, Profile and Capsule redesigns. 8 of 23 screens match or nearly match; 15 still have the old look.
 
 ## Screens that match
 
 - [x] Capsule (its photo viewer is still old, see below)
 - [x] Profile
 - [x] Edit profile
+- [x] Create
 
 Small leftovers:
 
@@ -17,7 +18,6 @@ Small leftovers:
 
 ## Screens still in the old style
 
-- [ ] **Create:** replace boxed fields and capital-letter labels with clean rows. Show a live preview of the capsule's color or cover.
 - [ ] **Edit capsule:** same form style as Create. Remove Archive and Delete, which are already in the ••• menu.
 - [ ] **Manage people:** fold into the new People sheet, which already lists the same people.
 - [ ] **Group page:** big color header like a capsule.
@@ -43,7 +43,7 @@ Shared pop-ups to move to the new sliding sheet:
 - [ ] Join invite
 - [ ] Discard photo
 
-The date picker, used by Create and Edit capsule, also needs the new style.
+The date picker, used by Edit capsule and Create's More options, also needs the new style.
 
 ## Bugs
 
@@ -52,7 +52,7 @@ The date picker, used by Create and Edit capsule, also needs the new style.
 - [ ] **QR scanner close button is mid-screen** when camera access is off, instead of in the corner (`QRScannerScreen.tsx`).
 - [ ] **Alerts repeat and go stale.** The same unlock can show as "just unlocked!" and "has unlocked", and "Voting closes in 2 hours" still shows weeks later (`NotificationsScreen.tsx`).
 - [ ] **Edit capsule has wrong wording.** It says "Only you can see these changes", but edits to things like the name and date affect everyone (`EditCapsuleScreen.tsx`).
-- [ ] **Hard-to-read gray text**, darker than `#888888`: Create, Edit capsule, New group, group page, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
+- [ ] **Hard-to-read gray text**, darker than `#888888`: Edit capsule, New group, group page, Onboarding, photo preview, QR scanner, Welcome, Log in, Sign up, Home's archived list, the date picker, default awards and the join invite pop-up.
 
 ## Judged from code only
 
