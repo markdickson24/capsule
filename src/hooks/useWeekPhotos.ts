@@ -13,22 +13,26 @@ const PER_CAPSULE = 8;
 // Just past signCovers' reuse window, so the refetch signs again.
 const REFRESH_MS = 50 * 60 * 1000 + 1000;
 
-/** One query for a page of rows. The limit is per capsule, so a big week can't starve the others. */
+/**
+ * One query for a page of rows. The limit is per capsule, so a big week can't
+ * starve the others. `recent` needs its own name: ordering `media` would order
+ * the count as well, which is an error.
+ */
 async function fetchPage(ids: string[], blocked: ReadonlySet<string>): Promise<Record<string, WeekPhotos> | null> {
   const { data, error } = await supabase
     .from('capsules')
-    .select('id, total:media!media_capsule_id_fkey(count), media!media_capsule_id_fkey(id, storage_key, thumbnail_key, media_type, uploader_id)')
+    .select('id, total:media!media_capsule_id_fkey(count), recent:media!media_capsule_id_fkey(id, storage_key, thumbnail_key, media_type, uploader_id)')
     .in('id', ids)
     // Privacy: media is only ever requested for unlocked capsules.
     .eq('status', 'unlocked')
-    .order('uploaded_at', { referencedTable: 'media', ascending: false })
-    .limit(PER_CAPSULE, { referencedTable: 'media' });
+    .order('uploaded_at', { referencedTable: 'recent', ascending: false })
+    .limit(PER_CAPSULE, { referencedTable: 'recent' });
   if (error || !data) {
     if (error) reportError(error, { where: 'useWeekPhotos' });
     return null;
   }
-  const rows = (data as unknown as { id: string; total: { count: number }[]; media: StripItem[] }[])
-    .map(row => ({ id: row.id, total: row.total?.[0]?.count ?? 0, keys: stripKeys(row.media ?? [], blocked) }));
+  const rows = (data as unknown as { id: string; total: { count: number }[]; recent: StripItem[] }[])
+    .map(row => ({ id: row.id, total: row.total?.[0]?.count ?? 0, keys: stripKeys(row.recent ?? [], blocked) }));
   const signed = await signCovers(rows.flatMap(row => row.keys));
   return Object.fromEntries(rows.map(row =>
     [row.id, { total: row.total, covers: row.keys.flatMap(key => signed.get(key) ?? []) }]));

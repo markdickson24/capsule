@@ -60,19 +60,26 @@ jest.mock('../../../lib/supabase', () => ({
     from: (table: string) => {
       let deleting = false;
       let weekPhotos = false;
+      let badOrder = false;
       const chain: any = {
         select: (columns: string) => { if (columns?.includes('total:')) weekPhotos = true; return chain; },
         eq: () => chain,
         in: () => chain,
         limit: () => chain,
         not: () => chain,
-        order: () => chain,
+        // PostgREST applies `media.order` to every embed of that table, the count
+        // included, and answers 400.
+        order: (_column: string, opts?: { referencedTable?: string }) => {
+          if (weekPhotos && opts?.referencedTable === 'media') badOrder = true;
+          return chain;
+        },
         single: () => chain,
         delete: () => { deleting = true; return chain; },
         then: (resolve: (v: any) => void) => {
           if (deleting) return resolve({ error: mockDeleteError });
           if (table === 'groups') return resolve({ data: mockGroup, error: null });
           if (table === 'group_members') return resolve({ data: mockMembers, error: null });
+          if (badOrder) return resolve({ data: null, error: { message: 'media.uploaded_at must appear in the GROUP BY clause' } });
           if (weekPhotos) return resolve({ data: mockMedia, error: null });
           if (table === 'capsules') return resolve({ data: mockCapsulesError ? null : mockCapsules, error: mockCapsulesError });
           resolve({ data: [], error: null });
@@ -170,7 +177,7 @@ describe('GroupDetailScreen', () => {
   it('shows an opened week as a row of thumbnails that opens the capsule', async () => {
     mockGroup = weeklyGroup;
     mockCapsules = [openedWeek];
-    mockMedia = [{ id: 'old', total: [{ count: 212 }], media: [
+    mockMedia = [{ id: 'old', total: [{ count: 212 }], recent: [
       { id: 'm1', uploader_id: 'member', media_type: 'photo', storage_key: 'a.jpg', thumbnail_key: 'a-t.jpg' },
       { id: 'm2', uploader_id: 'member', media_type: 'video', storage_key: 'b.mp4', thumbnail_key: null },
     ] }];
