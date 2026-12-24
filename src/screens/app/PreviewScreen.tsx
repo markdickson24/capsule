@@ -13,15 +13,15 @@ import { AppStackParamList, PendingMedia } from '../../types/navigation';
 import { uploadQueue } from '../../lib/uploadQueue';
 import { limitsForTier, videoCapTier } from '../../lib/tierLimits';
 import { useEntitlements } from '../../hooks/useEntitlements';
-import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
+import { useDestinations } from '../../hooks/useDestinations';
 import { proGateHit } from '../../lib/proGate';
 import { limitSheet } from '../../lib/limitSheet';
 import { toast } from '../../lib/toast';
 import { presentPaywall } from '../../lib/purchases';
 import { reportError } from '../../lib/sentry';
 import {
-  buttonLabel, discardSubtitle, newCapsuleSub, noCapsuleExists, pickerOrder, pillLines,
-  type Destination, type DestinationState, type LoadState,
+  buttonLabel, discardSubtitle, newCapsuleSub, noCapsuleExists, pillLines,
+  type Destination, type DestinationState,
 } from '../../lib/previewDestination';
 import { trimVideo } from '../../../modules/expo-video-stitcher';
 import PressableScale from '../../components/PressableScale';
@@ -64,10 +64,6 @@ export default function PreviewScreen({ route, navigation }: Props) {
     p => { p.loop = true; p.play(); }
   );
 
-  const [capsules, setCapsules] = useState<Destination[]>([]);
-  const [load, setLoad] = useState<LoadState>('loading');
-  const { timedOut } = useLoadingTimeout(load === 'loading');
-  const [counts, setCounts] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Per-item captions keyed by index
   const [captions, setCaptions] = useState<Record<number, string>>({});
@@ -125,56 +121,11 @@ export default function PreviewScreen({ route, navigation }: Props) {
   // (doesn't lock) that capsule so confirming lands back there without
   // re-picking it.
   const targetCapsuleId: string | undefined = (route.params as any)?.targetCapsuleId;
-
-  async function fetchCapsules() {
-    setLoad('loading');
-    try {
-      const session = sessionStore.get();
-      if (!session) throw new Error('No session');
-      const { data, error } = await supabase
-        .from('capsule_members')
-        .select('capsule_id, capsules(id, title, status, owner_id, cover_key, unlock_at, unlock_mode, owner:users!capsules_owner_id_fkey(subscription_tier))')
-        .eq('user_id', session.user.id)
-        .not('joined_at', 'is', null)
-        .in('role', ['owner', 'contributor']);
-      if (error || !data) throw error ?? new Error('No capsule data');
-
-      const active = (data as unknown as { capsules: Destination | null }[])
-        .flatMap(row => (row.capsules && row.capsules.status !== 'unlocked' ? [row.capsules] : []));
-      const preselected = new Set(
-        targetCapsuleId ? [targetCapsuleId] : active.length === 1 ? [active[0].id] : [],
-      );
-      setCapsules(pickerOrder(active, preselected, Date.now()));
-      setSelectedIds(preselected);
-      setLoad('ready');
-      loadCounts(active);
-    } catch (e) {
-      reportError(e, { where: 'PreviewScreen.fetchCapsules' });
-      setLoad('error');
-    }
-  }
-
-  // After the list is up: a count that fails is just left out.
-  function loadCounts(list: Destination[]) {
-    list.forEach(async ({ id }) => {
-      try {
-        const { data } = await supabase.rpc('capsule_media_count', { p_capsule_id: id });
-        if (typeof data === 'number') setCounts(prev => ({ ...prev, [id]: data }));
-      } catch (e) {
-        reportError(e, { where: 'PreviewScreen.loadCounts' });
-      }
-    });
-  }
+  const { load, capsules, counts, reload } = useDestinations(targetCapsuleId, setSelectedIds);
 
   useEffect(() => {
-    fetchCapsules();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // A request that never answers must not leave the button disabled for good.
-  useEffect(() => {
-    if (timedOut) setLoad(prev => (prev === 'loading' ? 'error' : prev));
-  }, [timedOut]);
+    reload();
+  }, [reload]);
 
   function toggleCapsule(id: string) {
     setSelectedIds(prev => {
@@ -377,7 +328,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
   }
 
   function onPillPress() {
-    if (load === 'error') fetchCapsules();
+    if (load === 'error') reload();
     else if (noneExist) goCreateCapsule();
     else openPicker();
   }
