@@ -1,11 +1,10 @@
 import React, { useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useEntrance, useReorderSlide } from '../../lib/motion';
 import PressableScale from '../PressableScale';
+import CapsuleCover from '../CapsuleCover';
 import type { MorphOrigin } from '../CapsuleMorph';
 import { rowSubtitle } from '../../lib/homeCapsules';
 import type { HomeCapsule } from '../../lib/homeTypes';
@@ -65,23 +64,12 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
         accessibilityLabel={label}
       >
         <Animated.View ref={tile} collapsable={false} style={{ opacity: shown }}>
-        <LinearGradient colors={capsule.palette.tile} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.8, y: 0.9 }} style={styles.tile}>
-          {capsule.cover ? (
-            <Image
-              source={{ uri: capsule.cover.url, cacheKey: capsule.cover.cacheKey }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={220}
-              recyclingKey={capsule.cover.cacheKey}
-            />
-          ) : null}
+        <CapsuleCover capsuleId={capsule.id} cover={capsule.cover} scrim={locked} style={styles.tile}>
           {/* A locked capsule keeps its glyph on top of its cover. */}
-          {locked && capsule.cover ? <View style={styles.scrim} /> : null}
           {!locked ? (capsule.cover ? null : <Ionicons name="lock-open-outline" size={20} color="#FFFFFF" />)
             : capsule.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
             : <Lock size={20} strokeWidth={2.2} />}
-        </LinearGradient>
+        </CapsuleCover>
         </Animated.View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
@@ -104,8 +92,7 @@ const styles = StyleSheet.create({
     paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 14,
     backgroundColor: '#1A1A1A', borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A',
   },
-  tile: { width: 56, height: 56, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
+  tile: { width: 56, height: 56, borderRadius: 12 },
   text: { flex: 1, minWidth: 0, gap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   title: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: '#FFFFFF' },

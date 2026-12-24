@@ -1,33 +1,32 @@
 import React, { useState, useEffect, useRef } from 'react';
 import LoadingBrand from '../../components/LoadingBrand';
-import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput,
-  KeyboardAvoidingView, Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
 import { AuthStackParamList } from '../../types/navigation';
 import { supabase } from '../../lib/supabase';
 import { mapAuthError } from '../../lib/authErrors';
 import { PRIVACY_URL, TERMS_URL } from '../../lib/legalLinks';
 import { openLink } from '../../lib/openLink';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
-import { PLACEHOLDER_COLOR } from '../../context/ThemeContext';
+import EntryBackdrop from '../../components/entry/EntryBackdrop';
+import EntryButton from '../../components/entry/EntryButton';
+import EntryField from '../../components/entry/EntryField';
+import EntrySheet, { EntrySheetHandle } from '../../components/entry/EntrySheet';
+import { animateSheet } from '../../components/entry/keyboard';
 
 type Props = {
   navigation: NativeStackNavigationProp<AuthStackParamList, 'SignUp'>;
 };
 
 const RESEND_COOLDOWN_S = 60;
+const TOO_SHORT = 'Password must be at least 8 characters.';
 
 export default function SignUpScreen({ navigation }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const passwordRef = useRef<TextInput>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setErrorState] = useState('');
   const [errorAction, setErrorAction] = useState<'signIn' | undefined>(undefined);
 
   // Set once signUp succeeds with no session (email confirmation required).
@@ -38,7 +37,7 @@ export default function SignUpScreen({ navigation }: Props) {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendLoading, setResendLoading] = useState(false);
-  const [resendMessage, setResendMessage] = useState('');
+  const [resendMessage, setResendMessageState] = useState('');
 
   // Email-OTP verification (the "Confirm signup" email carries a 6-digit code —
   // {{ .Token }} — not a link). verifyOtp returns a session on success, so the
@@ -46,7 +45,28 @@ export default function SignUpScreen({ navigation }: Props) {
   // AppNavigator → Onboarding, with no separate Login step.
   const [otp, setOtp] = useState('');
   const [verifying, setVerifying] = useState(false);
-  const [verifyError, setVerifyError] = useState('');
+  const [verifyError, setVerifyErrorState] = useState('');
+  const sheet = useRef<EntrySheetHandle>(null);
+  const codeRef = useRef<TextInput>(null);
+
+  // The sheet grows or shrinks with these messages.
+  function setError(message: string) {
+    if (message || error) animateSheet();
+    setErrorState(message);
+  }
+  function setResendMessage(message: string) {
+    if (message || resendMessage) animateSheet();
+    setResendMessageState(message);
+  }
+  function setVerifyError(message: string) {
+    if (message || verifyError) animateSheet();
+    setVerifyErrorState(message);
+  }
+
+  // Disabling the field while it verified dropped the keyboard.
+  useEffect(() => {
+    if (!verifying && verifyError) codeRef.current?.focus();
+  }, [verifying, verifyError]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -62,7 +82,7 @@ export default function SignUpScreen({ navigation }: Props) {
       return;
     }
     if (!isPasswordValid(password)) {
-      setError('Password must be at least 8 characters.');
+      setError(TOO_SHORT);
       return;
     }
 
@@ -89,6 +109,7 @@ export default function SignUpScreen({ navigation }: Props) {
         setError(mapped.message);
         setErrorAction(mapped.action);
       } else {
+        sheet.current?.expectKeyboard();
         setPendingEmail(email.trim());
         setResendCooldown(RESEND_COOLDOWN_S);
       }
@@ -142,87 +163,99 @@ export default function SignUpScreen({ navigation }: Props) {
     if (digits.length === 6) handleVerify(digits);
   }
 
-  if (pendingEmail) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.confirmWrap}>
-          <View style={styles.confirmIconWrap}>
-            <Ionicons name="mail-outline" size={40} color="#FC6A5B" />
-          </View>
-          <Text style={styles.title}>Enter your code</Text>
-          <Text style={styles.confirmSub}>We sent a 6-digit code to</Text>
-          <Text style={styles.confirmEmail}>{pendingEmail}</Text>
+  function clearError() {
+    setError('');
+    setErrorAction(undefined);
+  }
 
-          <TextInput
-            style={[styles.codeInput, verifyError ? styles.codeInputError : null]}
-            value={otp}
-            onChangeText={onOtpChange}
-            keyboardType="number-pad"
-            textContentType="oneTimeCode"
-            autoComplete="one-time-code"
-            maxLength={6}
-            autoFocus
-            editable={!verifying}
-            placeholder="••••••"
-            placeholderTextColor={PLACEHOLDER_COLOR}
-            accessibilityLabel="6-digit verification code"
-            returnKeyType="done"
-            onSubmitEditing={() => handleVerify(otp)}
+  const resendLive = resendCooldown <= 0;
+
+  return (
+    <EntrySheet
+      ref={sheet}
+      above={<EntryBackdrop />}
+      title={pendingEmail ? 'Enter your code' : 'Create account'}
+      subtitle={pendingEmail ? undefined : 'Start locking memories'}
+      onClose={pendingEmail ? undefined : () => navigation.goBack()}
+    >
+      {keyboardOpen => pendingEmail ? (
+        <View key="code">
+          <Text style={styles.sentTo} maxFontSizeMultiplier={1.3}>We sent a 6-digit code to</Text>
+          <Text style={styles.sentEmail} maxFontSizeMultiplier={1.3}>{pendingEmail}</Text>
+
+          {/* One real input, so SMS/mail autofill and VoiceOver work; the digits are drawn over it. */}
+          <View style={[styles.code, verifyError ? styles.codeError : null]}>
+            <TextInput
+              ref={codeRef}
+              style={styles.codeInput}
+              value={otp}
+              onChangeText={onOtpChange}
+              keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              editable={!verifying}
+              caretHidden
+              selectionColor="transparent"
+              accessibilityLabel="6-digit verification code"
+              returnKeyType="done"
+              onSubmitEditing={() => handleVerify(otp)}
+            />
+            <View
+              style={styles.codeOverlay}
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Text style={styles.digits} maxFontSizeMultiplier={1.3}>
+                {otp}
+                <Text style={styles.dots}>{'•'.repeat(6 - otp.length)}</Text>
+              </Text>
+            </View>
+          </View>
+
+          {verifyError ? <Text style={styles.message} maxFontSizeMultiplier={1.3}>{verifyError}</Text> : null}
+          {resendMessage ? (
+            <Text style={[styles.message, resendMessage === 'New code sent.' && styles.good]} maxFontSizeMultiplier={1.3}>
+              {resendMessage}
+            </Text>
+          ) : null}
+
+          <EntryButton
+            label="Verify & continue"
+            onPress={() => handleVerify(otp)}
+            loading={verifying}
+            disabled={otp.length !== 6}
+            style={verifyError || resendMessage ? styles.verifyAfterMessage : styles.verify}
           />
 
-          {verifyError ? <Text style={styles.error}>{verifyError}</Text> : null}
-          {resendMessage ? <Text style={styles.info}>{resendMessage}</Text> : null}
-
-          <TouchableOpacity
-            style={[styles.button, (verifying || otp.length !== 6) && styles.buttonDisabled]}
-            onPress={() => handleVerify(otp)}
-            disabled={verifying || otp.length !== 6}
-          >
-            {verifying ? (
-              <LoadingBrand size="small" color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Verify &amp; continue</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={handleResend} disabled={resendLoading || resendCooldown > 0}>
+          <TouchableOpacity style={styles.resend} onPress={handleResend} disabled={resendLoading || !resendLive} hitSlop={8} accessibilityRole="button">
             {resendLoading ? (
               <LoadingBrand size="small" color="#FC6A5B" />
             ) : (
-              <Text style={[styles.link, resendCooldown > 0 && styles.linkDisabled]}>
-                {resendCooldown > 0 ? `Resend code (${resendCooldown}s)` : 'Resend code'}
+              <Text style={[styles.resendText, resendLive && styles.accent]} maxFontSizeMultiplier={1.3}>
+                {resendLive ? 'Resend code' : `Resend code (${resendCooldown}s)`}
               </Text>
             )}
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() => { setPendingEmail(null); setOtp(''); setVerifyError(''); setResendMessage(''); }}
+            style={styles.different}
+            onPress={() => { animateSheet(); setPendingEmail(null); setOtp(''); setVerifyError(''); setResendMessage(''); }}
             disabled={verifying}
+            hitSlop={8}
+            accessibilityRole="button"
           >
-            <Text style={styles.useDifferent}>Use a different email</Text>
+            <Text style={styles.differentText} maxFontSizeMultiplier={1.3}>Use a different email</Text>
           </TouchableOpacity>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.inner}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back}>
-          <Text style={styles.backText}>← Back</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.title}>Create Account</Text>
-        <Text style={styles.subtitle}>Start locking memories</Text>
-
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            placeholder="Email"
-            placeholderTextColor={PLACEHOLDER_COLOR}
+        </View>
+      ) : (
+        <View key="form" style={styles.first}>
+          <EntryField
+            label="Email"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={t => { setEmail(t); clearError(); }}
             autoCapitalize="none"
             keyboardType="email-address"
             textContentType="emailAddress"
@@ -231,133 +264,96 @@ export default function SignUpScreen({ navigation }: Props) {
             blurOnSubmit={false}
             onSubmitEditing={() => passwordRef.current?.focus()}
           />
-          <View style={styles.passwordRow}>
-            <TextInput
+          <View style={styles.nextField}>
+            <EntryField
               ref={passwordRef}
-              style={[styles.input, styles.passwordInput]}
-              placeholder="Password"
-              placeholderTextColor={PLACEHOLDER_COLOR}
+              label="Password"
+              secure
+              error={error === TOO_SHORT}
               value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
+              onChangeText={t => {
+                if (!t !== !password) animateSheet(); // the rule row comes or goes
+                setPassword(t);
+                clearError();
+              }}
               textContentType="newPassword"
               autoComplete="new-password"
               returnKeyType="go"
               onSubmitEditing={handleSignUp}
             />
-            <TouchableOpacity
-              style={styles.eyeBtn}
-              onPress={() => setShowPassword(s => !s)}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-              hitSlop={8}
-            >
-              <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color="#888888" />
-            </TouchableOpacity>
           </View>
-          {password.length > 0 && <PasswordRequirements password={password} />}
-        </View>
-
-        {error ? (
-          <View style={styles.errorWrap}>
-            <Text style={styles.error}>{error}</Text>
-            {errorAction === 'signIn' && (
-              <TouchableOpacity onPress={() => navigation.navigate('Login', { email: email.trim() })}>
-                <Text style={styles.link}>Sign in instead</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : null}
-
-        <TouchableOpacity style={styles.button} onPress={handleSignUp} disabled={loading}>
-          {loading ? (
-            <LoadingBrand size="small" color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Create Account</Text>
+          {password.length > 0 && (
+            <View style={styles.rule}>
+              <PasswordRequirements password={password} />
+            </View>
           )}
-        </TouchableOpacity>
 
-        <Text style={styles.consentText}>
-          By creating an account you agree to our{' '}
-          <Text style={styles.consentLink} onPress={() => openLink(TERMS_URL)}>
-            Terms of Service
-          </Text>{' '}
-          and{' '}
-          <Text style={styles.consentLink} onPress={() => openLink(PRIVACY_URL)}>
-            Privacy Policy
+          <EntryButton label="Create account" onPress={handleSignUp} loading={loading} style={styles.submit} />
+
+          {error ? (
+            <View style={styles.errorWrap}>
+              <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text>
+              {errorAction === 'signIn' && (
+                <TouchableOpacity onPress={() => navigation.replace('Login', { email: email.trim() })} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.signInInstead} maxFontSizeMultiplier={1.3}>Sign in instead</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : null}
+
+          <Text style={[styles.consent, error ? styles.consentAfterError : null]}>
+            By creating an account you agree to our{' '}
+            <Text style={styles.consentLink} onPress={() => openLink(TERMS_URL)}>
+              Terms of Service
+            </Text>{' '}
+            and{' '}
+            <Text style={styles.consentLink} onPress={() => openLink(PRIVACY_URL)}>
+              Privacy Policy
+            </Text>
+            .
           </Text>
-          .
-        </Text>
 
-        <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-          <Text style={styles.switchText}>Already have an account? <Text style={styles.link}>Sign in</Text></Text>
-        </TouchableOpacity>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+          {!keyboardOpen && (
+            <TouchableOpacity style={styles.switch} onPress={() => navigation.replace('Login')} hitSlop={8} accessibilityRole="button">
+              <Text style={styles.switchText} maxFontSizeMultiplier={1.3}>Already have an account? <Text style={styles.switchLink}>Sign in</Text></Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+    </EntrySheet>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0A0A' },
-  inner: { flex: 1, paddingHorizontal: 24, paddingTop: 16, gap: 16 },
-  back: { paddingVertical: 8 },
-  backText: { color: '#FC6A5B', fontSize: 16 },
-  title: { fontSize: 32, fontWeight: '800', color: '#FFFFFF', marginTop: 16 },
-  subtitle: { fontSize: 16, color: '#888888' },
-  form: { gap: 12, marginTop: 8 },
-  input: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    color: '#FFFFFF',
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-  },
-  button: {
-    backgroundColor: '#FC6A5B',
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  buttonDisabled: { opacity: 0.5 },
-  codeInput: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-    color: '#FFFFFF',
-    fontSize: 32,
-    fontWeight: '700',
-    letterSpacing: 12,
-    textAlign: 'center',
-    paddingVertical: 16,
-    alignSelf: 'stretch',
-    marginTop: 16,
-    marginBottom: 4,
-  },
-  codeInputError: { borderColor: '#FF3B30' },
-  useDifferent: { color: '#666666', fontWeight: '600', textAlign: 'center', fontSize: 14, marginTop: 4 },
-  switchText: { color: '#888888', textAlign: 'center', fontSize: 15 },
-  consentText: { color: '#888888', textAlign: 'center', fontSize: 12, lineHeight: 17 },
-  consentLink: { color: '#FC6A5B', fontWeight: '600' },
-  link: { color: '#FC6A5B', fontWeight: '600', textAlign: 'center', fontSize: 15 },
-  linkDisabled: { color: '#555555' },
-  error: { color: '#FF3B30', textAlign: 'center', fontSize: 14 },
-  errorWrap: { gap: 8 },
-  info: { color: '#30D158', textAlign: 'center', fontSize: 14 },
-  passwordRow: { position: 'relative', justifyContent: 'center' },
-  passwordInput: { paddingRight: 48 },
-  eyeBtn: { position: 'absolute', right: 14, padding: 4 },
-  confirmWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 10 },
-  confirmIconWrap: {
-    width: 84, height: 84, borderRadius: 42, backgroundColor: '#1A1A1A',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 8,
-  },
-  confirmSub: { fontSize: 15, color: '#888888', marginTop: 4 },
-  confirmEmail: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
-  confirmHint: { fontSize: 14, color: '#666666', textAlign: 'center', lineHeight: 20, marginBottom: 12 },
+  first: { marginTop: 17 },
+  nextField: { marginTop: 10 },
+  rule: { marginTop: 10 },
+  submit: { marginTop: 18 },
+  errorWrap: { marginTop: 10, alignItems: 'center', gap: 8 },
+  error: { fontSize: 14, fontWeight: '500', textAlign: 'center', color: '#FF3B30' },
+  signInInstead: { fontSize: 14, fontWeight: '600', color: '#FC6A5B' },
+  consent: { marginTop: 12, alignSelf: 'center', maxWidth: 337, fontSize: 12, textAlign: 'center', color: '#888888' },
+  consentAfterError: { marginTop: 11 },
+  consentLink: { fontWeight: '700', color: '#FC6A5B' },
+  switch: { marginTop: 28, alignSelf: 'center' },
+  switchText: { fontSize: 15, color: '#888888' },
+  switchLink: { fontWeight: '700', color: '#FC6A5B' },
+  sentTo: { marginTop: 7, fontSize: 14, fontWeight: '500', color: '#888888' },
+  sentEmail: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  code: { marginTop: 18, height: 72, borderRadius: 12, borderWidth: 1.5, borderColor: '#FC6A5B', backgroundColor: '#242424' },
+  codeError: { borderColor: '#FF3B30' },
+  codeInput: { ...StyleSheet.absoluteFillObject, color: 'transparent', fontSize: 32, textAlign: 'center' },
+  // The left padding balances the spacing after the last digit.
+  codeOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingLeft: 14 },
+  digits: { fontSize: 32, fontWeight: '700', letterSpacing: 14, color: '#FFFFFF' },
+  dots: { color: '#888888' },
+  message: { marginTop: 10, fontSize: 14, fontWeight: '500', textAlign: 'center', color: '#FF3B30' },
+  good: { color: '#30D158' },
+  verify: { marginTop: 16 },
+  verifyAfterMessage: { marginTop: 10 },
+  resend: { marginTop: 16, alignSelf: 'center' },
+  resendText: { fontSize: 14, fontWeight: '600', color: '#888888' },
+  accent: { color: '#FC6A5B' },
+  different: { marginTop: 15, alignSelf: 'center' },
+  differentText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
 });

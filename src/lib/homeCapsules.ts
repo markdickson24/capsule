@@ -63,6 +63,9 @@ const PALETTES: CapsulePalette[] = [
   { hero: ['#D2453F', '#8E1F45', '#2B0B2E'], tile: ['#FF7A59', '#8E1F45'] },
 ];
 
+/** The blue a group wears before it has an id to pick a colour from. */
+export const NEW_GROUP_PALETTE = PALETTES[3];
+
 /** Stable colour per capsule (FNV-1a over the id). */
 export function paletteFor(id: string): CapsulePalette {
   let h = 0x811c9dc5;

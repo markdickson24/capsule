@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Check, Close } from './capsule/CapsuleIcons';
 
 const MIN_LENGTH = 8;
 
@@ -19,14 +19,12 @@ export function isPasswordValid(password: string): boolean {
 // one-line addition, not a rewrite.
 export default function PasswordRequirements({ password }: { password: string }) {
   const met = isPasswordValid(password);
+  const color = met ? '#30D158' : '#FF3B30';
+  const Icon = met ? Check : Close;
   return (
     <View style={styles.row}>
-      <Ionicons
-        name={met ? 'checkmark-circle' : 'close-circle'}
-        size={16}
-        color={met ? '#30D158' : '#FF3B30'}
-      />
-      <Text style={[styles.label, { color: met ? '#30D158' : '#FF3B30' }]}>
+      <Icon size={16} color={color} />
+      <Text style={[styles.label, { color }]} maxFontSizeMultiplier={1.3}>
         {MIN_LENGTH} characters minimum
       </Text>
     </View>
@@ -34,6 +32,6 @@ export default function PasswordRequirements({ password }: { password: string })
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { fontSize: 13, fontWeight: '500' },
 });

@@ -1,410 +1,288 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import LoadingBrand from '../../components/LoadingBrand';
-import {
-  View, Text, StyleSheet, TextInput,
-  TouchableOpacity, ScrollView, Switch,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { supabase } from '../../lib/supabase';
-import { sessionStore } from '../../lib/sessionStore';
-import { Ionicons } from '@expo/vector-icons';
-import { AppStackParamList } from '../../types/navigation';
-import { UnlockMode } from '../../types/database';
-import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
-import DatePickerField, { START_DATE_QUICK_OPTIONS } from '../../components/DatePicker';
-import VotingWindowPicker from '../../components/VotingWindowPicker';
-import { cache } from '../../lib/cache';
-import { toast } from '../../lib/toast';
-import ConfirmModal from '../../components/ConfirmModal';
-import SkeletonBox, { SkeletonFormField } from '../../components/Skeleton';
+import PressableScale from '../../components/PressableScale';
 import RetryPrompt from '../../components/RetryPrompt';
+import SkeletonBox from '../../components/Skeleton';
+import { ChevronLeft, ChevronRight, Users } from '../../components/capsule/CapsuleIcons';
+import CreateButton from '../../components/create/CreateButton';
+import { Calendar, Sliders } from '../../components/create/CreateIcons';
+import ModeTabs from '../../components/create/ModeTabs';
+import type { FieldErrors } from '../../components/create/types';
+import EditCard, { CARD_HEIGHT } from '../../components/edit/EditCard';
+import EditDateSheet from '../../components/edit/EditDateSheet';
+import EditOptionsSheet from '../../components/edit/EditOptionsSheet';
+import FormTopBar from '../../components/group/FormTopBar';
+import { useTheme } from '../../context/ThemeContext';
+import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
+import { useKeyboardHeight } from '../../hooks/useKeyboardHeight';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
+import { cache } from '../../lib/cache';
+import { validateDraft } from '../../lib/createFlow';
+import {
+  EditForm, EditRow, editOpensLine, editOptionsSummary, isEdited, toDraft, toForm, toUpdate,
+} from '../../lib/editCapsule';
+import { sessionStore } from '../../lib/sessionStore';
+import { supabase } from '../../lib/supabase';
+import { toast } from '../../lib/toast';
+import { AppStackParamList } from '../../types/navigation';
 import { isLiveActivitySupported } from '../../../modules/expo-live-activity';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'EditCapsule'>;
 
-const UNLOCK_MODES: { mode: UnlockMode; label: string }[] = [
-  { mode: 'time', label: 'Date' },
-  { mode: 'proximity', label: 'Together' },
-  { mode: 'both', label: 'Both' },
-];
+type Loaded = {
+  form: EditForm;
+  ownerId: string;
+  coverKey: string | null;
+  surprise: boolean;
+  /** Joined members, the owner included. */
+  people: number;
+};
 
-function unlockModeHint(mode: UnlockMode) {
-  if (mode === 'time') return 'Opens on the date you set.';
-  if (mode === 'proximity') return 'Opens when all members are in the same place.';
-  return 'Opens once the date has passed and all members are together.';
-}
+// How far down the card its note ends: kept above the keyboard.
+const INPUTS_BOTTOM = 230;
 
 export default function EditCapsuleScreen({ route, navigation }: Props) {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const scroll = useRef<ScrollView>(null);
   const { capsuleId } = route.params;
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [unlockDate, setUnlockDate] = useState<Date | null>(null);
-  const [contribLockDate, setContribLockDate] = useState<Date | null>(null);
-  const [startDate, setStartDate] = useState<Date | null>(null);
-  const [unlockMode, setUnlockMode] = useState<UnlockMode>('time');
-  const [votingHours, setVotingHours] = useState(48);
-  const [liveActivity, setLiveActivity] = useState(true);
-  const liveActivitySupported = isLiveActivitySupported();
-  const [fetching, setFetching] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [error, setError] = useState('');
+  const liveSupported = isLiveActivitySupported();
 
-  const loadCapsule = useCallback(async () => {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [form, setForm] = useState<EditForm | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [saving, setSaving] = useState(false);
+  /** It unlocked while this screen was open, so nothing may change. */
+  const [opened, setOpened] = useState(false);
+  const [sheet, setSheet] = useState<'date' | 'options' | null>(null);
+  const attempt = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++attempt.current;
+    setFailed(false);
     const session = sessionStore.get();
     if (!session) { navigation.goBack(); return; }
 
-    const { data, error: err } = await supabase
+    const { data, error } = await supabase
       .from('capsules')
-      .select('id, owner_id, title, description, status, unlock_at, contribution_lock_at, contribution_start_at, unlock_mode, superlative_voting_hours, live_activity_enabled')
+      .select('owner_id, title, description, status, unlock_at, contribution_lock_at, contribution_start_at, unlock_mode, superlative_voting_hours, live_activity_enabled, owner_preview_locked, cover_key, capsule_members(joined_at)')
       .eq('id', capsuleId)
       .single();
 
-    if (err || !data) { navigation.goBack(); return; }
-    if ((data as any).owner_id !== session.user.id) { navigation.goBack(); return; }
-    if ((data as any).status === 'unlocked') { navigation.goBack(); return; }
+    // A retry may have overtaken this one, and the form may hold edits by now.
+    if (mine !== attempt.current) return;
+    if (error || !data) { setFailed(true); return; }
+    const row = data as unknown as EditRow & {
+      owner_id: string; status: string; owner_preview_locked: boolean;
+      cover_key: string | null; capsule_members: { joined_at: string | null }[] | null;
+    };
+    if (row.owner_id !== session.user.id || row.status === 'unlocked') { navigation.goBack(); return; }
 
-    setTitle((data as any).title);
-    setDescription((data as any).description ?? '');
-    setUnlockDate(new Date((data as any).unlock_at));
-    setContribLockDate(
-      (data as any).contribution_lock_at ? new Date((data as any).contribution_lock_at) : null
-    );
-    setStartDate(
-      (data as any).contribution_start_at ? new Date((data as any).contribution_start_at) : null
-    );
-    setUnlockMode((data as any).unlock_mode ?? 'time');
-    setVotingHours((data as any).superlative_voting_hours ?? 48);
-    setLiveActivity(
-      typeof (data as any).live_activity_enabled === 'boolean' ? (data as any).live_activity_enabled : true
-    );
-    setFetching(false);
+    const next = toForm(row);
+    setForm(next);
+    setLoaded({
+      form: next,
+      ownerId: row.owner_id,
+      coverKey: row.cover_key,
+      surprise: row.owner_preview_locked,
+      people: (row.capsule_members ?? []).filter(m => m.joined_at != null).length,
+    });
   }, [capsuleId, navigation]);
 
-  useEffect(() => {
-    loadCapsule().catch(() => navigation.goBack());
-  }, [loadCapsule]);
+  const start = useCallback(() => { load().catch(() => setFailed(true)); }, [load]);
+  useEffect(start, [start]);
 
-  const { timedOut, reset: resetTimeout } = useLoadingTimeout(fetching);
+  const { timedOut, reset } = useLoadingTimeout(!form && !failed);
+
+  const covers = useCapsuleCovers(loaded
+    ? [{ id: capsuleId, owner_id: loaded.ownerId, cover_key: loaded.coverKey, status: 'active' }]
+    : null);
+
+  const bar = (
+    <FormTopBar
+      title="Edit capsule"
+      icon={<ChevronLeft size={20} color="#FFFFFF" />}
+      label="Back"
+      onPress={() => navigation.goBack()}
+    />
+  );
+
+  if (!form || !loaded) {
+    return (
+      <View style={styles.screen}>
+        {bar}
+        {failed || timedOut ? (
+          <RetryPrompt
+            message={failed ? 'Couldn’t load this capsule' : undefined}
+            onRetry={() => { reset(); start(); }}
+          />
+        ) : (
+          <View style={styles.content} testID="edit-skeleton">
+            <SkeletonBox height={CARD_HEIGHT} borderRadius={26} />
+            <SkeletonBox height={140} borderRadius={18} />
+            <SkeletonBox height={62} borderRadius={16} />
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  const now = new Date();
+  const patch = (next: Partial<EditForm>) => {
+    setForm(f => f && { ...f, ...next });
+    setErrors({});
+  };
+  const together = form.unlockMode === 'proximity';
+  const opens = editOpensLine(form, now);
+  const optionsError = errors.startAt ?? errors.closeAt ?? errors.votingHours;
+  const dirty = isEdited(form, loaded.form);
 
   async function handleSave() {
-    setError('');
-    if (!title.trim()) { setError('Give your capsule a name.'); return; }
-    if (title.trim().length > 100) { setError('Name must be 100 characters or less.'); return; }
-    if (description.trim().length > 500) { setError('Description must be 500 characters or less.'); return; }
-    if (unlockMode !== 'proximity') {
-      if (!unlockDate) { setError('Set a valid unlock date.'); return; }
-      if (unlockDate <= new Date()) { setError('Unlock date must be in the future.'); return; }
-      if (startDate && startDate >= unlockDate) {
-        setError('Start date must be before the unlock date.');
-        return;
-      }
-      if (contribLockDate && contribLockDate >= unlockDate) {
-        setError('Contribution lock must be before the unlock date.');
-        return;
-      }
-    }
-    // Independent of unlock_mode: unlock_at is just a placeholder in
-    // proximity mode, but the start/deadline RLS gates apply regardless of
-    // mode, so this must always run or a proximity capsule can end up with
-    // Starts after the Uploads Deadline and never receive a single upload.
-    if (startDate && contribLockDate && startDate >= contribLockDate) {
-      setError('Start date must be before the uploads deadline.');
-      return;
-    }
-    if (votingHours < 1 || votingHours > 720) {
-      setError('Voting window must be between 1 and 720 hours.');
-      return;
-    }
+    if (!form) return;
+    Keyboard.dismiss();
+    const invalid = validateDraft(toDraft(form, new Date()), new Date());
+    setErrors(invalid ?? {});
+    if (invalid) return;
 
     setSaving(true);
-    const { error: err } = await supabase
+    // Only while still locked: it may have opened since this screen loaded.
+    const { error, count } = await supabase
       .from('capsules')
-      .update({
-        title: title.trim(),
-        description: description.trim() || null,
-        unlock_at: (unlockDate ?? new Date()).toISOString(),
-        contribution_lock_at: contribLockDate?.toISOString() ?? null,
-        contribution_start_at: startDate?.toISOString() ?? null,
-        unlock_mode: unlockMode,
-        superlative_voting_hours: votingHours,
-        live_activity_enabled: liveActivity,
-      })
-      .eq('id', capsuleId);
+      .update(toUpdate(form), { count: 'exact' })
+      .eq('id', capsuleId)
+      .eq('status', 'active');
     setSaving(false);
 
-    if (err) { setError('Failed to save changes. Please try again.'); return; }
+    if (error) { toast.error('Failed to save changes. Please try again.'); return; }
     cache.invalidate('capsules');
+    if (count === 0) { setOpened(true); return; }
     navigation.goBack();
   }
 
-  async function handleArchive() {
-    setArchiving(true);
-    // Per-member archive: stamps the caller's own capsule_members.archived_at
-    // via the security-definer RPC — a direct capsules.archived_at update
-    // would hide the capsule for every member, not just this user.
-    const { error: archiveError } = await supabase.rpc('set_capsule_archived', {
-      p_capsule_id: capsuleId,
-      p_archived: true,
-    });
-    setArchiving(false);
-    if (archiveError) {
-      toast.error("Couldn't archive the capsule — try again.");
-      return;
-    }
-    cache.invalidate('capsules', 'profile');
-    navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
-  }
+  const open = (next: 'date' | 'options') => () => { Keyboard.dismiss(); setSheet(next); };
 
-  async function confirmDelete() {
-    setDeleting(true);
-    // Key collection + storage cleanup + the capsule delete all happen
-    // server-side in one SECURITY DEFINER RPC — a client-side select on
-    // `media` can't see any rows while the capsule is locked in surprise
-    // mode (owner_preview_locked), which used to leave every file orphaned
-    // in the capsule-media bucket. See BUGS.md #1 /
-    // 20260718090000_delete_capsule_with_storage.sql.
-    const { error: deleteErr } = await supabase.rpc('delete_capsule_with_storage', {
-      p_capsule_id: capsuleId,
-    });
-    setDeleting(false);
-    if (deleteErr) {
-      setShowDeleteConfirm(false);
-      setError('Failed to delete capsule. Please try again.');
-      return;
-    }
-
-    setShowDeleteConfirm(false);
-    cache.invalidate('capsules', 'profile');
-    navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
-  }
-
-  if (fetching) {
-    if (timedOut) {
-      return (
-        <SafeAreaView style={styles.container}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-            <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-          </TouchableOpacity>
-          <RetryPrompt onRetry={() => { resetTimeout(); loadCapsule().catch(() => navigation.goBack()); }} />
-        </SafeAreaView>
-      );
-    }
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.backBtn}>
-          <SkeletonBox width={60} height={16} borderRadius={6} />
-        </View>
-        <View style={styles.scroll}>
-          <SkeletonBox width={160} height={28} borderRadius={8} />
-          <SkeletonBox width={220} height={14} borderRadius={6} style={{ marginTop: 4 }} />
-          <SkeletonFormField style={{ marginTop: 24 }} />
-          <SkeletonFormField style={{ marginTop: 16 }} />
-          <View style={{ gap: 8, marginTop: 16 }}>
-            <SkeletonBox width={100} height={12} borderRadius={4} />
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <SkeletonBox height={48} borderRadius={12} style={{ flex: 1 }} />
-              <SkeletonBox height={48} borderRadius={12} style={{ flex: 1 }} />
-              <SkeletonBox height={48} borderRadius={12} style={{ flex: 1 }} />
-            </View>
-          </View>
-          <SkeletonBox width="100%" height={54} borderRadius={16} style={{ marginTop: 32 }} />
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const dateRow = (
+    <>
+      {together ? <Users size={20} color={accentColor} /> : <Calendar size={20} color={accentColor} />}
+      <View style={styles.text}>
+        <Text style={styles.dateTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.3}>{opens.title}</Text>
+        <Text style={styles.sub} maxFontSizeMultiplier={1.3}>{opens.sub}</Text>
+      </View>
+    </>
+  );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-        <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-      </TouchableOpacity>
-
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.screenTitle}>Edit Capsule</Text>
-        <Text style={styles.subtitle}>Only you can see these changes</Text>
-
-        <View style={styles.section}>
-          <Text style={styles.label}>Name</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Capsule name"
-            placeholderTextColor={PLACEHOLDER_COLOR}
-            value={title}
-            onChangeText={setTitle}
-            maxLength={100}
-          />
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.label}>Description <Text style={styles.optional}>(optional)</Text></Text>
-          <TextInput
-            style={[styles.input, styles.textarea]}
-            placeholder="What's inside this capsule?"
-            placeholderTextColor={PLACEHOLDER_COLOR}
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            numberOfLines={3}
-            maxLength={500}
-          />
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.label}>Unlock When</Text>
-          <View style={styles.toggle}>
-            {UNLOCK_MODES.map(({ mode, label }) => (
-              <TouchableOpacity
-                key={mode}
-                style={[styles.toggleOption, unlockMode === mode && [styles.toggleActive, { borderColor: accentColor, backgroundColor: `${accentColor}22` }]]}
-                onPress={() => setUnlockMode(mode)}
-              >
-                <Text style={[styles.toggleText, unlockMode === mode && [styles.toggleTextActive, { color: accentColor }]]}>{label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.modeHint}>{unlockModeHint(unlockMode)}</Text>
-        </View>
-
-        <DatePickerField
-          label="Starts"
-          optional
-          value={startDate}
-          onChange={setStartDate}
-          contextLabel="No one can add photos until this date"
-          quickOptions={START_DATE_QUICK_OPTIONS}
-            toggleOnDefault="now"
+    <View style={[styles.screen, { paddingBottom: keyboard }]}>
+      {bar}
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        onLayout={e => {
+          if (keyboard) scroll.current?.scrollTo({ y: Math.max(0, INPUTS_BOTTOM - e.nativeEvent.layout.height) });
+        }}
+      >
+        <EditCard
+          capsuleId={capsuleId}
+          cover={covers[capsuleId]}
+          title={form.title}
+          note={form.note}
+          onTitle={title => patch({ title })}
+          onNote={note => patch({ note })}
+          mode={form.unlockMode}
+          unlockAt={form.unlockAt}
+          surprise={loaded.surprise}
+          error={errors.title ?? errors.note}
         />
-        {unlockMode !== 'proximity' && (
-          <DatePickerField
-            label="Unlock Date"
-            value={unlockDate}
-            onChange={setUnlockDate}
-            contextLabel="Capsule unlocks for everyone"
-            rangeStart={startDate}
-          />
-        )}
-        <DatePickerField label="Uploads Deadline" optional value={contribLockDate} onChange={setContribLockDate} contextLabel="No one can add photos after this date" />
 
-        <VotingWindowPicker value={votingHours} onChange={setVotingHours} />
-
-        {liveActivitySupported && (
-          <View style={styles.section}>
-            <Text style={styles.label}>Live countdown</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text style={[styles.modeHint, { flex: 1 }]}>
-                {liveActivity
-                  ? 'Members see a live countdown and camera button on their lock screen while this capsule is open for photos.'
-                  : "No lock screen countdown for this capsule."}
-              </Text>
-              <Switch
-                value={liveActivity}
-                onValueChange={setLiveActivity}
-                trackColor={{ false: '#2A2A2A', true: accentColor }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor="#2A2A2A"
-              />
-            </View>
+        <View style={styles.opens}>
+          <View style={styles.opensHead}>
+            <Text style={styles.opensTitle} maxFontSizeMultiplier={1.3}>Opens</Text>
+            <ModeTabs value={form.unlockMode} onChange={unlockMode => patch({ unlockMode })} size="small" />
           </View>
-        )}
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        <TouchableOpacity style={[styles.saveButton, { backgroundColor: accentColor }]} onPress={handleSave} disabled={saving}>
-          {saving ? <LoadingBrand size="small" color={onAccentColor} /> : <Text style={[styles.saveButtonText, { color: onAccentColor }]}>Save Changes</Text>}
-        </TouchableOpacity>
-
-        <View style={styles.dangerZone}>
-          <Text style={styles.dangerLabel}>Danger Zone</Text>
-          <TouchableOpacity style={styles.archiveBtn} onPress={handleArchive} disabled={archiving || deleting}>
-            {archiving ? <LoadingBrand size="small" color="#888888" /> : (
-              <>
-                <Ionicons name="archive-outline" size={18} color="#888888" />
-                <Text style={styles.archiveBtnText}>Archive Capsule</Text>
-              </>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.deleteBtn} onPress={() => setShowDeleteConfirm(true)} disabled={archiving || deleting}>
-            {deleting ? <LoadingBrand size="small" color="#FF3B30" /> : (
-              <>
-                <Ionicons name="trash-outline" size={18} color="#FF3B30" />
-                <Text style={styles.deleteBtnText}>Delete Capsule</Text>
-              </>
-            )}
-          </TouchableOpacity>
+          {together ? (
+            <View style={styles.dateRow}>{dateRow}</View>
+          ) : (
+            <PressableScale
+              style={styles.dateRow}
+              scaleTo={0.98}
+              onPress={open('date')}
+              accessibilityRole="button"
+              accessibilityLabel={`Opens ${opens.title}, ${opens.sub}. Change date`}
+            >
+              {dateRow}
+              <ChevronRight size={18} color="#888888" strokeWidth={2} />
+            </PressableScale>
+          )}
+          {errors.unlockAt ? <Text style={styles.error} maxFontSizeMultiplier={1.3}>{errors.unlockAt}</Text> : null}
         </View>
+
+        <PressableScale style={styles.more} scaleTo={0.98} onPress={open('options')} accessibilityRole="button">
+          <Sliders size={20} color="#FFFFFF" />
+          <View style={styles.text}>
+            <Text style={styles.moreTitle} maxFontSizeMultiplier={1.3}>More options</Text>
+            <Text style={optionsError ? styles.error : styles.sub} maxFontSizeMultiplier={1.3}>
+              {optionsError ?? editOptionsSummary(form, liveSupported)}
+            </Text>
+          </View>
+          <ChevronRight size={18} color="#888888" strokeWidth={2} />
+        </PressableScale>
       </ScrollView>
 
-      <ConfirmModal
-        visible={showDeleteConfirm}
-        title="Delete Capsule"
-        message="This permanently deletes the capsule and all its media. This cannot be undone."
-        confirmLabel="Delete"
-        destructive
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setShowDeleteConfirm(false)}
+      <View style={[styles.footer, { paddingBottom: keyboard ? 8 : Math.max(insets.bottom + 4, 16) }]}>
+        <Text style={[styles.note, opened && styles.error]} maxFontSizeMultiplier={1.3} accessibilityLiveRegion="polite">
+          {opened ? 'This capsule has already opened.' : 'Changes show up for everyone in the capsule.'}
+        </Text>
+        <CreateButton label="Save changes" onPress={handleSave} loading={saving} disabled={!dirty || opened} />
+      </View>
+
+      <EditDateSheet
+        visible={sheet === 'date'}
+        onClose={() => setSheet(null)}
+        value={form}
+        saved={loaded.form}
+        people={loaded.people}
+        onDone={next => { patch(next); setSheet(null); }}
       />
-    </SafeAreaView>
+      <EditOptionsSheet
+        visible={sheet === 'options'}
+        onClose={() => setSheet(null)}
+        form={form}
+        patch={patch}
+        errors={errors}
+        liveSupported={liveSupported}
+        surprise={loaded.surprise}
+        onOpenDate={() => setSheet('date')}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0A0A' },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
-  backText: { color: '#FF6B35', fontSize: 16, fontWeight: '600' },
-  scroll: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 120, gap: 24 },
-  screenTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
-  subtitle: { fontSize: 15, color: '#888888', marginTop: -16 },
-  section: { gap: 8 },
-  label: { fontSize: 14, fontWeight: '600', color: '#AAAAAA', textTransform: 'uppercase', letterSpacing: 0.5 },
-  optional: { fontWeight: '400', color: '#555555', textTransform: 'none' },
-  input: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    color: '#FFFFFF',
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
+  screen: { flex: 1, backgroundColor: '#0A0A0A' },
+  content: { paddingHorizontal: 16, paddingBottom: 16, gap: 16 },
+  opens: { backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A', borderRadius: 18, padding: 15, gap: 12 },
+  opensHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  opensTitle: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
+  dateRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60,
+    backgroundColor: '#242424', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10,
   },
-  textarea: { minHeight: 80, textAlignVertical: 'top' },
-  toggle: { flexDirection: 'row', gap: 8 },
-  toggleOption: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    borderWidth: 1, borderColor: '#2A2A2A', alignItems: 'center', backgroundColor: '#1A1A1A',
+  text: { flex: 1, gap: 1 },
+  dateTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  sub: { fontSize: 13, fontWeight: '500', color: '#888888' },
+  more: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62,
+    borderWidth: 1, borderColor: '#2A2A2A', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10,
   },
-  toggleActive: { borderColor: '#FF6B35', backgroundColor: '#2A1500' },
-  toggleText: { color: '#666666', fontWeight: '600', fontSize: 15 },
-  toggleTextActive: { color: '#FF6B35' },
-  modeHint: { fontSize: 13, color: '#888888' },
-  error: { color: '#FF3B30', fontSize: 14, textAlign: 'center' },
-  saveButton: {
-    backgroundColor: '#FF6B35',
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  saveButtonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  dangerZone: { gap: 10, marginTop: 8, paddingTop: 24, borderTopWidth: 1, borderTopColor: '#1A1A1A' },
-  dangerLabel: { fontSize: 12, fontWeight: '600', color: '#888888', textTransform: 'uppercase', letterSpacing: 0.5 },
-  archiveBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderRadius: 14, paddingVertical: 16,
-    backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  archiveBtnText: { color: '#888888', fontSize: 16, fontWeight: '600' },
-  deleteBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderRadius: 14, paddingVertical: 16,
-    backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#3A1A1A',
-  },
-  deleteBtnText: { color: '#FF3B30', fontSize: 16, fontWeight: '600' },
+  moreTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
+  error: { fontSize: 13, fontWeight: '500', color: '#FF6961' },
+  footer: { paddingHorizontal: 16, paddingTop: 8, gap: 18 },
+  note: { fontSize: 13, fontWeight: '500', color: '#888888', textAlign: 'center' },
 });

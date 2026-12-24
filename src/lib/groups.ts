@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { sessionStore } from './sessionStore';
 import { computeNextOccurrence, RecurrenceAnchor, RecurrenceInterval } from './recurrence';
+import { seedAnchor } from './groupSchedule';
 
 export type GroupRecurrence = RecurrenceInterval;
 
@@ -52,20 +53,7 @@ export function anchorFromGroup(group: GroupRow): RecurrenceAnchor {
   };
 }
 
-// Fills in any missing calendar sub-field of a raw anchor with today's date
-// (UTC — must match the UTC anchor_hour/anchor_minute already on the row and
-// the UTC-only math in recurrence.ts), exactly mirroring
-// ManageGroupScreen.load's defaulting. Needed because (a) a pre-existing
-// group only has the sub-field for its ORIGINAL recurrence_interval populated
-// (20260713010000_groups_recurrence_revamp.sql backfilled just that one per
-// group), and (b) the group creator can PATCH any anchor column to null
-// directly — RLS allows it (they own the row) and the CHECK constraint
-// accepts NULL — without ever touching recurrence_interval, so a row can
-// silently lose the very sub-field computeNextOccurrence requires for its
-// current interval. computeNextOccurrence throws when a required field is
-// missing; every call site below must default first (this function) and
-// still guard the call itself, since a direct-PATCH bypass can reintroduce a
-// missing field the caller has no way to have re-validated.
+// A stored row as a complete anchor, whichever interval it was last saved with.
 function defaultAnchorFields(raw: {
   anchor_weekday: number | null;
   anchor_day_of_month: number | null;
@@ -74,15 +62,14 @@ function defaultAnchorFields(raw: {
   anchor_hour: number | null;
   anchor_minute: number | null;
 }): RecurrenceAnchor {
-  const now = new Date();
-  return {
-    weekday: raw.anchor_weekday ?? now.getUTCDay(),
-    dayOfMonth: raw.anchor_day_of_month ?? now.getUTCDate(),
-    month: raw.anchor_month ?? (now.getUTCMonth() + 1),
-    day: raw.anchor_day ?? now.getUTCDate(),
-    hour: raw.anchor_hour ?? 9,
-    minute: raw.anchor_minute ?? 0,
-  };
+  return seedAnchor({
+    weekday: raw.anchor_weekday ?? undefined,
+    dayOfMonth: raw.anchor_day_of_month ?? undefined,
+    month: raw.anchor_month ?? undefined,
+    day: raw.anchor_day ?? undefined,
+    hour: raw.anchor_hour ?? undefined,
+    minute: raw.anchor_minute ?? undefined,
+  }, new Date());
 }
 
 export async function listMyGroups(): Promise<GroupRow[]> {

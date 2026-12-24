@@ -1,48 +1,41 @@
 import React, { useEffect, useRef, useState } from 'react';
-import LoadingBrand from '../../components/LoadingBrand';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity,
-  Platform, KeyboardAvoidingView, Animated, Share,
-} from 'react-native';
-import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, StyleSheet, Platform, Animated, Share } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
 import { supabase, getFreshSession } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
-import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { AppStackParamList } from '../../types/navigation';
 import { MOMENTS, GENERAL_MOMENT, Moment } from '../../lib/onboardingMoments';
+import { displayTitle, momentAfterTyping } from '../../lib/onboardingFlow';
 import { pickDefaults } from '../../lib/awardPool';
 import { cache } from '../../lib/cache';
 import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
 import { requestPushPermission } from '../../hooks/usePushNotifications';
-import { DISCORD_URL } from '../../lib/communityLinks';
-import DatePickerField from '../../components/DatePicker';
 import type { TablesUpdate } from '../../types/supabase';
 import { proGateHit } from '../../lib/proGate';
 import { setTourPending } from '../../lib/tourStorage';
-import { openLink } from '../../lib/openLink';
 import { reportError } from '../../lib/sentry';
 import { pickerErrorMessage, isICloudPickerError } from '../../lib/mediaErrors';
+import MomentStep from '../../components/onboarding/MomentStep';
+import NameStep from '../../components/onboarding/NameStep';
+import NotifyStep from '../../components/onboarding/NotifyStep';
+import OnboardingBackdrop from '../../components/onboarding/OnboardingBackdrop';
+import OpenDateSheet from '../../components/onboarding/OpenDateSheet';
+import Progress from '../../components/onboarding/Progress';
+import SealedStep from '../../components/onboarding/SealedStep';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Onboarding'>;
 
-type Step = 1 | 2 | 3 | 4 | 5;
+type Step = 1 | 2 | 3 | 4;
 
 // AsyncStorage flag: user said "maybe later" on the notification primer.
 // A future contextual re-ask (e.g. after their first accepted invite) can
 // check this to know the native prompt is still unspent.
 const NOTIF_REPRIME_PREFIX = 'cap_notif_reprime:';
-
-function formatUnlockDate(d: Date): string {
-  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
-}
 
 function formatCountdown(d: Date): string {
   const ms = d.getTime() - Date.now();
@@ -57,13 +50,7 @@ function formatCountdown(d: Date): string {
   return `in ${Math.max(1, mins)} minute${mins === 1 ? '' : 's'}`;
 }
 
-// Chunk the 6 moment cards into rows of 2 — flex:1 cards inside fixed rows,
-// never percentage widths (iOS ScrollView computes those to 0).
-const MOMENT_ROWS: Moment[][] = [];
-for (let i = 0; i < MOMENTS.length; i += 2) MOMENT_ROWS.push(MOMENTS.slice(i, i + 2));
-
 export default function OnboardingScreen({ navigation }: Props) {
-  const { accentColor, onAccentColor } = useTheme();
   const [step, setStep] = useState<Step>(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -96,19 +83,19 @@ export default function OnboardingScreen({ navigation }: Props) {
       });
   }, []);
 
-  // Screen 2
-  const [moment, setMoment] = useState<Moment>(GENERAL_MOMENT);
-  const [intentText, setIntentText] = useState('');
-
-  // Screen 3
+  // Screen 2: the moment and the capsule it makes.
+  const [moment, setMoment] = useState<Moment>(MOMENTS[0]);
+  const [momentTapped, setMomentTapped] = useState(false);
+  // The person's own words; empty means the moment's seed.
   const [title, setTitle] = useState('');
-  const [unlockDate, setUnlockDate] = useState<Date | null>(null);
+  const [unlockDate, setUnlockDate] = useState<Date>(() => MOMENTS[0].dateChips[0].resolve());
   const [selectedChip, setSelectedChip] = useState<number | 'custom'>(0);
   const [customDateOpen, setCustomDateOpen] = useState(false);
+  const [skipping, setSkipping] = useState(false);
+  const creating = useRef(false);
 
-  // Screens 4–5
+  // Screens 3–4
   const [createdCapsuleId, setCreatedCapsuleId] = useState<string | null>(null);
-  const [countdownText, setCountdownText] = useState('');
   const sealAnim = useRef(new Animated.Value(0)).current;
 
   // Direction-aware step transition: fade + slide out toward the "leaving"
@@ -117,36 +104,50 @@ export default function OnboardingScreen({ navigation }: Props) {
   const stepOpacity = useRef(new Animated.Value(1)).current;
   const stepTranslate = useRef(new Animated.Value(0)).current;
   const transitioningRef = useRef(false);
+  const stepRef = useRef<Step>(1);
+  const queuedStep = useRef<Step | null>(null);
 
   function transitionToStep(next: Step) {
-    if (next === step || transitioningRef.current) return;
+    // Asked for mid-move: go there afterwards. Dropping it could leave a made
+    // capsule on the screen that made it.
+    if (transitioningRef.current) { queuedStep.current = next; return; }
+    if (next === stepRef.current) return;
     transitioningRef.current = true;
-    const dir = next > step ? 1 : -1;
+    const dir = next > stepRef.current ? 1 : -1;
     Animated.parallel([
       Animated.timing(stepOpacity, { toValue: 0, duration: 110, useNativeDriver: true }),
       Animated.timing(stepTranslate, { toValue: -28 * dir, duration: 110, useNativeDriver: true }),
     ]).start(() => {
+      stepRef.current = next;
       setStep(next);
       stepTranslate.setValue(28 * dir);
       Animated.parallel([
         Animated.timing(stepOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
         Animated.spring(stepTranslate, { toValue: 0, friction: 9, tension: 80, useNativeDriver: true }),
-      ]).start(() => { transitioningRef.current = false; });
+      ]).start(() => {
+        transitioningRef.current = false;
+        const queued = queuedStep.current;
+        queuedStep.current = null;
+        if (queued) transitionToStep(queued);
+      });
     });
   }
 
   const firstName = displayName.trim().split(/\s+/)[0] || '';
 
-  // ── Screen 5: seal ceremony + live countdown ──────────────────────────────
+  // ── Screen 4: seal ceremony ───────────────────────────────────────────────
   useEffect(() => {
-    if (step !== 5) return;
+    if (step !== 4) return;
     haptics.success();
     Animated.spring(sealAnim, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true }).start();
-    const tick = () => { if (unlockDate) setCountdownText(formatCountdown(unlockDate)); };
-    tick();
-    const interval = setInterval(tick, 30_000);
+  }, [step]);
+
+  // Keeps the countdowns moving.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (step !== 2 && step !== 4) return;
+    const interval = setInterval(() => setTick(n => n + 1), 30_000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
   // ── Avatar ────────────────────────────────────────────────────────────────
@@ -266,20 +267,32 @@ export default function OnboardingScreen({ navigation }: Props) {
     transitionToStep(2);
   }
 
-  function enterStep3(m: Moment, text: string) {
+  // ── Screen 2: choosing ────────────────────────────────────────────────────
+  function applyMoment(m: Moment) {
     setMoment(m);
-    setTitle(text.trim() || m.titleSeed);
-    const firstChip = m.dateChips[0];
-    setUnlockDate(firstChip ? firstChip.resolve() : null);
     setSelectedChip(0);
-    setCustomDateOpen(false);
+    setUnlockDate(m.dateChips[0].resolve());
     setError('');
-    transitionToStep(3);
   }
 
   function selectMomentCard(m: Moment) {
     haptics.light();
-    enterStep3(m, intentText);
+    setMomentTapped(true);
+    applyMoment(m);
+  }
+
+  function typeTitle(text: string) {
+    setTitle(text);
+    const next = momentAfterTyping(moment, momentTapped, text, GENERAL_MOMENT);
+    if (next === moment) return;
+    if (selectedChip === 'custom') setMoment(next); // their date stands
+    else applyMoment(next);
+  }
+
+  function selectChip(i: number) {
+    haptics.light();
+    setSelectedChip(i);
+    setUnlockDate(moment.dateChips[i].resolve());
   }
 
   async function skipToHome() {
@@ -303,7 +316,7 @@ export default function OnboardingScreen({ navigation }: Props) {
     if (ok) navigation.replace('Tabs', { screen: 'Home' });
   }
 
-  // ── Screen 3: create the capsule ──────────────────────────────────────────
+  // ── Screen 2: create the capsule ──────────────────────────────────────────
   async function createCapsule() {
     setError('');
     const finalTitle = title.trim() || moment.titleSeed;
@@ -365,10 +378,24 @@ export default function OnboardingScreen({ navigation }: Props) {
     setCreatedCapsuleId(capsuleId);
     setTitle(finalTitle);
     setSaving(false);
-    transitionToStep(4);
+    transitionToStep(3);
+    return true;
   }
 
-  // ── Screen 4: notification primer ─────────────────────────────────────────
+  async function onCreate() {
+    if (creating.current) return;
+    creating.current = true;
+    // Stays set once a capsule exists: the button is still there while the step fades out.
+    if (!(await createCapsule())) creating.current = false;
+  }
+
+  async function onSkip() {
+    setSkipping(true);
+    await skipToHome();
+    setSkipping(false);
+  }
+
+  // ── Screen 3: notification primer ─────────────────────────────────────────
   async function primerYes() {
     const session = sessionStore.get();
     setSaving(true);
@@ -378,7 +405,7 @@ export default function OnboardingScreen({ navigation }: Props) {
     }
     setSaving(false);
     haptics.light();
-    transitionToStep(5);
+    transitionToStep(4);
   }
 
   function primerLater() {
@@ -386,10 +413,10 @@ export default function OnboardingScreen({ navigation }: Props) {
     if (session) {
       AsyncStorage.setItem(`${NOTIF_REPRIME_PREFIX}${session.user.id}`, '1').catch(() => {});
     }
-    transitionToStep(5);
+    transitionToStep(4);
   }
 
-  // ── Screen 5 actions ──────────────────────────────────────────────────────
+  // ── Screen 4 actions ──────────────────────────────────────────────────────
   async function invitePeople() {
     if (!createdCapsuleId) return;
     try {
@@ -413,527 +440,67 @@ export default function OnboardingScreen({ navigation }: Props) {
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
-  const avatarInitial = firstName ? firstName[0].toUpperCase() : null;
-
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        {/* Progress dots */}
-        <View style={styles.progressRow}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <View
-              key={n}
-              style={[
-                styles.progressDot,
-                n === step && { backgroundColor: accentColor, width: 24 },
-                n < step && { backgroundColor: accentColor },
-              ]}
-            />
-          ))}
-        </View>
-
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {step === 1 && (
-            <View style={styles.stepBody}>
-              <Text style={styles.heading}>First things first — who are you?</Text>
-
-              <TouchableOpacity style={styles.avatarSlot} onPress={pickAvatar} activeOpacity={0.8}>
-                {avatarUri ? (
-                  <Image source={avatarUri} style={styles.avatarImg} />
-                ) : (
-                  <View style={[styles.avatarPlaceholder, { backgroundColor: accentColor }]}>
-                    <Ionicons name="camera-outline" size={32} color={onAccentColor} />
-                  </View>
-                )}
-                <Text style={[styles.avatarHint, { color: accentColor }]}>
-                  {avatarUri ? 'Change photo' : 'Add a photo (optional)'}
-                </Text>
-              </TouchableOpacity>
-
-              <TextInput
-                style={styles.input}
-                placeholder="Display name"
-                placeholderTextColor={PLACEHOLDER_COLOR}
-                value={displayName}
-                onChangeText={setDisplayName}
-                autoCapitalize="words"
-                maxLength={30}
-              />
-
-              {/* Live member-row preview — the first proof the app reacts to them */}
-              <View style={styles.previewCard}>
-                {avatarUri ? (
-                  <Image source={avatarUri} style={styles.previewAvatar} />
-                ) : (
-                  <View style={[styles.previewAvatar, styles.previewAvatarFallback, { backgroundColor: accentColor }]}>
-                    {avatarInitial
-                      ? <Text style={[styles.previewInitial, { color: onAccentColor }]}>{avatarInitial}</Text>
-                      : <Ionicons name="person-outline" size={16} color={onAccentColor} />}
-                  </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.previewName} numberOfLines={1}>
-                    {displayName.trim() || 'Your name'}
-                  </Text>
-                  <Text style={styles.previewMeta}>added 3 photos · just now</Text>
-                </View>
-              </View>
-              <Text style={styles.previewHint}>This is how friends see you inside a capsule.</Text>
-            </View>
-          )}
-
-          {step === 2 && (
-            <View style={styles.stepBody}>
-              <Text style={styles.heading}>
-                {firstName ? `Nice to meet you, ${firstName}.` : 'Nice to meet you.'}
-              </Text>
-              <Text style={styles.sub}>What are you waiting for?</Text>
-
-              <View style={styles.momentGrid}>
-                {MOMENT_ROWS.map((row, i) => (
-                  <View key={i} style={styles.momentRow}>
-                    {row.map((m) => (
-                      <TouchableOpacity
-                        key={m.occasion}
-                        style={[styles.momentCard, { borderColor: `${accentColor}40` }]}
-                        onPress={() => selectMomentCard(m)}
-                        disabled={saving}
-                        activeOpacity={0.85}
-                      >
-                        <View style={[styles.momentIcon, { backgroundColor: `${accentColor}22` }]}>
-                          <Ionicons name={m.icon as any} size={20} color={accentColor} />
-                        </View>
-                        <Text style={styles.momentLabel}>{m.label}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                ))}
-              </View>
-
-              <TextInput
-                style={styles.input}
-                placeholder="or tell us in your own words…"
-                placeholderTextColor={PLACEHOLDER_COLOR}
-                value={intentText}
-                onChangeText={setIntentText}
-                maxLength={60}
-                returnKeyType="done"
-                onSubmitEditing={() => {
-                  if (intentText.trim()) enterStep3(GENERAL_MOMENT, intentText);
-                }}
-              />
-              {intentText.trim().length > 0 && (
-                <Text style={styles.momentTypedHint}>
-                  Tap a card above that fits, or continue — “{intentText.trim()}” becomes your capsule.
-                </Text>
-              )}
-            </View>
-          )}
-
-          {step === 3 && (
-            <View style={styles.stepBody}>
-              <Text style={styles.heading}>Let's set up your first capsule.</Text>
-
-              {/* Pre-built capsule card, title inline-editable */}
-              <View style={[styles.capsuleCard, { borderColor: `${accentColor}40` }]}>
-                <View style={styles.capsuleCardHeader}>
-                  <View style={[styles.capsuleLock, { backgroundColor: `${accentColor}22` }]}>
-                    <Ionicons name="lock-closed" size={18} color={accentColor} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <TextInput
-                      style={styles.capsuleTitleInput}
-                      value={title}
-                      onChangeText={setTitle}
-                      maxLength={100}
-                      placeholder={moment.titleSeed}
-                      placeholderTextColor={PLACEHOLDER_COLOR}
-                    />
-                    <Text style={styles.capsuleRenameHint}>
-                      <Ionicons name="pencil-outline" size={11} color="#666" /> tap to rename
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.capsuleOpens}>
-                  Opens {unlockDate ? formatUnlockDate(unlockDate) : '— pick a date below'}
-                </Text>
-              </View>
-
-              <Text style={styles.flavor}>{moment.flavor}</Text>
-
-              {/* Occasion-aware date chips */}
-              <View style={styles.chipWrap}>
-                {moment.dateChips.map((chip, i) => {
-                  const active = selectedChip === i;
-                  return (
-                    <TouchableOpacity
-                      key={chip.label}
-                      style={[
-                        styles.dateChip,
-                        active && { borderColor: accentColor, backgroundColor: `${accentColor}22` },
-                      ]}
-                      onPress={() => {
-                        haptics.light();
-                        setSelectedChip(i);
-                        setUnlockDate(chip.resolve());
-                        setCustomDateOpen(false);
-                      }}
-                    >
-                      <Text style={[styles.dateChipText, active && { color: accentColor }]}>
-                        {chip.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-                <TouchableOpacity
-                  style={[
-                    styles.dateChip,
-                    selectedChip === 'custom' && { borderColor: accentColor, backgroundColor: `${accentColor}22` },
-                  ]}
-                  onPress={() => {
-                    setSelectedChip('custom');
-                    setCustomDateOpen(true);
-                  }}
-                >
-                  <Ionicons
-                    name="calendar-outline"
-                    size={14}
-                    color={selectedChip === 'custom' ? accentColor : '#888888'}
-                  />
-                  <Text style={[styles.dateChipText, selectedChip === 'custom' && { color: accentColor }]}>
-                    Pick my own date
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {customDateOpen && (
-                <DatePickerField
-                  label="Unlock Date"
-                  value={unlockDate}
-                  onChange={setUnlockDate}
-                  contextLabel="Capsule unlocks for everyone"
-                />
-              )}
-
-              <View style={styles.surpriseRow}>
-                <Ionicons name="eye-off-outline" size={16} color="#888888" />
-                <Text style={styles.surpriseText}>
-                  It stays locked for everyone — even you — until that day.
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                style={[styles.primaryBtn, { backgroundColor: accentColor }]}
-                onPress={createCapsule}
-                disabled={saving}
-                activeOpacity={0.85}
-              >
-                {saving
-                  ? <LoadingBrand size="small" color={onAccentColor} />
-                  : <Text style={[styles.primaryBtnText, { color: onAccentColor }]}>Create my capsule</Text>}
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {step === 4 && (
-            <View style={[styles.stepBody, styles.centeredBody]}>
-              <View style={[styles.bigIconCircle, { backgroundColor: `${accentColor}22` }]}>
-                <Ionicons name="notifications-outline" size={40} color={accentColor} />
-              </View>
-              <Text style={[styles.heading, styles.centerText]}>
-                “{title}” opens {unlockDate ? formatUnlockDate(unlockDate) : 'soon'}.
-              </Text>
-              <Text style={[styles.sub, styles.centerText, { marginTop: 0 }]}>
-                Want us to tell you the second it unlocks?{'\n'}
-                That's the whole point of Capsule — don't miss it.
-              </Text>
-
-              <TouchableOpacity
-                style={[styles.primaryBtn, styles.fullWidth, { backgroundColor: accentColor }]}
-                onPress={primerYes}
-                disabled={saving}
-                activeOpacity={0.85}
-              >
-                {saving
-                  ? <LoadingBrand size="small" color={onAccentColor} />
-                  : (
-                    <Text style={[styles.primaryBtnText, { color: onAccentColor }]}>
-                      {Platform.OS === 'web' ? "Sounds good" : '🔔 Yes, notify me'}
-                    </Text>
-                  )}
-              </TouchableOpacity>
-              <TouchableOpacity onPress={primerLater} disabled={saving}>
-                <Text style={styles.quietLink}>maybe later</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {step === 5 && (
-            <View style={[styles.stepBody, styles.centeredBody]}>
-              <Animated.View
-                style={[
-                  styles.sealCircle,
-                  { backgroundColor: `${accentColor}22` },
-                  {
-                    opacity: sealAnim,
-                    transform: [{
-                      scale: sealAnim.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }),
-                    }],
-                  },
-                ]}
-              >
-                <Ionicons name="lock-closed" size={44} color={accentColor} />
-              </Animated.View>
-
-              <Text style={[styles.heading, styles.centerText]}>Sealed.</Text>
-              <Text style={[styles.sealSub, styles.centerText]}>
-                “{title}” opens {countdownText}.
-              </Text>
-              <Text style={[styles.sub, styles.centerText, { marginTop: 0 }]}>
-                Capsules are better full. {moment.nudge}
-              </Text>
-
-              <TouchableOpacity
-                style={[styles.primaryBtn, styles.fullWidth, { backgroundColor: accentColor }]}
-                onPress={invitePeople}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.primaryBtnText, { color: onAccentColor }]}>Invite people</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.secondaryBtn, styles.fullWidth]}
-                onPress={addFirstPhoto}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.secondaryBtnText}>Add the first photo</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.discordRow}
-                onPress={() => openLink(DISCORD_URL)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Join the Capsule Discord community"
-              >
-                <Ionicons name="logo-discord" size={18} color={accentColor} />
-                <Text style={[styles.discordText, { color: accentColor }]}>Join our Discord community</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={goHome}>
-                <Text style={styles.quietLink}>take me home</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-        </ScrollView>
-
-        {/* Footer — steps 1–3 only; 4–5 are forward-only ceremonies */}
-        {step <= 3 && (
-          <View style={styles.footer}>
-            {step > 1 && (
-              <TouchableOpacity
-                onPress={() => { setError(''); transitionToStep((step - 1) as Step); }}
-                style={styles.footerSecondary}
-                disabled={saving}
-              >
-                <Text style={[styles.footerSecondaryText, { color: accentColor }]}>Back</Text>
-              </TouchableOpacity>
-            )}
-
-            {step === 1 && (
-              <TouchableOpacity
-                style={[styles.footerPrimary, { backgroundColor: accentColor }]}
-                onPress={goStep2}
-                disabled={saving}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.footerPrimaryText, { color: onAccentColor }]}>Next</Text>
-                <Ionicons name="arrow-forward" size={18} color={onAccentColor} />
-              </TouchableOpacity>
-            )}
-
-            {step === 2 && (
-              intentText.trim() ? (
-                <TouchableOpacity
-                  style={[styles.footerPrimary, { backgroundColor: accentColor }]}
-                  onPress={() => enterStep3(GENERAL_MOMENT, intentText)}
-                  disabled={saving}
-                  activeOpacity={0.85}
-                >
-                  <Text style={[styles.footerPrimaryText, { color: onAccentColor }]}>Next</Text>
-                  <Ionicons name="arrow-forward" size={18} color={onAccentColor} />
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity onPress={skipToHome} style={styles.footerSkip} disabled={saving}>
-                  {saving
-                    ? <LoadingBrand size="small" color="#888" />
-                    : <Text style={styles.footerSkipText}>skip for now</Text>}
-                </TouchableOpacity>
-              )
-            )}
-
-            {step === 3 && (
-              <TouchableOpacity onPress={skipToHome} style={styles.footerSkip} disabled={saving}>
-                {saving
-                  ? <LoadingBrand size="small" color="#888" />
-                  : <Text style={styles.footerSkipText}>skip for now</Text>}
-              </TouchableOpacity>
-            )}
-          </View>
+    <View style={styles.container}>
+      <OnboardingBackdrop occasion={step === 1 ? 'wedding' : moment.occasion} step={step} />
+      <Animated.View style={[styles.fill, { opacity: stepOpacity, transform: [{ translateX: stepTranslate }] }]}>
+        {step === 1 && (
+          <NameStep
+            name={displayName}
+            onName={setDisplayName}
+            avatarUri={avatarUri}
+            onPickPhoto={pickAvatar}
+            error={error}
+            onNext={goStep2}
+          />
         )}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        {step === 2 && (
+          <MomentStep
+            firstName={firstName}
+            moment={moment}
+            title={title}
+            unlockDate={unlockDate}
+            selectedChip={selectedChip}
+            saving={saving}
+            skipping={skipping}
+            error={error}
+            onBack={() => { setError(''); transitionToStep(1); }}
+            onPick={selectMomentCard}
+            onTitle={typeTitle}
+            onChip={selectChip}
+            onOwnDate={() => setCustomDateOpen(true)}
+            onCreate={onCreate}
+            onSkip={onSkip}
+          />
+        )}
+        {step === 3 && (
+          <NotifyStep title={title} unlockDate={unlockDate} saving={saving} onYes={primerYes} onLater={primerLater} />
+        )}
+        {step === 4 && (
+          <SealedStep
+            title={displayTitle(title, moment)}
+            unlockDate={unlockDate}
+            opensIn={formatCountdown(unlockDate)}
+            nudge={moment.nudge}
+            seal={sealAnim}
+            onInvite={invitePeople}
+            onAddPhoto={addFirstPhoto}
+            onHome={goHome}
+          />
+        )}
+      </Animated.View>
+      {step > 1 && <Progress step={step} />}
+      <OpenDateSheet
+        visible={customDateOpen}
+        value={unlockDate}
+        onClose={() => setCustomDateOpen(false)}
+        onDone={date => { setUnlockDate(date); setSelectedChip('custom'); setCustomDateOpen(false); }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  progressRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingTop: 12, paddingBottom: 4 },
-  progressDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#2A2A2A' },
-  scroll: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 16, paddingBottom: 24, gap: 20 },
-  stepBody: { gap: 16 },
-  centeredBody: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 18 },
-  centerText: { textAlign: 'center' },
-  heading: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
-  sub: { fontSize: 15, color: '#888888', marginTop: -8, lineHeight: 21 },
-
-  avatarSlot: { alignItems: 'center', gap: 10, marginTop: 8 },
-  avatarPlaceholder: {
-    width: 96, height: 96, borderRadius: 48,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  avatarImg: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#1A1A1A' },
-  avatarHint: { fontSize: 14, fontWeight: '600' },
-  input: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    color: '#FFFFFF',
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-  },
-
-  previewCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 16, padding: 14,
-    borderWidth: 1, borderColor: '#2A2A2A',
-    marginTop: 4,
-  },
-  previewAvatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#2A2A2A' },
-  previewAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
-  previewInitial: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  previewName: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  previewMeta: { color: '#666666', fontSize: 12, marginTop: 1 },
-  previewHint: { color: '#666666', fontSize: 13, marginTop: -8 },
-
-  momentGrid: { gap: 12, marginTop: 4 },
-  momentRow: { flexDirection: 'row', gap: 12 },
-  momentCard: {
-    flex: 1,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    gap: 8,
-  },
-  momentIcon: {
-    width: 36, height: 36, borderRadius: 18,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  momentLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  momentTypedHint: { color: '#666666', fontSize: 13, marginTop: -8, lineHeight: 18 },
-
-  capsuleCard: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    gap: 10,
-  },
-  capsuleCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  capsuleLock: {
-    width: 40, height: 40, borderRadius: 20,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  capsuleTitleInput: { color: '#FFFFFF', fontSize: 18, fontWeight: '700', padding: 0 },
-  capsuleRenameHint: { color: '#666666', fontSize: 11, marginTop: 2 },
-  capsuleOpens: { color: '#888888', fontSize: 14 },
-  flavor: { color: '#888888', fontSize: 14, fontStyle: 'italic', marginTop: -6 },
-
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  dateChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 10,
-    paddingHorizontal: 14, paddingVertical: 10,
-    borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  dateChipText: { color: '#888888', fontSize: 14, fontWeight: '600' },
-
-  surpriseRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  surpriseText: { color: '#888888', fontSize: 13, flex: 1, lineHeight: 18 },
-
-  primaryBtn: {
-    borderRadius: 16, paddingVertical: 16,
-    alignItems: 'center', justifyContent: 'center',
-    marginTop: 4,
-  },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  secondaryBtn: {
-    borderRadius: 16, paddingVertical: 16,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#1A1A1A',
-    borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  secondaryBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  fullWidth: { alignSelf: 'stretch' },
-  quietLink: { color: '#666666', fontSize: 14, fontWeight: '600', paddingVertical: 10 },
-  discordRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, marginTop: 4 },
-  discordText: { fontSize: 15, fontWeight: '700' },
-
-  bigIconCircle: {
-    width: 88, height: 88, borderRadius: 44,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  sealCircle: {
-    width: 104, height: 104, borderRadius: 52,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  sealSub: { color: '#FFFFFF', fontSize: 17, fontWeight: '600', marginTop: -6 },
-
-  error: { color: '#FF3B30', fontSize: 14, textAlign: 'center' },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingTop: 12,
-    paddingBottom: 20,
-    borderTopWidth: 1,
-    borderTopColor: '#1E1E1E',
-    gap: 12,
-  },
-  footerSecondary: { paddingVertical: 12, paddingHorizontal: 8, minWidth: 60 },
-  footerSecondaryText: { fontSize: 16, fontWeight: '600' },
-  footerSkip: { flex: 1, alignItems: 'center', paddingVertical: 12 },
-  footerSkipText: { color: '#888888', fontSize: 15, fontWeight: '600' },
-  footerPrimary: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 16,
-    paddingVertical: 16,
-  },
-  footerPrimaryText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  fill: { flex: 1 },
 });

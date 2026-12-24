@@ -38,14 +38,28 @@ src/
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
+    edit/                    # Edit capsule's parts: EditCard, EditDateSheet, EditOptionsSheet
+    group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
+                             # GroupCapsuleCard, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
+                             # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
+                             # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
+    preview/                 # The Preview screen's parts: DestinationPill, CaptionPill, SheetButton, and its sheets
+                             # (capsule picker, discard, video too long)
+    entry/                   # Welcome, Log in, Sign up and Reset password: EntrySheet, EntryBackdrop, EntryField,
+                             # EntryButton, AppleButton, and entryPhoto (the one swappable picture)
+    onboarding/              # Onboarding's steps, backdrop and date sheet; the screen keeps the state and saving
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
+    CapsuleCover.tsx         # A capsule's picture: its cover, else its gradient
     DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
+    join/JoinCard.tsx        # What you're about to join, and its buttons; shared by the QR scanner and JoinCapsuleConfirm
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
                              # membership on its own — see "Deep links"
     RetryPrompt.tsx          # Inline "taking longer than expected" + Retry button, shown after useLoadingTimeout fires
+    alerts/                  # Alerts tab: AlertRow (with its capsule/person pictures), NeedsAnswerCard
+    PeopleIcons.tsx          # Outline icons for Alerts and profiles
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
     VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
@@ -53,7 +67,10 @@ src/
   hooks/
     useAuth.ts              # Session listener, returns { session, loading }
     useCapsuleAwards.ts     # A capsule's awards: data, realtime and every write
-    useCoverUrls.ts         # Signed URLs for owner-picked covers, by cover_key
+    useGroupPeople.ts       # A group's members with search, add and remove
+    useKeyboardHeight.ts    # How much of the screen the keyboard covers
+    usePeopleSearch.ts      # Debounced search of everyone by name (no self, no demo accounts)
+    useCapsuleCovers.ts     # Covers for any list of capsules, by capsule id (use this in new code)
     useCachedFetch.ts       # Cache-aware data fetching hook — show cached, refresh in background
     useLoadingTimeout.ts    # { timedOut, reset } after Nms of loading — powers the retry-button pattern
     useDeepLinks.ts         # Handles capsule://join/<id> and capsule://reset-password
@@ -68,8 +85,12 @@ src/
   lib/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
+    editCapsule.ts          # Pure: Edit capsule's form, dirty check, summary and quick dates
+    groupSchedule.ts        # Pure: the group forms' sentence, labels, "what happens next" and save patch
+    groupTimeline.ts        # Pure: the group page's timeline, names and meta line
     capsuleFetch.ts         # The capsule screen's queries, started early when a card is tapped
     capsuleCover.ts         # Pick, upload, remove and sign the owner's cover photo
+    coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
     capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
                             # Pure layout, wording and state decisions for the capsule screen
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
@@ -87,16 +108,24 @@ src/
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
+    alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    publicProfile.ts        # Other people's profiles: shared-capsule order and wording
+    joinPreview.ts          # Join card: capsule_join_preview row parsing, wording, card measurements
+    joinCapsule.ts          # Preview fetch, the join write and the join-cover call
+    previewDestination.ts   # Preview screen: destination wording and picker order
     uploadAvatar.ts         # Avatar resize + upload to the avatars bucket
     navigationRef.ts        # Imperative nav ref for use outside components
     purchases.native.ts     # RevenueCat SDK wrapper (native only). See "Monetization"
     purchases.web.ts        # No-op stub for web — signatures mirror purchases.native.ts
     purchases.ts             # TS-resolution fallback (re-exports the web stub), same split as usePushNotifications
+  components/profile/       # Profile parts; CircleButton, PersonAvatar, InlineError, CapsuleCoverCard,
+                            # InviteToCapsuleSheet and PublicProfileMenu serve other people's profiles
+                            # and Blocked users
   navigation/
     AppNavigator.tsx        # Onboarding gate + Tabs + stack screens, CustomTabBar
     TabScene.tsx            # Settles a tab into place when selected
-    AuthNavigator.tsx       # Welcome → Login → SignUp
+    AuthNavigator.tsx       # Welcome, with Login and SignUp as sheets over it
   screens/
     auth/  WelcomeScreen, LoginScreen, SignUpScreen
     app/   HomeScreen, CreateScreen, CapsuleDetailScreen, CameraScreen,
@@ -111,6 +140,8 @@ supabase/
     unlock-capsules/         # Edge function: marks active capsules with unlock_at <= now() as unlocked
                              # and pushes notifications. Auth: Bearer CRON_SECRET. Triggered every minute
                              # by a pg_cron job that reads the secret from Supabase Vault.
+    join-cover/              # Edge function (not deployed yet): signs a capsule's cover for a signed-in invite
+                             # holder. Decisions in _shared/joinCover.ts.
     send-invite-push/        # Edge function: sends the "you were invited" push. Reads the invitee's
                              # push_token with the service role so clients never need read access to it.
     send-superlative-pushes/ # Edge function: reads unpushed superlative_* notifications and sends Expo

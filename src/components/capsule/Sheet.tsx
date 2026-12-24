@@ -16,7 +16,7 @@ import { Close } from './CapsuleIcons';
  * iOS refuses to present a second Modal while one is up: open the next one
  * from `onClosed`, or render it inside `children` / `overlay`.
  */
-export default function Sheet({ visible, onClose, onClosed, title, subtitle, header, tall = false, overlay, children }: {
+export default function Sheet({ visible, onClose, onClosed, title, subtitle, header, tall = false, locked = false, overlay, children }: {
   visible: boolean;
   onClose: () => void;
   onClosed?: () => void;
@@ -26,6 +26,8 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
   header?: React.ReactNode;
   /** Fixed at Figma's 782 of 852; otherwise it hugs its content up to that. */
   tall?: boolean;
+  /** Can't be dismissed for now: something is working. */
+  locked?: boolean;
   /** Drawn above the sheet, inside the same Modal: nested viewers, confirms. */
   overlay?: React.ReactNode;
   children: React.ReactNode;
@@ -41,8 +43,9 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
   const presented = useRef(false);
   const opened = useRef(false);
   const flick = useRef(0); // pt/s the finger left it with
-  const latest = useRef({ onClose, onClosed });
-  latest.current = { onClose, onClosed };
+  const latest = useRef({ onClose, onClosed, locked });
+  latest.current = { onClose, onClosed, locked };
+  const dismiss = useCallback(() => { if (!latest.current.locked) latest.current.onClose(); }, []);
 
   const finish = useCallback(() => {
     presented.current = false;
@@ -106,7 +109,7 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
     onMoveShouldSetPanResponder: (_, g) => g.dy > 4 && g.dy > Math.abs(g.dx),
     onPanResponderMove: (_, g) => drag.setValue(Math.max(0, g.dy)),
     onPanResponderRelease: (_, g) => {
-      if (g.dy > 110 || g.vy > 0.9) {
+      if (!latest.current.locked && (g.dy > 110 || g.vy > 0.9)) {
         flick.current = Math.max(0, g.vy) * 1000;
         latest.current.onClose();
       } else springTo(drag, 0, 'morph');
@@ -130,12 +133,12 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
       statusBarTranslucent
       animationType="none"
       onShow={onShow}
-      onRequestClose={onClose}
+      onRequestClose={dismiss}
       onDismiss={() => latest.current.onClosed?.()}
     >
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: dim }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessibilityRole="button" accessibilityLabel="Close" />
         </Animated.View>
         <View style={styles.dock} pointerEvents="box-none">
           {/* Under the sheet's bottom edge, for when it glides to a smaller size. */}
@@ -153,7 +156,7 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
                     <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
                     {subtitle ? <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>{subtitle}</Text> : null}
                   </View>
-                  <SheetClose onPress={onClose} />
+                  <SheetClose onPress={dismiss} />
                 </View>
               ) : null)}
             </View>

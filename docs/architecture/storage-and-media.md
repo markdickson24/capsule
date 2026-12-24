@@ -30,7 +30,7 @@ The JS client adds both automatically. `FileSystem.uploadAsync` does not — add
 - Joined members can read only the **current** `cover_key`; the owner can read the whole `cover/` folder, since Storage deletes only what the caller can also select.
 - A CHECK keeps `cover_key` inside `<capsule id>/cover/`. Without it an owner could point it at a sealed photo and defeat surprise mode.
 - Order matters: save the new key, then delete the old file; when removing, clear the key first.
-- With no cover, the hero is the capsule's gradient (`paletteFor`), and its first photo once opened.
+- With no cover, the hero is the capsule's gradient (`paletteFor`), and its first photo once opened. Lists choose and sign covers with `useCapsuleCovers` ([ui-and-theme](ui-and-theme.md), Capsule covers).
 
 ---
 

@@ -8,7 +8,7 @@ Dark theme throughout.
 
 | Token | Value |
 |---|---|
-| Primary (accent) | `accentColor` from `useTheme()` — default `#FC6A5B` (brand reddish-coral; static `#FF6B35` fallbacks remain in `StyleSheet.create` blocks and auth screens) |
+| Primary (accent) | `accentColor` from `useTheme()` — default `#FC6A5B` (brand reddish-coral; static `#FF6B35` fallbacks remain in `StyleSheet.create` blocks; the signed-out screens use the static `#FC6A5B`) |
 | Background | `#0A0A0A` |
 | Surface | `#1A1A1A` |
 | Border | `#2A2A2A` |
@@ -61,13 +61,13 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 **Home ("Countdown" layout)** — `HomeScreen` composes presentational pieces from `src/components/home/`: `HomeHeader`, `StatusTray` (rings: invites, locked, opened), `NextUnlockHero` (paged card per locked capsule, max 5), `CapsuleRow`, then Groups and Archived. Figma: `jIAohFU4kGB4SSBaCmu8IF`, frame `4:55`.
 - **Data** comes from `useHomeCapsules()`; every label, order and progress rule is a pure function in `src/lib/homeCapsules.ts` (Tier 0 tested) over the shapes in `src/lib/homeTypes.ts`.
 - **Phases:** `upcoming` (before `contribution_start_at`), `countdown`, `together` (proximity) and `opened`. A `together` capsule's `unlock_at` is a placeholder and must never reach a label.
-- **Colours:** capsules have no cover, so `paletteFor(id)` picks a fixed gradient from the id. It is the same everywhere on Home and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
+- **Colours:** a capsule without a picture shows the gradient `paletteFor(id)` picks from its id (see Capsule covers). It is the same everywhere and does not follow the user's accent; progress arcs, "Join" and urgent countdowns do.
 - **Locked contents:** the hero's "N memories inside" uses `capsule_media_count`. Media rows and signed URLs are requested only for `unlocked` capsules: `thumbnail_key`, or the original photo for uploads that predate thumbnails.
 - **Invites:** tapping an invite ring opens the `JoinCapsuleConfirm` sheet. Home never writes membership itself.
 - **Clocks:** the list ticks per minute (`useNow`); the hero has its own clock that goes per-second in the last day, so the list doesn't re-render every second.
 - **Self-refresh at unlock:** an effect on the raw rows wakes at the soonest `unlock_at` (within 24h) and re-checks every 15s, because the cron flips `status` up to ~60s late. The `AppState` foreground refetch covers longer absences.
 
-**Auth screens (LoginScreen, SignUpScreen, WelcomeScreen) keep the static `#FF6B35`** — no user is loaded at that point.
+**The signed-out screens (Welcome, Log in, Sign up) use the static `#FC6A5B`** — no user is loaded at that point.
 
 **For StyleSheet.create():** keep `#FF6B35` as a static fallback in style definitions. Apply `accentColor` as an inline override in JSX: `style={[styles.btn, { backgroundColor: accentColor }]}`.
 
@@ -84,23 +84,33 @@ When an `accentGradient` is set, `onAccentColor` decides on the gradient's **lig
 
 ---
 
+## Sign-in screens (`src/components/entry/`)
+
+Welcome, Log in, Sign up and Reset password. Figma: `FVEDvBfaBo6cZ3ywlTbIRB`, sections `23:2`, `23:305`, `23:1082`, option B.
+
+- **Welcome** is a full photo with a sample capsule counting down on it ("Sam & Jo's Wedding"). The sample is made up: `src/lib/entrySample.ts` (Tier 0 tested) works out its date from today, always a few days ahead.
+- **Log in and Sign up are sheets over the same photo** (`EntrySheet` + `EntryBackdrop`). They are routes that fade in while the sheet slides up, and they `replace` each other, so closing always lands on Welcome. Forgot password, "link sent" and the email code swap the sheet's contents in place.
+- `EntrySheet` is a plain view, **not a Modal**. It tracks the keyboard itself, scrolls when it doesn't fit, and drags closed only when it gets an `onClose` (not on the code step or Reset password). Tapping the photo only drops the keyboard, so typed text isn't lost.
+- **The photo is a stand-in.** `assets/entry/welcome.jpg` is a drawn picture and `entryPhoto.ts` is the only file that names it; see `assets/entry/README.md` to swap it.
+- On screens under 740pt high Welcome drops its photo tiles.
+
+---
+
 ## Onboarding (`OnboardingScreen`)
 
-A 5-step personalized flow ("Onboarding v2" — full design rationale in `designs/ONBOARDING_V2.md`) that runs after new sign-ups. Gated by `users.onboarded_at`:
+A 4-step personalized flow ("Onboarding v2" — full design rationale in `designs/ONBOARDING_V2.md`) that runs after new sign-ups. Gated by `users.onboarded_at`:
 - AppNavigator first checks a **local flag** (`sessionStore.wasOnboarded(userId)`, an `AsyncStorage` boolean keyed per user — see `markOnboarded`/`wasOnboarded` in `src/lib/sessionStore.ts`). If set, routes straight to `'Tabs'` with **no network round-trip** — this used to block first paint on every launch behind a `users.onboarded_at` query (up to a 5s timeout). The flag is written the moment a `users.onboarded_at` query confirms `true`, and again when the wizard itself completes.
 - If the local flag isn't set (first launch, fresh install, or genuinely not yet onboarded), falls back to the original behavior: queries `users.onboarded_at`. If null → `initialRouteName = 'Onboarding'`. Otherwise → `'Tabs'` (and the local flag gets written for next launch). On query error or 5s timeout, falls through to Tabs (don't strand the user).
 - `users.onboarded_at` remains the server source of truth — the local flag only exists to skip the round-trip for returning users; nothing in the app currently un-sets `onboarded_at`, so a stale-true local flag isn't a real-world risk.
-- `saveProfile()` writes `display_name` + optionally `avatar_url` and stamps `onboarded_at = now()`, then calls `sessionStore.markOnboarded(userId)` followed by `setTourPending()` (arms the new-user coach-mark tour — see "New-User Tour" below). It runs at the end of step 3 (both "Create my capsule" and every skip-to-Home path) — so a user killed mid-wizard before step 3 correctly re-enters it, and one who completed step 3 never does.
+- `saveProfile()` writes `display_name` + optionally `avatar_url` and stamps `onboarded_at = now()`, then calls `sessionStore.markOnboarded(userId)` followed by `setTourPending()` (arms the new-user coach-mark tour — see "New-User Tour" below). It runs at the end of step 2 ("Create my capsule" and "Skip for now") — so a user killed mid-wizard before that re-enters it, and one who finished step 2 never does.
 - Exits use `navigation.replace('Tabs', …)` (no back stack to the wizard). Bio and accent color are **not** collected here anymore — they live in Edit Profile and Settings.
 
-Steps (state machine inside the one screen; dynamic copy comes from `src/lib/onboardingMoments.ts` — the `MOMENTS` matrix keyed on `OccasionKey`, exporting title seeds, date chips, flavor lines, and invite nudges per occasion):
-1. **Name + avatar.** Display name required (max 30). Avatar upload **starts in the background the moment it's picked** (`avatarUrlPromise` ref) so a failure isn't discovered at finish-time; `resolveAvatarUrl()` awaits it, retries once, and degrades to a toast (never blocks completion). A live member-row preview chip renders the name/avatar as they type.
-2. **"What are you waiting for?"** Six moment cards (mapping 1:1 to `capsules.occasion`) + an optional 60-char free-text line. Tapping a card advances immediately; typed free text **becomes the capsule title verbatim** (always beats the seed — never rewrite the user's words). Skip → `skipToHome()`, which saves the profile, then calls `requestPushPermission` directly (skipping never reaches the step-4 primer, so every new user still gets the native prompt) before replacing to Home.
-3. **First capsule, pre-built.** A capsule card with inline-editable title, occasion-aware date chips (first chip pre-selected) + "Pick my own date" (expands the shared `DatePickerField`), and a surprise-mode promise line. "Create my capsule" runs `saveProfile()` then `create_capsule_with_owner(...)` (see "Key RLS Constraints") followed by `set_default_superlatives` best-effort. Always `owner_preview_locked: true`, `unlock_mode: 'time'`, 48h voting.
-4. **Notification primer** (forward-only, reached only when a capsule was created). Names the user's capsule + date; "Yes, notify me" calls `requestPushPermission`; "maybe later" sets the `cap_notif_reprime:<userId>` AsyncStorage flag. On web the button is copy-only ("Sounds good").
-5. **Sealed ceremony** (forward-only). Lock scale-in + `haptics.success()` + live countdown (30s tick). Actions: **Invite people** (`Share.share` of the `capsule://join/<id>` link; on failure/web falls back to navigating into the capsule where the full invite UI lives), **Add the first photo** (→ Camera tab), or "take me home".
+Figma: `8Jo0d1063qm5Li24aoMgaX`, Final `15:419`. The screen holds the state and all saving; the steps are in `src/components/onboarding/`. Copy comes from `src/lib/onboardingMoments.ts` (title seeds, date chips, flavor lines, invite nudges per `OccasionKey`), pure rules from `src/lib/onboardingFlow.ts` (Tier 0 tested). The background gradient follows the picked moment.
 
-Footer only exists for steps 1–3 (`Back` from 2–3; contextual `Next`/skip). Steps 4–5 render their own primary actions in-body. Don't render placeholder `<View>`s for missing footer buttons or they'll consume row width.
+1. **Name + photo.** Display name required (max 30). The photo upload **starts in the background the moment it's picked** (`avatarUrlPromise`), so a failure isn't discovered at finish time; `resolveAvatarUrl()` awaits it, retries once, and degrades to a toast. A member-row preview follows what they type.
+2. **Moment and capsule together.** A rail of six moment cards over a live capsule: name, countdown, date chips. Wedding is picked to start with. The name is also the free-text box: **typed words are used verbatim** and always beat the seed. Typing before tapping any moment switches it to `general`; a tapped moment stays. "Create my capsule" and "Skip for now" stay pinned under the scrolling part, so a short screen still shows them. "Pick my own date" opens `OpenDateSheet` (quick picks, `MonthGrid`, `TimeRow`). "Create my capsule" runs `saveProfile()`, then `create_capsule_with_owner(...)`, then `set_default_superlatives` best-effort: always `owner_preview_locked: true`, `unlock_mode: 'time'`, 48h voting. A ref stops a second tap making a second capsule. "Skip for now" saves the profile, then calls `requestPushPermission` directly (it never reaches step 3) before replacing to Home.
+3. **Notifications** (forward-only, only after a capsule was created). Shows the two real pushes with the capsule's name; "Yes, notify me" calls `requestPushPermission`, "Maybe later" sets the `cap_notif_reprime:<userId>` flag. On web the button only says "Sounds good".
+4. **Sealed** (forward-only). `haptics.success()`, live countdown, and four ways on: **Invite people** (`Share.share` of the https join link; on failure or web it opens the capsule), **Add the first photo** (Camera tab), the Discord link, or "Take me home". Under 740pt high the lock tiles are left out so all four fit.
 
 ---
 
@@ -127,7 +137,7 @@ A one-time coach-mark walkthrough for new users, run once after onboarding compl
 
 **Capsule Pro section** (native-only, `Platform.OS !== 'web'`) — reads `isPro` from `useEntitlements()`. Non-Pro: "Upgrade to Capsule Pro" (`presentPaywall()`) and "Restore purchases" rows (`restorePurchases()`, toasts the result). Pro: a "Manage subscription" row (`presentCustomerCenter()` — the RevenueCat-hosted manage/cancel/refund UI) instead. The Pro pitch line here is capability-only ("Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export") — no full-res/original-quality claim; see "Monetization" for the full purchase stack.
 
-**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok, with each app's real logo (Discord from FontAwesome6; Ionicons ships its old one). The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 5's "Join our Discord community" link. Update a handle there and both surfaces follow.
+**Community section** — three `ListRow`s (`openLink`) to the Discord invite, Instagram, and TikTok, with each app's real logo (Discord from FontAwesome6; Ionicons ships its old one). The URLs live in **`src/lib/communityLinks.ts`** (`DISCORD_URL`/`INSTAGRAM_URL`/`TIKTOK_URL`) — the single source of truth, also used by Onboarding step 4's "Join our Discord community" link. Update a handle there and both surfaces follow.
 
 ---
 
@@ -159,19 +169,19 @@ Controlled component. Props: `{ value: string; onChange: (hex) => void; original
 
 Cross-platform confirmation dialog — **use instead of `Alert.alert` for any confirm/cancel decision**, because a multi-button `Alert.alert` silently no-ops on web (the destructive action gated behind its callback never runs).
 
-Controlled component. Props: `{ visible, title, message, confirmLabel?, cancelLabel?, destructive?, loading?, onConfirm, onCancel }`. Renders a transparent `Modal` with a dark-theme card. `destructive` colors the confirm button `#FF3B30`; `loading` swaps the confirm label for a spinner and disables both buttons. The caller owns the `visible` state and the async work — keep `visible` true and `loading` true while the action runs, then close. Used for delete confirmation in `EditCapsuleScreen` and `CapsuleDetailScreen`.
+Controlled component. Props: `{ visible, title, message, confirmLabel?, cancelLabel?, destructive?, loading?, onConfirm, onCancel }`. Renders a transparent `Modal` with a dark-theme card. `destructive` colors the confirm button `#FF3B30`; `loading` swaps the confirm label for a spinner and disables both buttons. The caller owns the `visible` state and the async work — keep `visible` true and `loading` true while the action runs, then close. Used for delete confirmation in `CapsuleDetailScreen`.
 
 ---
 
 ## DatePicker (`src/components/DatePicker.tsx`)
 
-Shared date/time picker used by `EditCapsuleScreen` and the create flow's More options sheet (its opening date has its own `DateSheet`). Controlled component.
+Shared date/time picker used by the More options sheets of Create and Edit capsule (the opening date has its own `DateSheet` / `EditDateSheet`). Controlled component.
 
 Props: `{ label, value, onChange, optional?, contextLabel?, tooltip?, quickOptions?, initialValueIsDefault?, rangeStart?, toggleOnDefault? }`.
 
-- **Opening month** (`initialCalendarMonth` in `src/lib/calendarRange.ts`): while the shown date is a default the user never picked (`initialValueIsDefault`, a null value, or an optional field just switched on), the calendar opens on **today's month**. Once the user picks a date, or on Edit with a saved date, it opens on that date's month. The "is default" flag is derived each render, not frozen at mount, because Edit loads its dates after the first render.
+- **Opening month** (`initialCalendarMonth` in `src/lib/calendarRange.ts`): while the shown date is a default the user never picked (`initialValueIsDefault`, a null value, or an optional field just switched on), the calendar opens on **today's month**. Once the user picks a date, or with a saved date, it opens on that date's month. The "is default" flag is derived each render, not frozen at mount, because Edit loads its dates after the first render.
 - **Defaults on Create:** Unlock Date defaults to tonight at 11:59 PM (`defaultUnlockTonight`; within an hour of midnight it rolls to tomorrow night, so it's never already past). In Together (proximity) mode the hidden unlock date is still sent as the old one-month placeholder. Starts uses `toggleOnDefault="now"`, so switching it on picks the current time (Create and Edit). Uploads Deadline still defaults to one month out.
-- **Start-date range** (`rangeStart`, passed to the Unlock Date field on Create and Edit): days from the start date through the selected unlock date are shaded as a band (`dayRangeRole`). The start day gets an accent ring, and a legend under the grid reads "Starts Wed, Nov 4 · Unlocks". There's no band if start ≥ unlock on a later day, or none is set.
+- **Start-date range** (`rangeStart`, passed to Create's Unlock Date field): days from the start date through the selected unlock date are shaded as a band (`dayRangeRole`). The start day gets an accent ring, and a legend under the grid reads "Starts Wed, Nov 4 · Unlocks". There's no band if start ≥ unlock on a later day, or none is set.
 
 - Collapsed state shows the selected date/time with a "change" link; tapping expands inline
 - Quick preset buttons: "In 1 month", "In 3 months", "In 6 months", "In 1 year"
@@ -238,6 +248,7 @@ Every sheet on the capsule screen and in the create flow uses `Sheet`: it spring
 
 - It travels its own measured height, not the screen's (a short sheet would cross its visible part in three or four frames). The slide starts once the Modal is up and the height is known. Closing is a spring (`SPRING.leave`) that keeps the finger's speed, and the dimming follows the sheet, drags included.
 - When its contents change height (friends loading, the QR code), the top edge glides to the new place. This happens in a layout effect; `onLayout` is too late and shows a jump.
+- `locked` blocks closing (scrim, X, drag, back) while something is working.
 - Menu rows go in one list with a `SheetDivider` between each, no extra gap; `SheetRow` is 64pt with or without a second line.
 - iOS shows one Modal at a time. Open the next one from `onClosed` (`useAfterClose`), or draw it in `overlay`.
 - It mounts its own `ToastHost`, since a Modal covers the app's.
@@ -253,6 +264,22 @@ Tabs move a little from their side. Camera is instant. The move starts in the la
 - Tabs/Onboarding: `animation: 'fade'`
 - Preview: `animation: 'none'` (instant camera preview)
 - All others: default `slide_from_right`
+
+---
+
+## Capsule covers
+
+Wherever a capsule is drawn as a gradient, its photo shows instead when there is one; the gradient is only the fallback. `useCapsuleCovers(rows)` (rows: `id`, `owner_id`, `cover_key`, `status`) returns signed covers by capsule id, and `CapsuleCover` draws one, falling back to the gradient if the image fails to load. The choosing rules are in `src/lib/coverChoice.ts`.
+
+```tsx
+const covers = useCapsuleCovers(rows);
+// per row; the caller's style sets size and radius
+<CapsuleCover capsuleId={row.id} cover={covers[row.id]} scrim={row.status !== 'unlocked'} style={styles.tile}>
+  {glyph}
+</CapsuleCover>
+```
+
+The owner's cover wins (hidden if the owner is blocked). An opened capsule without one uses its newest photo; a locked one never does. People who haven't joined can't sign a cover, so they get the gradient.
 
 ---
 
@@ -274,9 +301,9 @@ takes longer than 8 seconds, instead of an indefinite spinner/skeleton (RN's
 `fetch()` has no default timeout — a dead connection can hang 30s-2min).
 
 - **`src/hooks/useLoadingTimeout.ts`** — `useLoadingTimeout(loading, timeoutMs = 8000)` returns `{ timedOut, reset }`. Arms an 8s timer whenever `loading` is `true`; clears it and resets `timedOut` to `false` the moment `loading` goes `false`. Exposes `reset()` because a retry tap doesn't produce a `loading: false→true` edge (the fetch just restarts under the same `true`) — **every `onRetry` handler must call `reset()` before kicking off the new fetch**, or the timeout will never re-arm on a second hang. This is the one detail to double-check when wiring a new screen.
-- **`src/components/RetryPrompt.tsx`** — `{ onRetry, message?, compact? }`. Renders inline (not a modal/popup) — a message + a "Retry" button styled with dark-theme tokens and `accentColor` from `useTheme()`. `compact` shrinks padding/text for small inline contexts (`AwardsSheet`, `PublicProfileScreen`'s `InviteToCapsuleModal`); the default (non-compact) fills the screen like the skeleton it replaces.
+- **`src/components/RetryPrompt.tsx`** — `{ onRetry, message?, compact? }`. Renders inline (not a modal/popup) — a message + a "Retry" button styled with dark-theme tokens and `accentColor` from `useTheme()`. `compact` shrinks padding/text for small inline contexts (`AwardsSheet`, `InviteToCapsuleSheet`); the default (non-compact) fills the screen like the skeleton it replaces.
 - **Wiring pattern:** `if (loading) { if (timedOut) return <RetryPrompt onRetry={...} />; return <...skeleton...>; }` — the retry prompt **replaces** the skeleton/spinner rather than showing alongside it.
 - **`useCachedFetch`'s `refresh` takes an optional `force` param** (`refresh(force?: boolean)`) specifically for this: the hook dedupes concurrent fetches per key via a module-level in-flight registry, so calling `refresh()` on a genuinely hung fetch would just re-await the same stuck promise. `refresh(true)` discards the stale in-flight entry first so a real new request fires. Every retry handler on a `useCachedFetch` screen calls `refresh(true)`, never bare `refresh()`.
-- **Hand-rolled (non-hook) screens** just call their own fetch function again on retry, but **must replicate however that function currently clears its `loading` state** — some fetch functions clear it internally (`FriendsScreen.load`), others rely on the caller chaining `.finally(() => setLoading(false))` (`ManageMembersScreen.fetchMembers`, `PublicProfileScreen.load`, `EditCapsuleScreen.loadCapsule`). Check before assuming.
-- **Applied to:** HomeScreen, NotificationsScreen, ProfileScreen, GroupDetailScreen (primary `groupLoading` gate only — the secondary `capsulesLoading` `ListEmptyComponent` spinner is non-blocking and deliberately left out), CapsuleDetailScreen (cold-load skeleton only — the warm-cache path already shows content instantly and refreshes silently in the background, so there's no visible loading UI to attach a retry button to), AwardsSheet, FriendsScreen, EditCapsuleScreen, ManageMembersScreen, PublicProfileScreen + its nested `InviteToCapsuleModal`.
+- **Hand-rolled (non-hook) screens** just call their own fetch function again on retry, but **must replicate however that function currently clears its `loading` state** — some fetch functions clear it internally (`FriendsScreen.load`, `PublicProfileScreen.load`), others rely on the caller chaining `.finally(() => setLoading(false))` (`ManageMembersScreen.fetchMembers`). Check before assuming.
+- **Applied to:** HomeScreen, NotificationsScreen, ProfileScreen, GroupDetailScreen (primary `groupLoading` gate only — the capsule placeholders in its timeline are non-blocking and deliberately left out), CapsuleDetailScreen (cold-load skeleton only — the warm-cache path already shows content instantly and refreshes silently in the background, so there's no visible loading UI to attach a retry button to), AwardsSheet, FriendsScreen, EditCapsuleScreen, ManageMembersScreen, PublicProfileScreen + `InviteToCapsuleSheet`, BlockedUsersScreen.
 - **Not touched:** `LoadingBrandScreen`'s use in `AppNavigator.tsx`'s onboarding/route-resolution gate — that's a different kind of "loading" (route resolution, not a data-fetch-on-mount screen) and already has its own 5s timeout fallback to `Tabs`.
