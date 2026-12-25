@@ -52,7 +52,7 @@ index 6410204..1346472 100644
          if let mode, view.mode != mode {
            view.mode = mode
 diff --git a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
-index dc2a548..b9af2f3 100644
+index dc2a548..a14b694 100644
 --- a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
 +++ b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
 @@ -14,6 +14,7 @@ protocol CameraSessionManagerDelegate: AnyObject {
@@ -90,7 +90,76 @@ index dc2a548..b9af2f3 100644
        if let device {
          addDevice(device)
        }
-@@ -197,13 +206,40 @@ class CameraSessionManager: NSObject {
+@@ -150,6 +159,8 @@ class CameraSessionManager: NSObject {
+           if session.canAddInput(audioDeviceInput) {
+             session.addInput(audioDeviceInput)
+           }
++          // iOS mutes haptics while the mic is in use unless this is set.
++          try AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+         } catch {
+           log.info("\(#function): \(error.localizedDescription)")
+         }
+@@ -157,20 +168,55 @@ class CameraSessionManager: NSObject {
+     }
+   }
+ 
++  private var torchRamp = 0
++
+   func enableTorch() {
+-    guard let delegate, let device = captureDeviceInput?.device, device.hasTorch else {
++    delegate?.sessionQueue.async { [weak self] in
++      guard let self, let delegate = self.delegate, let device = self.captureDeviceInput?.device, device.hasTorch,
++        device.isTorchModeSupported(.on) else {
++        return
++      }
++      guard delegate.torchEnabled else {
++        self.torchRamp += 1
++        self.setTorch(device, level: 0)
++        return
++      }
++      // Already on, or on its way up.
++      guard device.torchMode != .on else {
++        return
++      }
++      self.torchRamp += 1
++      self.rampTorch(device, step: 1, ramp: self.torchRamp)
++    }
++  }
++
++  // Straight to full power in the dark whites out the picture until the exposure
++  // catches up, so fade up in even stops: 2% to 100% over about half a second.
++  private func rampTorch(_ device: AVCaptureDevice, step: Int, ramp: Int) {
++    let steps = 12
++    guard ramp == torchRamp, device == captureDeviceInput?.device else {
+       return
+     }
++    setTorch(device, level: pow(0.02, 1 - Float(step) / Float(steps)))
++    if step < steps {
++      delegate?.sessionQueue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
++        self?.rampTorch(device, step: step + 1, ramp: ramp)
++      }
++    }
++  }
+ 
++  private func setTorch(_ device: AVCaptureDevice, level: Float) {
+     do {
+       try device.lockForConfiguration()
+-      if device.hasTorch && device.isTorchModeSupported(.on) {
+-        device.torchMode = delegate.torchEnabled ? .on : .off
++      defer { device.unlockForConfiguration() }
++      if level > 0 {
++        try device.setTorchModeOn(level: min(level, 1))
++      } else {
++        device.torchMode = .off
+       }
+     } catch {
+       log.info("\(#function): \(error.localizedDescription)")
+     }
+-    device.unlockForConfiguration()
+   }
+ 
+   func setFocusMode() {
+@@ -197,13 +243,40 @@ class CameraSessionManager: NSObject {
  
      do {
        try device.lockForConfiguration()
@@ -134,7 +203,7 @@ index dc2a548..b9af2f3 100644
    }
  
    func getAvailableLenses() -> [String] {
-@@ -296,9 +332,19 @@ class CameraSessionManager: NSObject {
+@@ -296,9 +369,19 @@ class CameraSessionManager: NSObject {
        return
      }
  
@@ -154,7 +223,7 @@ index dc2a548..b9af2f3 100644
        delegate.emitAvailableLenses()
      }
      if let captureDeviceInput {
-@@ -346,6 +392,7 @@ class CameraSessionManager: NSObject {
+@@ -346,6 +429,7 @@ class CameraSessionManager: NSObject {
      : delegate.pictureSize.toCapturePreset()
  
      session.commitConfiguration()

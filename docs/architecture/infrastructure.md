@@ -100,6 +100,9 @@ runtime off-thread)`. Current patches:
   reapplied after preset and input changes, which reset a combined camera to the
   ultra-wide, and the torch is re-enabled after a camera swap. Without
   `zoomFactor` (the QR scanner) zoom works as before; Android and web ignore it.
+  Also allows haptics while the mic is attached (iOS mutes them by default, and
+  the camera keeps the mic ready); `expo-dual-camera` sets the same flag.
+  The torch fades up instead of jumping to full, which whited out the picture.
   Also patches the types. Re-check when bumping `expo-camera`.
 
 ---

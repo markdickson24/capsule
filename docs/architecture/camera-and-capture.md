@@ -14,7 +14,7 @@ Part of the Capsule architecture docs, indexed from `CLAUDE.md`. Describes the s
 
 **Zoom.** State is the display factor (1 = main lens), 0.5× to 5×: stops in `ZoomStops`, pinch, or dragging up from the shutter while recording (75% of the screen height adds 4×). iOS gets it as `zoomFactor` (our `expo-camera` patch, see [infrastructure](infrastructure.md)), which also selects the combined back camera so zoom runs smoothly across lenses. 0.5× shows only on the back camera when `onAvailableLensesChanged` reports `minZoomFactor` below 1. Android and web get `zoom={(zoom - 1) / 4}`. Every camera change (`changeCamera`) resets to 1×.
 
-**Flash and light.** The flash button sets the photo flash; while recording on the back camera, "on" is the torch. It is hidden in Dual, and while recording on the front camera. Separately, taking a photo blinks the screen white on the front camera and in Dual, never on the back camera.
+**Flash and light.** The flash button sets the photo flash; while recording on the back camera, "on" is the torch. It is hidden in Dual, and while recording on the front camera. The torch fades up over about half a second (our `expo-camera` patch): switched straight to full in the dark, it whites out the preview and the start of the video until the exposure catches up. Separately, taking a photo blinks the screen white; recording never does.
 
 **Shutter and limit.** `RecordShutter` draws idle, recording and locked inside one gesture wrapper, so the ring doesn't restart on lock. Ring and timer count towards `recordLimit`: the capsule owner's video cap, or the 2-minute Pro cap with no capsule or while entitlements load. It is display only: recording runs on to `MAX_RECORD_SECONDS`, and Preview offers trim or upgrade.
 
