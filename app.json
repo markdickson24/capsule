@@ -21,7 +21,8 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "LSApplicationQueriesSchemes": ["instagram-stories", "snapchat"]
       }
     },
     "android": {
@@ -128,6 +129,10 @@
     "extra": {
       "eas": {
         "projectId": "2e004e6f-2e9d-4309-a172-46b6976eb3d9"
+      },
+      "storyShare": {
+        "facebookAppId": "",
+        "snapClientId": ""
       }
     },
     "owner": "markdickson"
