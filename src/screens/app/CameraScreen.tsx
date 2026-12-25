@@ -271,7 +271,8 @@ export default function CameraScreen() {
 
   async function takePhoto() {
     if (!cameraRef.current || capturing) return;
-    triggerCaptureFlash();
+    // The back camera never blinks white: the haptic is the only cue there.
+    if (facingRef.current === 'front') triggerCaptureFlash();
     haptics.medium();
     setCapturing(true);
     try {
