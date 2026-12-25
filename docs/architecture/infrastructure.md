@@ -108,7 +108,7 @@ runtime off-thread)`. Current patches:
 
 iOS-only native module behind `src/lib/storyDestinations.ts`: Instagram and Snapchat story composers and the Messages sheet. Needs a dev/EAS build.
 
-IDs are in `app.json` → `extra.storyShare`, both empty by default:
+IDs are in `app.json` → `extra.storyShare`. The Facebook one is set; the Snap one is still empty:
 - `facebookAppId`: from a Facebook developer app (Instagram requires it).
 - `snapClientId`: from the Snap developer portal; Snap must also approve the app.
 
