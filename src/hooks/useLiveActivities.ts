@@ -106,6 +106,11 @@ export function useLiveActivities(userId: string | null | undefined) {
     if (runningRef.current) { againRef.current = true; return; }
     runningRef.current = true;
     const myGeneration = ++generationRef.current;
+    // Checked after each await, before its error is looked at: iOS suspends the
+    // app when backgrounded, and an abandoned pass's in-flight requests then
+    // fail on resume with "Network request failed" (REACT-NATIVE-P). That is
+    // nothing to report, and the pass has nothing left to do.
+    const abandoned = () => generationRef.current !== myGeneration;
 
     const runPass = async () => {
       // No special-cased sign-out branch: with no userId, `rows` simply stays
@@ -133,6 +138,7 @@ export function useLiveActivities(userId: string | null | undefined) {
           // most prominent surface the app has (the lock screen). Every other
           // consumer of archived_at (Home, CapsuleDetail) already respects it.
           .is('archived_at', null);
+        if (abandoned()) return;
 
         if (error || !data) {
           if (error) reportError(error, { where: 'useLiveActivities.fetch' });
@@ -155,7 +161,7 @@ export function useLiveActivities(userId: string | null | undefined) {
       for (const capsuleId of toEnd) {
         // A newer pass has taken over (this one was abandoned by a timeout) —
         // stop rather than issue a native call a fresher pass may duplicate.
-        if (generationRef.current !== myGeneration) return;
+        if (abandoned()) return;
         // Each capsule is reconciled independently — one rejection here must
         // not abort every other capsule's teardown/start/update for this pass
         // (previously a single outer try/catch meant one failure stopped the
@@ -169,6 +175,7 @@ export function useLiveActivities(userId: string | null | undefined) {
           // true.
           await endLiveActivity(capsuleId, true);
         } catch (err) {
+          if (abandoned()) return;
           reportError(err, { where: 'useLiveActivities.end', extra: { capsuleId } });
         }
       }
@@ -179,7 +186,7 @@ export function useLiveActivities(userId: string | null | undefined) {
 
       for (const d of [...toStart, ...alreadyRunning]) {
         // Same generation bail-out as the toEnd loop above.
-        if (generationRef.current !== myGeneration) return;
+        if (abandoned()) return;
         try {
           // capsule_media_count is a SECURITY DEFINER RPC — required rather
           // than a media(count) embed, because the media SELECT policy hides
@@ -188,6 +195,7 @@ export function useLiveActivities(userId: string | null | undefined) {
           const { data: countData, error: countError } = await supabase.rpc('capsule_media_count', {
             p_capsule_id: d.capsuleId,
           });
+          if (abandoned()) return;
           if (countError) {
             reportError(countError, {
               where: 'useLiveActivities.count',
@@ -202,6 +210,7 @@ export function useLiveActivities(userId: string | null | undefined) {
             .select('user_id', { count: 'exact', head: true })
             .eq('capsule_id', d.capsuleId)
             .not('joined_at', 'is', null);
+          if (abandoned()) return;
           if (memberError) {
             reportError(memberError, {
               where: 'useLiveActivities.count',
@@ -218,7 +227,7 @@ export function useLiveActivities(userId: string | null | undefined) {
 
           // Re-check right before the native call: the lookups above are
           // awaits during which a newer pass may have taken over.
-          if (generationRef.current !== myGeneration) return;
+          if (abandoned()) return;
 
           if (startIds.has(d.capsuleId)) {
             // The awaits above can span a trip to the background.
@@ -230,6 +239,7 @@ export function useLiveActivities(userId: string | null | undefined) {
             await updateLiveActivity(d.capsuleId, liveActivityState(d, extras));
           }
         } catch (err) {
+          if (abandoned()) return;
           // Backgrounded between the check above and the native call: expected,
           // and the next foreground pass starts it.
           if (isNotForegroundError(err)) return;
@@ -244,14 +254,14 @@ export function useLiveActivities(userId: string | null | undefined) {
       // A pass abandoned by backgrounding (see the AppState listener) hits the
       // timeout because iOS suspended JS mid-pass, not because anything hung —
       // REACT-NATIVE-4. Only a pass that is still current is worth reporting.
-      if (generationRef.current !== myGeneration) return;
+      if (abandoned()) return;
       // Ambient decoration — the user never asked for this in the moment, so
       // failures are reported, never toasted.
       reportError(err, { where: 'useLiveActivities.reconcile' });
     } finally {
       // An abandoned pass must not clear the guard out from under the newer
       // pass that has since taken it.
-      if (generationRef.current === myGeneration) {
+      if (!abandoned()) {
         runningRef.current = false;
         if (againRef.current) { againRef.current = false; reconcile(); }
       }
