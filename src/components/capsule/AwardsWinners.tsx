@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, ScrollView, StyleProp, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import PressableScale from '../PressableScale';
@@ -7,17 +7,20 @@ import { useTheme } from '../../context/ThemeContext';
 import { useEntrance } from '../../lib/motion';
 import { sessionStore } from '../../lib/sessionStore';
 import { joinNames, photoWinnersName, winnerMeta } from '../../lib/awardsPhase';
+import { myAward, StoryAward } from '../../lib/storyShare';
 import type { CategoryUI, WinnerRow } from '../../lib/awardsData';
 import type { CapsuleAwards } from '../../hooks/useCapsuleAwards';
-import { Trophy } from './CapsuleIcons';
+import { Share, Trophy } from './CapsuleIcons';
 import { Avatar, Divider, Play, Thumb, TrophyCircle, fullSource, styles as shared } from './AwardsParts';
 import type { AwardsMember, AwardsPhoto } from './AwardsSheet';
 
 type Entry = { category: CategoryUI; winners: WinnerRow[]; name: string; meta: string };
 
 /** D5. The first single winning photo leads as a big card; the rest are rows. */
-export default function AwardsWinners({ awards, members, photos, onOpenPhoto }: {
+export default function AwardsWinners({ awards, members, photos, onOpenPhoto, onShareAward }: {
   awards: CapsuleAwards; members: AwardsMember[]; photos: AwardsPhoto[]; onOpenPhoto: (mediaId: string) => void;
+  /** Absent hides the share buttons. */
+  onShareAward?: (award: StoryAward) => void;
 }) {
   const userId = sessionStore.get()?.user.id;
   const memberById = new Map(members.map(m => [m.id, m]));
@@ -45,19 +48,42 @@ export default function AwardsWinners({ awards, members, photos, onOpenPhoto }: 
   const hero = entries.find(e => e.category.target_type === 'media' && e.winners.length === 1 && photoOf(e.winners[0]));
   const rows = entries.filter(e => e !== hero);
 
+  // Only an award I won gets a share button.
+  const shareOf = (e: Entry) => {
+    if (!onShareAward || awards.phase !== 'winners') return undefined;
+    const award = myAward(e.category, e.winners, photos, userId);
+    return award ? () => onShareAward(award) : undefined;
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {hero && <Hero entry={hero} photo={photoOf(hero.winners[0])!} onOpen={onOpenPhoto} />}
+      {hero && <Hero entry={hero} photo={photoOf(hero.winners[0])!} onOpen={onOpenPhoto} onShare={shareOf(hero)} />}
       <View>
         {rows.map((e, i) => (
-          <Row key={e.category.id} index={i + 1} divider={i > 0} entry={e} photoOf={photoOf} memberOf={memberOf} onOpen={onOpenPhoto} />
+          <Row key={e.category.id} index={i + 1} divider={i > 0} entry={e} photoOf={photoOf} memberOf={memberOf} onOpen={onOpenPhoto} onShare={shareOf(e)} />
         ))}
       </View>
     </ScrollView>
   );
 }
 
-function Hero({ entry, photo, onOpen }: { entry: Entry; photo: AwardsPhoto; onOpen: (id: string) => void }) {
+function ShareButton({ onPress, style }: { onPress: () => void; style?: StyleProp<ViewStyle> }) {
+  return (
+    <PressableScale
+      style={[styles.share, style]}
+      scaleTo={0.9}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Share your award"
+    >
+      <View style={styles.shareCircle}><Share size={17} /></View>
+    </PressableScale>
+  );
+}
+
+function Hero({ entry, photo, onOpen, onShare }: {
+  entry: Entry; photo: AwardsPhoto; onOpen: (id: string) => void; onShare?: () => void;
+}) {
   const { accentColor, onAccentColor } = useTheme();
   const { width } = useWindowDimensions();
   const enter = useEntrance(0);
@@ -85,15 +111,18 @@ function Hero({ entry, photo, onOpen }: { entry: Entry; photo: AwardsPhoto; onOp
           <Text style={styles.heroLabel} maxFontSizeMultiplier={1.3}>{entry.meta}</Text>
         </View>
       </PressableScale>
+      {/* A sibling, so it never presses the card. A winning video has no share. */}
+      {onShare && <ShareButton onPress={onShare} style={styles.heroShare} />}
     </Animated.View>
   );
 }
 
-function Row({ entry, index, divider, photoOf, memberOf, onOpen }: {
+function Row({ entry, index, divider, photoOf, memberOf, onOpen, onShare }: {
   entry: Entry; index: number; divider: boolean;
   photoOf: (w: WinnerRow) => AwardsPhoto | null;
   memberOf: (w: WinnerRow) => AwardsMember | null;
   onOpen: (id: string) => void;
+  onShare?: () => void;
 }) {
   const enter = useEntrance(index);
   const { winners, category } = entry;
@@ -137,19 +166,27 @@ function Row({ entry, index, divider, photoOf, memberOf, onOpen }: {
     </View>
   );
 
+  const main = only ? (
+    <PressableScale
+      style={onShare && styles.grow}
+      scaleTo={0.98}
+      onPress={() => onOpen(only.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`${category.label}: ${entry.name}, ${entry.meta}. View full screen`}
+    >
+      {body}
+    </PressableScale>
+  ) : body;
+
   return (
     <Animated.View style={enter}>
       {divider && <Divider />}
-      {only ? (
-        <PressableScale
-          scaleTo={0.98}
-          onPress={() => onOpen(only.id)}
-          accessibilityRole="button"
-          accessibilityLabel={`${category.label}: ${entry.name}, ${entry.meta}. View full screen`}
-        >
-          {body}
-        </PressableScale>
-      ) : body}
+      {onShare ? (
+        <View style={styles.shareRow}>
+          {only ? main : <View style={styles.grow}>{main}</View>}
+          <ShareButton onPress={onShare} />
+        </View>
+      ) : main}
     </Animated.View>
   );
 }
@@ -166,6 +203,11 @@ const styles = StyleSheet.create({
   heroLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: '600' },
   heroName: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
   row: { paddingVertical: 14 },
+  shareRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  grow: { flex: 1 },
+  share: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  shareCircle: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
+  heroShare: { position: 'absolute', top: 12, left: 12 },
   lead: { flexDirection: 'row' },
   overlap: { marginLeft: -14 },
   ringed: { borderWidth: 3, borderColor: '#1A1A1A' },

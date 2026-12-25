@@ -15,6 +15,7 @@ import { Avatar, BigButton, Divider, Empty, Thumb, TrophyCircle, styles as share
 import AwardsVote from './AwardsVote';
 import AwardsSuggest from './AwardsSuggest';
 import AwardsWinners from './AwardsWinners';
+import type { StoryAward } from '../../lib/storyShare';
 
 export type AwardsMember = { id: string; name: string; avatarUrl: string | null };
 /** `cacheKey` is the thumbnail's (`<storage_key>:thumb|full`), as in the grid. */
@@ -23,11 +24,13 @@ export type AwardsPhoto = { id: string; uploaderId: string; url: string; thumbUr
 /** The page pushed over the list. `key` remounts it on each push. */
 type Page = { key: number; categoryId: string | null /* null = suggest */ };
 
-export default function AwardsSheet({ visible, onClose, awards, closesAt, members, photos, onOpenPhoto, overlay }: {
+export default function AwardsSheet({ visible, onClose, awards, closesAt, members, photos, onOpenPhoto, onShareAward, overlay }: {
   visible: boolean; onClose(): void; awards: ReturnType<typeof useCapsuleAwards>;
   capsuleId: string; closesAt: string | null; members: AwardsMember[]; photos: AwardsPhoto[];
   /** A winning photo was tapped; the screen renders its viewer into `overlay`. */
   onOpenPhoto(mediaId: string): void; overlay?: React.ReactNode;
+  /** An award I won; absent hides the share buttons. */
+  onShareAward?(award: StoryAward): void;
 }): React.JSX.Element {
   const { accentColor } = useTheme();
   const { width } = useWindowDimensions();
@@ -126,7 +129,7 @@ export default function AwardsSheet({ visible, onClose, awards, closesAt, member
       />
     );
   } else if (phase === 'winners') {
-    body = <AwardsWinners awards={awards} members={members} photos={photos} onOpenPhoto={onOpenPhoto} />;
+    body = <AwardsWinners awards={awards} members={members} photos={photos} onOpenPhoto={onOpenPhoto} onShareAward={onShareAward} />;
   } else if (phase === 'none') {
     body = (
       <Empty

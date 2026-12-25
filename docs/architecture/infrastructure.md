@@ -104,6 +104,18 @@ runtime off-thread)`. Current patches:
 
 ---
 
+## Story sharing (`modules/expo-story-share`)
+
+iOS-only native module behind `src/lib/storyDestinations.ts`: Instagram and Snapchat story composers and the Messages sheet. Needs a dev/EAS build.
+
+IDs are in `app.json` → `extra.storyShare`, both empty by default:
+- `facebookAppId`: from a Facebook developer app (Instagram requires it).
+- `snapClientId`: from the Snap developer portal; Snap must also approve the app.
+
+With an ID empty, or the app not installed, the system share sheet gets the image. `ios.infoPlist.LSApplicationQueriesSchemes` lists `instagram-stories` and `snapchat` so the app can tell whether they're installed.
+
+---
+
 ## Environment
 
 ```
