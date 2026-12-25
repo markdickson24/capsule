@@ -9,12 +9,16 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#0A0A0A"
+      "backgroundColor": "#FC6A5B"
     },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.markdickson.capsule",
       "buildNumber": "1",
+      "splash": {
+        "image": "./assets/splash-blank.png",
+        "backgroundColor": "#FC6A5B"
+      },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSSupportsLiveActivities": true
@@ -23,7 +27,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#FC6A5B"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
@@ -86,8 +90,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/icon.png",
-          "color": "#FF6B35"
+          "icon": "./assets/notification-icon.png",
+          "color": "#FC6A5B"
         }
       ],
       "expo-web-browser",

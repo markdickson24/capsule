@@ -155,7 +155,7 @@ WCAG AA contrast fixed. Google Search Console verified, sitemap submitted,
 indexing requested. Reports in `audits/SEO_AUDIT_2026-07-24/` and
 `audits/QR_SCANNER_AUDIT_2026-07-24.md`.
 
-Brand: background-removed logos (SVG + PNG, transparent) in `assets/brand/` —
+Brand: the script C mark and the wordmark (transparent SVG + PNG) in `assets/brand/`,
 **not** app assets; `assets/icon.png` must stay opaque (iOS rejects alpha).
 
 ---
@@ -303,7 +303,7 @@ acting on any item.
 | Preview (upload staging) | `src/screens/app/PreviewScreen.tsx` |
 | Edge functions | `supabase/functions/` (unlock-capsules, revenuecat-webhook, contribution-nudges, create-group-capsules, dispatch-capsule-start, …) |
 | DB migrations (schema truth) | `supabase/migrations/` |
-| Brand assets (transparent logos) | `assets/brand/` |
+| Brand assets (script C mark + wordmark) | `assets/brand/` |
 | Landing site + invite edge fn | `landing/`, `netlify/edge-functions/join.ts` |
 | Full external overview | `APP_CONTEXT.md` |
 
