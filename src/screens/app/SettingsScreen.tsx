@@ -9,6 +9,7 @@ import Constants from 'expo-constants';
 import { FontAwesome6, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import LoadingBrand from '../../components/LoadingBrand';
+import { CapsuleWordmark } from '../../components/brand/Logo';
 import { useTheme } from '../../context/ThemeContext';
 import ScreenHeader from '../../components/ScreenHeader';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -303,6 +304,7 @@ export default function SettingsScreen({ navigation }: Props) {
             <ListRow icon={TrashIcon} label="Delete my account" destructive onPress={() => setShowDelete(true)} />
           </ListCard>
 
+          <CapsuleWordmark width={96} color="#888888" style={styles.versionMark} />
           <Text style={styles.versionFooter}>{appVersionLabel()}</Text>
         </Animated.View>
       </ScrollView>
@@ -473,6 +475,7 @@ const styles = StyleSheet.create({
   chevronClosed: { transform: [{ rotate: '0deg' }] },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
   lockedRowLabel: { color: '#FFFFFF', fontSize: 15, flex: 1 },
+  versionMark: { alignSelf: 'center', marginBottom: 6 },
   versionFooter: {
     color: '#888888',
     fontSize: 12,

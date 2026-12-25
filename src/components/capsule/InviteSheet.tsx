@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as MediaLibrary from 'expo-media-library';
 import QRCode from 'react-native-qrcode-svg';
@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast';
 import { reportError } from '../../lib/sentry';
 import { takenSpots } from '../../lib/capsulePeople';
 import { Avatar } from './AwardsParts';
+import { CapsuleWordmark } from '../brand/Logo';
 import PressableScale from '../PressableScale';
 import Sheet, { SheetClose } from './Sheet';
 import { SheetDivider } from './SheetRow';
@@ -102,6 +103,9 @@ function Body({
 }: Props & { allFriends: FriendProfile[] | null; showQR: boolean; onShowQR: () => void; closeThen: (run: () => void) => void }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  // Smaller on a short screen, so the wordmark and buttons still fit.
+  const qrSize = Math.min(210, Math.round(height * 0.28));
   const [tab, setTab] = useState<'friends' | 'search'>('friends');
   const friends = (allFriends ?? []).filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id) && !isDemoAccountId(f.id));
   const [query, setQuery] = useState('');
@@ -223,7 +227,9 @@ function Body({
           <Text style={styles.qrTitle} numberOfLines={2}>{title}</Text>
           <ViewShot ref={viewShotRef} options={{ format: 'png', quality: 1 }}>
             <View style={styles.qrBox} accessible accessibilityLabel="QR code to join this capsule">
-              <QRCode value={joinUrl(capsuleId)} size={210} color="#FFFFFF" backgroundColor="#1A1A1A" />
+              <QRCode value={joinUrl(capsuleId)} size={qrSize} color="#FFFFFF" backgroundColor="#1A1A1A" />
+              {/* The gap keeps it clear of the code's quiet zone. */}
+              <CapsuleWordmark width={96} style={styles.qrMark} />
             </View>
           </ViewShot>
           {qrMessage ? <Text style={[styles.message, qrMessage.failed ? styles.failed : styles.ok]}>{qrMessage.text}</Text> : null}
@@ -324,6 +330,7 @@ const styles = StyleSheet.create({
   qrWrap: { alignItems: 'center', gap: 12 },
   qrTitle: { fontSize: 15, fontWeight: '500', color: '#888888', textAlign: 'center' },
   qrBox: { backgroundColor: '#1A1A1A', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#2A2A2A' },
+  qrMark: { alignSelf: 'center', marginTop: 24 },
   tabs: { flexDirection: 'row', gap: 4, backgroundColor: '#0A0A0A', borderRadius: 12, padding: 4 },
   tab: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
   tabText: { color: '#888888', fontWeight: '700', fontSize: 14 },

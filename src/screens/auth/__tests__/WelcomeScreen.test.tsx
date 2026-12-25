@@ -20,11 +20,11 @@ test('the expired-session banner takes the wordmark’s place until dismissed', 
   jest.spyOn(sessionStore, 'consumeSessionExpired').mockResolvedValue(true);
   await open();
   expect(await screen.findByText(EXPIRED)).toBeTruthy();
-  expect(screen.queryByText('Capsule')).toBeNull();
+  expect(screen.queryByLabelText('Capsule')).toBeNull();
 
   await fireEvent.press(screen.getByLabelText('Dismiss'));
   expect(screen.queryByText(EXPIRED)).toBeNull();
-  expect(screen.getByText('Capsule')).toBeTruthy();
+  expect(screen.getByLabelText('Capsule')).toBeTruthy();
 });
 
 test('Create account and Sign in go to their screens', async () => {

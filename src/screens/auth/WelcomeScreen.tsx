@@ -12,6 +12,7 @@ import { SAMPLE_TITLE, sampleCountdown, sampleOpensLine } from '../../lib/entryS
 import { useNow } from '../../components/home/useNow';
 import { LockIcon } from '../../components/OutlineIcons';
 import { Close } from '../../components/capsule/CapsuleIcons';
+import { CapsuleWordmark } from '../../components/brand/Logo';
 import AppleButton from '../../components/entry/AppleButton';
 import EntryButton from '../../components/entry/EntryButton';
 import { ENTRY_FOCUS, ENTRY_PHOTO } from '../../components/entry/entryPhoto';
@@ -82,7 +83,7 @@ export default function WelcomeScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
       ) : (
-        <Text style={[styles.brand, { top: insets.top + 5 }]} maxFontSizeMultiplier={1.3}>Capsule</Text>
+        <CapsuleWordmark width={120} style={[styles.brand, { top: insets.top + 5 }]} />
       )}
 
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
@@ -140,7 +141,7 @@ export default function WelcomeScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#0A0A0A' },
   photo: { position: 'absolute', top: 0, left: 0, right: 0, height: '75%' },
-  brand: { position: 'absolute', left: 16, fontSize: 26, fontWeight: '900', letterSpacing: -0.78, color: '#FFFFFF' },
+  brand: { position: 'absolute', left: 16 },
   banner: {
     position: 'absolute', left: 16, right: 16, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingLeft: 14, paddingRight: 4, borderRadius: 14, backgroundColor: '#33260F',

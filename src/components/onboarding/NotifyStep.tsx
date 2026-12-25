@@ -1,10 +1,8 @@
 import React from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
-import { MOMENT_GRADIENTS } from '../../lib/onboardingFlow';
-import { Lock } from '../capsule/CapsuleIcons';
+import { CapsuleAppIcon } from '../brand/Logo';
 import EntryButton from '../entry/EntryButton';
 
 /** A look at the two pushes, then the ask. */
@@ -39,9 +37,7 @@ export default function NotifyStep({ title, unlockDate, saving, onYes, onLater }
         <View style={styles.cards}>
           {pushes.map(p => (
             <View key={p.title} style={styles.card}>
-              <LinearGradient colors={MOMENT_GRADIENTS.wedding} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.appIcon}>
-                <Lock size={20} color="#FFFFFF" />
-              </LinearGradient>
+              <CapsuleAppIcon size={38} />
               <View style={styles.fill}>
                 <View style={styles.cardTop}>
                   <Text style={styles.cardTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{p.title}</Text>
@@ -87,7 +83,6 @@ const styles = StyleSheet.create({
   clock: { marginTop: 8, textAlign: 'center', fontSize: 84, fontWeight: '900', letterSpacing: -1.68, color: '#FFFFFF' },
   cards: { marginTop: 22, paddingHorizontal: 16, gap: 10 },
   card: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 20, backgroundColor: 'rgba(44,44,48,0.94)' },
-  appIcon: { width: 38, height: 38, borderRadius: 9, borderWidth: 1, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardTitle: { flex: 1, fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
   cardWhen: { fontSize: 12, color: '#C8C8C8' },
