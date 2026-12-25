@@ -7,13 +7,16 @@
 //  - User is identified by Supabase user id ONLY. sendDefaultPii is false and
 //    beforeSend strips email/ip/username as a belt-and-suspenders scrub, so no
 //    customer PII lands in Sentry — appropriate for a private photo app.
-//  - Events are sent only in RELEASE builds (TestFlight / App Store). __DEV__ is
-//    true under Metro/Expo dev, so the SDK is initialized-but-disabled there and
-//    the dashboard stays free of local dev / HMR noise.
+//  - Events are sent only in RELEASE builds (TestFlight / App Store, plus local
+//    cabled builds, tagged `local`). __DEV__ is true under Metro/Expo dev, so
+//    the SDK is initialized-but-disabled there and the dashboard stays free of
+//    local dev / HMR noise.
 //  - Performance tracing only (no Session Replay — it records the user's screen).
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import { describeError } from './errorFields';
+import { isLocalReleaseBuild, sentryEnvironment } from './sentryEnv';
 
 const DSN = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
@@ -40,12 +43,18 @@ export const navigationIntegration = Sentry.reactNavigationIntegration({
 export function initSentry() {
   if (!DSN) return; // nothing to send to — leave the SDK uninitialized
 
+  const build = {
+    isDev: __DEV__,
+    platform: Platform.OS,
+    nativeBuildVersion: Constants.nativeBuildVersion,
+  };
+
   Sentry.init({
     dsn: DSN,
     enabled: sentryEnabled,
     // Distinguish TestFlight/preview from App Store if a build injects it;
-    // otherwise release builds report as 'production', dev as 'development'.
-    environment: process.env.EXPO_PUBLIC_SENTRY_ENV ?? (__DEV__ ? 'development' : 'production'),
+    // otherwise 'development', 'local' (cabled Release build) or 'production'.
+    environment: sentryEnvironment({ override: process.env.EXPO_PUBLIC_SENTRY_ENV, ...build }),
     // Group events by app version + build. release = bundleId@version, dist =
     // native build number — mirrors how the Sentry Expo plugin names uploads.
     release: `${Constants.expoConfig?.ios?.bundleIdentifier ?? 'com.markdickson.capsule'}@${
@@ -57,6 +66,9 @@ export function initSentry() {
     enableAutoSessionTracking: true,
     tracesSampleRate: 0.2,
     enableNative: true,
+    // Installing over a running local build kills it, which the watchdog
+    // heuristic reports as a false out-of-memory termination.
+    enableWatchdogTerminationTracking: !isLocalReleaseBuild(build),
     integrations: [navigationIntegration],
     beforeSend(event) {
       if (event.user) {
