@@ -124,8 +124,10 @@ function App() {
 
   // The overlay sits outside every provider: SafeAreaProvider draws nothing
   // until it has measured, and the first frame must already be coral.
+  // Dark, so the launch coral on the native root view can't show behind the app.
+  // The overlay is in this same commit, so no dark frame comes before it.
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
       <Underneath>{tree}</Underneath>
       <OpeningAnimation />
     </View>

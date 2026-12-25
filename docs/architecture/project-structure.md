@@ -35,6 +35,7 @@ modules/
 targets/
   liveactivity/            # iOS widget extension: Live Activity + home/lock screen widgets
                            # (see live-activity.md)
+plugins/                   # Local Expo config plugins (ios/ is generated): withSplashRootView
 src/
   components/
     brand/                  # Logo.tsx (mark, wordmark, icon tile), OpeningAnimation, useOpeningHeld

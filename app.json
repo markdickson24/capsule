@@ -122,7 +122,8 @@
           "organization": "capsule-60"
         }
       ],
-      ["@bacons/apple-targets", { "appleTeamId": "XL92P6D5PK" }]
+      ["@bacons/apple-targets", { "appleTeamId": "XL92P6D5PK" }],
+      "./plugins/withSplashRootView"
     ],
     "extra": {
       "eas": {
