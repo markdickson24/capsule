@@ -40,7 +40,7 @@ The brand is the Signature script "C" and "Capsule" wordmark: white on coral `#F
 - **Anything that would show above it or expire behind it must wait** for `useOpeningHeld()` (or `openingState.isHolding()`): a `<Modal>` or system sheet presents above any view, so `JoinCapsuleConfirmHost`, `ToastHost` and the rating ask are held. A new Modal, permission prompt or timed message that can fire at launch needs the same. `LoadingBrandScreen` stays blank meanwhile.
 - Everything runs on the native driver from one millisecond clock, with interpolation tables in `src/lib/openingFrames.ts`. `strokeDashoffset` can't, so the C is drawn as 48 short pieces switched on in turn, then swapped for the whole stroke. The C is laid out at 2.4x and scaled down (SVG rasterises at layout size), then swapped for a 1x copy.
 - With Reduce Motion on, the finished wordmark is shown still and briefly.
-- The native splash (`app.json`) is the same coral, so the handoff is invisible.
+- The native splash (`app.json`) is the same coral, so the handoff is invisible. iOS needs `ios.splash.image` (a transparent PNG): without an image, prebuild leaves the launch screen on the system background colour.
 
 ---
 
