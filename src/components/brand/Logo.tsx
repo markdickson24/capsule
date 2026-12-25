@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleProp, View, ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { APP_ICON, BRAND_CORAL, MARK, WORDMARK } from '../../lib/brandPaths';
+import Svg, { G, Path } from 'react-native-svg';
+import { APP_ICON, BRAND_CORAL, MARK, WORDMARK, WORDMARK_PLURAL } from '../../lib/brandPaths';
 
 const ROUND = { strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' } as const;
 
@@ -50,6 +50,27 @@ export function CapsuleWordmark({
         {WORDMARK.paths.map(d => (
           <Path key={d} d={d} stroke={color} strokeWidth={WORDMARK.stroke} {...ROUND} />
         ))}
+      </Svg>
+    </View>
+  );
+}
+
+/** "Capsules" in the script: the Home title. */
+export function CapsulesTitle({ width, color = '#FFFFFF', style }: {
+  width: number;
+  color?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const height = (width * WORDMARK.height) / WORDMARK_PLURAL.width;
+  return (
+    <View style={[{ width, height }, style]} accessible accessibilityRole="header" accessibilityLabel="Capsules">
+      <Svg width={width} height={height} viewBox={WORDMARK_PLURAL.viewBox}>
+        {WORDMARK.paths.map(d => (
+          <Path key={d} d={d} stroke={color} strokeWidth={WORDMARK.stroke} {...ROUND} />
+        ))}
+        <G x={WORDMARK_PLURAL.sOffset}>
+          <Path d={WORDMARK_PLURAL.s} stroke={color} strokeWidth={WORDMARK.stroke} {...ROUND} />
+        </G>
       </Svg>
     </View>
   );

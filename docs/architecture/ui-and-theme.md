@@ -31,7 +31,7 @@ Tab bar height: 60px, background `#111111`, top border `#1E1E1E`.
 
 ## Brand and the opening animation
 
-The brand is the Signature script "C" and "Capsule" wordmark: white on coral `#FC6A5B`, or coral/white on dark. Strokes only, round caps and joins. Path data lives in `src/lib/brandPaths.ts` (exported from Figma; don't redraw). `src/components/brand/Logo.tsx` has `CapsuleMark` (decorative; heavier stroke at 24pt and below), `CapsuleWordmark` (thin below about 110pt wide) and `CapsuleAppIcon`. `LoadingBrand` shows the wordmark at `large`/`medium` and the mark at `small`, pulsing unless Reduce Motion is on.
+The brand is the Signature script "C" and "Capsule" wordmark: white on coral `#FC6A5B`, or coral/white on dark. Strokes only, round caps and joins. Path data lives in `src/lib/brandPaths.ts` (exported from Figma; don't redraw). `src/components/brand/Logo.tsx` has `CapsuleMark` (decorative; heavier stroke at 24pt and below), `CapsuleWordmark` (thin below about 110pt wide), `CapsulesTitle` (the Home title) and `CapsuleAppIcon`. `LoadingBrand` shows the wordmark at `large`/`medium` and the mark at `small`, pulsing unless Reduce Motion is on.
 
 **Opening animation** (`components/brand/OpeningAnimation.tsx`): once per cold launch, a coral overlay where the C draws itself, moves left and "apsule" slides out from behind it (2800ms), then a 250ms fade.
 
