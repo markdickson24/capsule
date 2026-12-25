@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Sheet from './capsule/Sheet';
+import { useOpeningHeld } from './brand/useOpeningHeld';
 import JoinCard, { JoinButtons, JoinError, JoinPill } from './join/JoinCard';
 import SkeletonBox from './Skeleton';
 import { JoinGroupBody, joinGroupConfirm } from './JoinGroupConfirm';
@@ -163,11 +164,13 @@ export function JoinCapsuleConfirmHost() {
     unlock();
   }
 
+  // A Modal would show above the opening animation; a cold-start link waits.
+  const held = useOpeningHeld();
   const { visible } = local;
   const { loading, preview, failure, joinError } = shown.current;
 
   return (
-    <Sheet visible={visible || group.visible} onClose={group.visible ? joinGroupConfirm.hide : dismiss}>
+    <Sheet visible={!held && (visible || group.visible)} onClose={group.visible ? joinGroupConfirm.hide : dismiss}>
       <View>
         {shownGroup.current ? (
           <JoinGroupBody state={shownGroup.current} />

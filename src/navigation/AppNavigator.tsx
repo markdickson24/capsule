@@ -18,6 +18,7 @@ import AccentSurface from '../components/AccentSurface';
 import PressableScale from '../components/PressableScale';
 import { backdropRef, backdropStyle, CapsuleMorphHost } from '../components/CapsuleMorph';
 import { springTo } from '../lib/motion';
+import { openingState } from '../lib/openingState';
 import TabScene, { TabTrail } from './TabScene';
 import HomeScreen from '../screens/app/HomeScreen';
 import CreateScreen from '../screens/app/CreateScreen';
@@ -377,6 +378,10 @@ export default function AppNavigator() {
       if (timeout) clearTimeout(timeout);
     };
   }, []);
+
+  useEffect(() => {
+    openingState.setReady(initialRoute !== null);
+  }, [initialRoute]);
 
   if (initialRoute === null) return <LoadingBrandScreen />;
 

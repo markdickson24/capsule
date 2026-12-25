@@ -25,6 +25,7 @@ import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import CreateMenu from '../../components/home/CreateMenu';
 import { listMyGroups, GroupRow, recurrenceLabel } from '../../lib/groups';
 import { useTour, useTourTarget, buildTourSteps } from '../../context/TourContext';
+import { useOpeningHeld } from '../../components/brand/useOpeningHeld';
 import { consumeTourPending, tourSeen, tourPending } from '../../lib/tourStorage';
 import { evaluateReviewPrompt, requestNativeReview } from '../../lib/reviewPromptStore';
 import { useHomeCapsules, type HomeCapsuleRow } from '../../hooks/useHomeCapsules';
@@ -142,6 +143,7 @@ function MenuSheet({ children }: { children: React.ReactNode }) {
 export default function HomeScreen() {
   const { accentColor, onAccentColor } = useTheme();
   const { startTour, active: tourActive } = useTour();
+  const openingHeld = useOpeningHeld();
   // Set on the first Home visit after onboarding; blocks the rating ask (below).
   const reviewBlockedRef = useRef(false);
   const capsuleCardRef = useTourTarget('capsule-card');
@@ -247,7 +249,8 @@ export default function HomeScreen() {
   // Leaving Home ends the post-onboarding visit.
   useFocusEffect(useCallback(() => () => { reviewBlockedRef.current = false; }, []));
   useFocusEffect(useCallback(() => {
-    if (loading || !userId || !allCapsules || Platform.OS === 'web') return;
+    // The system rating sheet would show above the opening animation.
+    if (openingHeld || loading || !userId || !allCapsules || Platform.OS === 'web') return;
     let cancelled = false;
     const unlockedIds = allCapsules.filter(c => c.status === 'unlocked').map(c => c.id);
     const timer = setTimeout(async () => {
@@ -257,7 +260,7 @@ export default function HomeScreen() {
       if (!cancelled && show) await requestNativeReview();
     }, 1200);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [loading, userId, allCapsules, tourActive]));
+  }, [openingHeld, loading, userId, allCapsules, tourActive]));
 
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
 
