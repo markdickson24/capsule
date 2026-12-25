@@ -8,6 +8,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
+import ScriptTitle from '../../components/brand/ScriptTitle';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { Ionicons } from '@expo/vector-icons';
@@ -140,7 +141,7 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
         <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
       </TouchableOpacity>
 
-      <Text style={styles.title}>Members</Text>
+      <ScriptTitle text="Members" style={styles.title} />
       <Text style={styles.subtitle}>{members.length} people in this capsule</Text>
 
       <FlatList
@@ -211,7 +212,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
   backBtn: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
   backText: { color: '#FF6B35', fontSize: 16, fontWeight: '600' },
-  title: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', paddingHorizontal: 24, marginTop: 8 },
+  title: { marginLeft: 24, marginTop: 8 },
   subtitle: { fontSize: 14, color: '#888888', paddingHorizontal: 24, marginTop: 4, marginBottom: 16 },
   list: { paddingHorizontal: 20, paddingBottom: 40 },
   row: {

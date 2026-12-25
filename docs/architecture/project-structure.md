@@ -38,7 +38,7 @@ targets/
 plugins/                   # Local Expo config plugins (ios/ is generated): withSplashRootView
 src/
   components/
-    brand/                  # Logo.tsx (mark, wordmark, icon tile), OpeningAnimation, useOpeningHeld
+    brand/                  # Logo.tsx (mark, wordmark, icon tile), ScriptTitle, OpeningAnimation, useOpeningHeld
     CapsuleMorph.tsx        # A capsule card grows into the capsule screen, and back
     capsule/                 # The capsule screen's parts: CapsuleHero + HeroImage (full-bleed top), CapsuleStats,
                              # CapsuleActions, CapsuleGrid, CapsuleCountdown, CheckInCard, MediaViewer, MediaGallery,
@@ -99,6 +99,7 @@ src/
     animations.ts           # Reusable animation hooks (useFadeIn, useSlideUp, useListItemEntrance)
     motion.ts               # Springs, press/entrance hooks, Reduce Motion (Home, capsule screen, tab bar)
     brandPaths.ts           # Logo, wordmark and opening-animation path data (from Figma)
+    scriptLetters.ts        # The logo's handwriting, letter by letter, for screen titles
     openingState.ts         # When the cold-start animation is up, and when it may leave
     openingFrames.ts        # Its timing tables and the C cut into pieces
     editCapsule.ts          # Pure: Edit capsule's form, dirty check, summary and quick dates

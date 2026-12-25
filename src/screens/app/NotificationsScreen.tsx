@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import ScriptTitle from '../../components/brand/ScriptTitle';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList } from '../../types/navigation';
@@ -487,7 +488,7 @@ export default function NotificationsScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
         >
           <Animated.View style={[styles.header, headerAnim]}>
-            <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>Alerts</Text>
+            <ScriptTitle text="Alerts" />
             {canClear && (
               <TouchableOpacity
                 onPress={markAllRead}
@@ -562,7 +563,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     minHeight: 54, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 8,
   },
-  title: { fontSize: 30, fontWeight: '900', lineHeight: 40, letterSpacing: -0.9, color: '#FFFFFF' },
   markAllText: { fontSize: 14, fontWeight: '600' },
   navBar: {
     position: 'absolute', top: 0, left: 0, right: 0, height: 52,

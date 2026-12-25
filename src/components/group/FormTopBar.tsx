@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PressableScale from '../PressableScale';
+import ScriptTitle, { SCRIPT_BAR } from '../brand/ScriptTitle';
 
 /** The fixed bar of the group forms: a round button, the title and one action. */
 export default function FormTopBar({ title, icon, label, onPress, right }: {
@@ -19,7 +20,7 @@ export default function FormTopBar({ title, icon, label, onPress, right }: {
       </PressableScale>
       {title ? (
         <View style={[styles.title, { top: insets.top + 4 }]} pointerEvents="none">
-          <Text style={styles.titleText} maxFontSizeMultiplier={1.2} accessibilityRole="header">{title}</Text>
+          <ScriptTitle text={title} height={SCRIPT_BAR} />
         </View>
       ) : null}
       {right}
@@ -34,5 +35,4 @@ const styles = StyleSheet.create({
   },
   button: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' },
   title: { position: 'absolute', left: 0, right: 0, height: 44, alignItems: 'center', justifyContent: 'center' },
-  titleText: { fontSize: 17, fontWeight: '600', color: '#FFFFFF' },
 });

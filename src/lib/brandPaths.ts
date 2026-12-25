@@ -36,9 +36,6 @@ export const WORDMARK = {
   ],
 } as const;
 
-/** "Capsules": the wordmark plus its own "s" again, moved to the end. */
-export const WORDMARK_PLURAL = { viewBox: '0 0 986 255', width: 986, s: WORDMARK.paths[3], sOffset: 440 } as const;
-
 /**
  * The cold-start animation's pieces, in points on a 393x852 frame. `gap` is
  * painted in the background colour under the C so "apsule" comes out from
