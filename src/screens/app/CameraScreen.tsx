@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Platform,
   View, Text, StyleSheet, PanResponder,
   TouchableOpacity, Animated, Dimensions, StyleProp, ViewStyle, useWindowDimensions,
 } from 'react-native';
@@ -214,8 +215,7 @@ export default function CameraScreen() {
   const recordSecondsRef = useRef(0);
   // Wall clock (recordSecondsRef) is what the on-screen timer shows, but it keeps
   // ticking through every camera flip — and a flip records nothing: the segment
-  // is stopped, React re-renders with the new facing, and the loop waits 400ms
-  // for the lens to settle (up to 1500ms via the race below). Charging that dead
+  // is stopped and saved, then the loop waits for the other camera. Charging that dead
   // time against the recording budget shortened how much footage a flip-heavy
   // take could hold. This accumulates only time actually spent inside
   // recordAsync.
@@ -223,10 +223,10 @@ export default function CameraScreen() {
   // Set by flipCameraDuringRecording before stopRecording so the segment loop
   // knows to continue rather than finalize.
   const pendingFlipRef = useRef(false);
-  // Pre-created by flipCameraDuringRecording so useEffect([facing]) can resolve it
-  // regardless of whether the render fires before or after recordAsync resolves.
-  const flipPromiseRef = useRef<Promise<void> | null>(null);
-  // The resolve callback for flipPromiseRef; null when not waiting for a flip.
+  // Set by stopRecording. A stop can land while the camera is switching, when no
+  // clip is running for the native stop to end.
+  const stopRequestedRef = useRef(false);
+  // Ends the segment loop's wait for the new camera; null when not switching.
   const flipReadyRef = useRef<(() => void) | null>(null);
 
   // Mirrors `facing` for use inside the single-creation viewfinderResponder.
@@ -247,18 +247,6 @@ export default function CameraScreen() {
   const stopTouch = useRef(false);
 
   const flashOpacity = useRef(new Animated.Value(0)).current;
-
-  // After facing changes (triggered by flipCameraDuringRecording), signal the
-  // segment loop that the CameraView has re-rendered with the new camera.
-  // The promise is pre-created in flipCameraDuringRecording so flipReadyRef is
-  // always set by the time this effect fires — no race condition.
-  useEffect(() => {
-    if (!pendingFlipRef.current || !flipReadyRef.current) return;
-    const resolve = flipReadyRef.current;
-    flipReadyRef.current = null;
-    // 400ms for native camera hardware to complete the lens switch after React re-render.
-    setTimeout(resolve, 400);
-  }, [facing]);
 
   // Clamp and apply a zoom factor. Only touches refs and stable setters, so it's
   // safe to call from the single-creation PanResponders.
@@ -332,9 +320,13 @@ export default function CameraScreen() {
     segmentsRef.current = [];
     recordSecondsRef.current = 0;
     recordedMsRef.current = 0;
+    pendingFlipRef.current = false;
+    stopRequestedRef.current = false;
     setIsRecording(true);
     setRecordSeconds(0);
     recordInterval.current = setInterval(() => {
+      // The native stop is ignored in the instant before a clip starts: ask again.
+      if (stopRequestedRef.current || pendingFlipRef.current) cameraRef.current?.stopRecording();
       setRecordSeconds(s => {
         const next = s + 1;
         recordSecondsRef.current = next;
@@ -356,24 +348,16 @@ export default function CameraScreen() {
         recordedMsRef.current += Date.now() - segmentStart;
         if (video?.uri) segmentsRef.current.push(video.uri);
       } catch {
-        break;
+        // A flip right after a clip starts can leave it empty; carry on to the next.
+        if (!pendingFlipRef.current) break;
       }
 
-      if (pendingFlipRef.current) {
-        // Await the pre-created promise; useEffect resolves it 400ms after the
-        // CameraView re-renders with the new facing. Safety timeout at 1.5s.
-        if (flipPromiseRef.current) {
-          await Promise.race([
-            flipPromiseRef.current,
-            new Promise<void>(r => setTimeout(r, 1500)),
-          ]);
-          flipPromiseRef.current = null;
-        }
-        pendingFlipRef.current = false;
-        // Loop continues → starts next segment on the new camera.
-      } else {
-        break; // User stopped or max-duration hit — done.
-      }
+      if (!pendingFlipRef.current || stopRequestedRef.current) break;
+      pendingFlipRef.current = false;
+      // Only now that the clip is saved: switching cameras while iOS is still
+      // writing it can fail the recording and lose the clip.
+      await switchCamera();
+      if (stopRequestedRef.current) break;
     }
 
     const segments = segmentsRef.current;
@@ -411,22 +395,31 @@ export default function CameraScreen() {
   }
 
   function stopRecording() {
+    stopRequestedRef.current = true;
     cameraRef.current?.stopRecording();
   }
 
-  // Flip front ↔ back mid-recording. Stops the current segment, switches the camera,
-  // and lets the segment loop start a new recordAsync on the new facing.
+  // Flip front ↔ back mid-recording. Only ends the current clip; the segment loop
+  // switches the camera once that clip is saved, then records the next one.
   function flipCameraDuringRecording() {
-    if (!isRecordingRef.current || isDualRef.current) return;
+    if (!isRecordingRef.current || isDualRef.current || flipReadyRef.current) return;
     pendingFlipRef.current = true;
-    // Pre-create the promise so useEffect([facing]) can resolve it regardless of
-    // whether the render fires before or after recordAsync resolves.
-    flipPromiseRef.current = new Promise<void>(resolve => {
-      flipReadyRef.current = resolve;
-    });
-    cameraRef.current?.stopRecording(); // current recordAsync resolves → segment saved
-    changeCamera(facingRef.current === 'back' ? 'front' : 'back');
+    cameraRef.current?.stopRecording();
     haptics.light();
+  }
+
+  // Resolves when the other camera can record. iOS reports it through
+  // onAvailableLensesChanged, so there the timer is only a fallback.
+  function switchCamera() {
+    return new Promise<void>(resolve => {
+      const timer = setTimeout(() => flipReadyRef.current?.(), Platform.OS === 'ios' ? 1500 : 400);
+      flipReadyRef.current = () => {
+        clearTimeout(timer);
+        flipReadyRef.current = null;
+        resolve();
+      };
+      changeCamera(facingRef.current === 'back' ? 'front' : 'back');
+    });
   }
 
   async function startDualRecording() {
@@ -502,13 +495,8 @@ export default function CameraScreen() {
     willLockRef.current = false;
     hasFiredLockHapticRef.current = false;
     pendingFlipRef.current = false;
-    flipPromiseRef.current = null;
     // Unblock any pending flip-wait so the segment loop can exit cleanly.
-    if (flipReadyRef.current) {
-      const resolve = flipReadyRef.current;
-      flipReadyRef.current = null;
-      resolve();
-    }
+    flipReadyRef.current?.();
     segmentsRef.current = [];
     recordSecondsRef.current = 0;
     setIsRecording(false);
@@ -738,6 +726,7 @@ export default function CameraScreen() {
             zoom={Math.max(0, (zoom - 1) / 4)}
             onAvailableLensesChanged={({ minZoomFactor }) => {
               if (minZoomFactor !== undefined) setBackMinZoom(minZoomFactor);
+              flipReadyRef.current?.();
             }}
             mirror={facing === 'front'}
           />

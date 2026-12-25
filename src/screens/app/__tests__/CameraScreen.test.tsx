@@ -250,3 +250,71 @@ test('choosing another capsule replaces an opened one', async () => {
   await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
   expect(sentTo()).toBe('lake');
 });
+
+// Flipping while recording: each side is its own clip, and none may go missing.
+const mockStitch = jest.requireMock('../../../../modules/expo-video-stitcher').stitchVideos as jest.Mock;
+const facing = () => screen.getByTestId('camera').props.facing;
+const cameraReady = () => fireEvent(screen.getByTestId('camera'), 'availableLensesChanged', { lenses: [] });
+const flip = () => fireEvent.press(screen.getByLabelText('Flip camera'));
+const endClip = (uri: string) => act(async () => { mockEndRecording({ uri }); });
+
+async function recordLocked() {
+  mockStitch.mockResolvedValue({ uri: 'file:///joined.mp4' });
+  mockCamera.stopRecording.mockImplementation(() => {}); // clips end when the test says so
+  await open();
+  await fireEvent(shutter(), 'responderGrant', touch());
+  await waitFor(() => expect(mockCamera.recordAsync).toHaveBeenCalledTimes(1));
+  await fireEvent(shutter(), 'responderMove', touch(100, 2));
+  await fireEvent(shutter(), 'responderRelease', touch(100, 3));
+}
+async function stop() {
+  await fireEvent(screen.getByLabelText('Stop recording'), 'responderGrant', touch(0, 8));
+  await fireEvent(screen.getByLabelText('Stop recording'), 'responderRelease', touch(0, 9));
+}
+
+test('a flip saves the clip before switching, and every clip is joined in order', async () => {
+  await recordLocked();
+
+  await flip();
+  expect(mockCamera.stopRecording).toHaveBeenCalled();
+  expect(facing()).toBe('back'); // still saving: switching now could spoil the clip
+  await endClip('file:///1.mov');
+  expect(facing()).toBe('front');
+  expect(mockCamera.recordAsync).toHaveBeenCalledTimes(1); // new camera not ready yet
+  await cameraReady();
+  expect(mockCamera.recordAsync).toHaveBeenCalledTimes(2);
+
+  await flip();
+  await endClip('file:///2.mov');
+  await cameraReady();
+  expect(facing()).toBe('back');
+
+  await stop();
+  await endClip('file:///3.mov');
+  expect(mockStitch).toHaveBeenCalledWith(['file:///1.mov', 'file:///2.mov', 'file:///3.mov']);
+  expect(mockNav.navigate).toHaveBeenCalledWith('Preview', expect.objectContaining({ uri: 'file:///joined.mp4' }));
+});
+
+test('stopping while the camera is switching ends the recording and keeps the clip', async () => {
+  await recordLocked();
+  await flip();
+  await endClip('file:///1.mov');
+  await stop();
+  await cameraReady();
+
+  expect(mockCamera.recordAsync).toHaveBeenCalledTimes(1);
+  expect(mockNav.navigate).toHaveBeenCalledWith('Preview', expect.objectContaining({ uri: 'file:///1.mov' }));
+});
+
+test('a failed join still hands every clip to Preview', async () => {
+  await recordLocked();
+  mockStitch.mockRejectedValue(new Error('export failed'));
+  await flip();
+  await endClip('file:///1.mov');
+  await cameraReady();
+  await stop();
+  await endClip('file:///2.mov');
+
+  const { media } = mockNav.navigate.mock.calls.find(c => c[0] === 'Preview')![1];
+  expect(media.map((m: any) => m.uri)).toEqual(['file:///1.mov', 'file:///2.mov']);
+});
