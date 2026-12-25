@@ -5,6 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import Sheet from '../capsule/Sheet';
 import PressableScale from '../PressableScale';
 import ConfirmButtons from './ConfirmButtons';
+import { CapsuleWordmark } from '../brand/Logo';
 import { Share as ShareIcon } from '../capsule/CapsuleIcons';
 import { supabase } from '../../lib/supabase';
 import { cache } from '../../lib/cache';
@@ -93,6 +94,7 @@ export default function GroupCodeSheet({ visible, onClose, groupId, name, code, 
             </View>
             <Text style={styles.name} numberOfLines={2} maxFontSizeMultiplier={1.3}>{name}</Text>
             {!!schedule && <Text style={styles.schedule} maxFontSizeMultiplier={1.3}>{schedule}</Text>}
+            <CapsuleWordmark width={88} style={styles.mark} />
           </LinearGradient>
           <PressableScale style={styles.link} onPress={copy} accessibilityRole="button" accessibilityLabel="Copy link">
             <Text style={styles.linkText} numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={1.3}>{shortUrl}</Text>
@@ -123,6 +125,7 @@ const styles = StyleSheet.create({
   qr: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, marginBottom: 4 },
   name: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
   schedule: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.82)', textAlign: 'center' },
+  mark: { marginTop: 4 },
   link: {
     flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: 16,
     backgroundColor: '#242424', paddingHorizontal: 16,

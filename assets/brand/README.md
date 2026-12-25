@@ -1,46 +1,34 @@
 # Brand assets
 
-Background-removed versions of the Capsule mark, for design tools (Figma), press,
-and anywhere the logo needs to sit on something other than black.
+The Capsule mark (a script C) and wordmark on transparent backgrounds, for design
+tools, press, and anywhere the logo needs to sit on a surface of your own.
 
-**These are not app assets.** The app icon is `assets/icon.png`, the adaptive icon
-is `assets/adaptive-icon.png`, and the site uses `landing/logo.png` (72×72 nav
-mark) and `landing/logo-512.png` (Organization schema). Don't repoint any of
-those at this folder — the app icon in particular *must* keep its opaque
-background, since iOS rejects icons with alpha.
+**These are not app assets.** The app icon is `assets/icon.png`, the Android
+adaptive icon is `assets/adaptive-icon.png`, the notification glyph is
+`assets/notification-icon.png`, and the site uses the files in `landing/`. Don't
+repoint any of those at this folder: the app icon in particular *must* keep its
+opaque background, since iOS rejects icons with alpha.
 
 | File | Use |
 |---|---|
-| `capsule-logo-currentcolor.svg` | **Start here for Figma.** Real vector path, `fill="currentColor"` so it recolours in one click. |
+| `capsule-logo-currentcolor.svg` | The mark, `stroke="currentColor"`, so it recolours in one click. |
 | `capsule-logo-white.svg` | Same path, white hard-coded. |
-| `capsule-logo-{white,black,coral}-1024.png` | Raster with alpha, 1024×1024. |
-| `capsule-logo-{white,black,coral}-512.png` | Same at 512×512. |
+| `capsule-logo-{white,black,coral}-{512,1024}.png` | The mark as raster with alpha. |
+| `capsule-wordmark-{white,black,coral,currentcolor}.svg` | The drawn wordmark, viewBox 876×255. |
 
-Colours: white `#FFFFFF` · black `#0A0A0A` (the Background token, not pure black,
-so it matches the app) · coral `#FC6A5B` (the brand accent).
+Colours: coral `#FC6A5B` · white `#FFFFFF` · black `#0A0A0A` · cream `#FFF3E6`.
+Use coral or white on dark, white on coral, coral on white, black on cream.
 
-## How the transparency works
+## Geometry
 
-The source (`assets/icon.png`) is a white mark on solid black with no alpha
-channel, so **luminance is the mask**: white mark → opaque, black background →
-transparent, and the anti-aliased grey edge pixels become partial alpha, which
-keeps the C's curve smooth instead of jagged.
+The source is the Signature logo kit in Figma. All strokes have round caps and
+round joins, with no fill.
 
-⚠️ **The C's counter and the keyhole are negative space, not black shapes.** They
-are transparent here, deliberately. A knockout that fills them black looks
-correct on the app's dark UI and breaks the moment the logo lands on anything
-else — that's the whole reason these files exist.
+- Mark, viewBox `0 0 335 335`, stroke 62 (73 when rendered at 24px or below):
+  `M217 132C266 112 271 43 206 38C121 32 51 117 59 202C68 302 191 317 276 223`
+- App icon, viewBox `0 0 512 512`, full-bleed coral square, stroke 62 white:
+  `M311 220C360 200 365 131 300 126C215 120 145 205 153 290C162 390 285 405 370 311`
+- Wordmark, stroke 29.4. Below about 110px wide it gets thin; prefer the mark.
 
-The SVG is a **trace** of the bitmap (potrace), not a hand-drawn vector. At normal
-sizes it's indistinguishable from the source, but it is curve-fitted rather than
-mathematically exact — if you zoom past ~800% you may see the difference. For a
-truly exact vector, the C and lock would need redrawing from primitives.
-
-## Regenerating
-
-Not wired into any build; these are static and only change if `assets/icon.png`
-does. To rebuild, run a script that reads `assets/icon.png`, sets
-`alpha = Rec.709 luma` with the RGB replaced by the target colour, and traces the
-same source with potrace (`blackOnWhite: false`, since the mark is the white
-region). Any equivalent tool works — the only thing that matters is that
-luminance drives alpha, so the negative space stays open.
+Nothing here is wired into a build. PNGs are rendered from these paths at their
+final size (never upscaled).

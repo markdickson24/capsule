@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { initSentry, navigationIntegration, hasSentryDsn } from './src/lib/sentry';
 import { DarkTheme, NavigationContainer } from '@react-navigation/native';
@@ -21,10 +22,17 @@ import { LoadingBrandScreen } from './src/components/LoadingBrand';
 import ToastHost from './src/components/ToastHost';
 import { LimitSheetHost } from './src/components/LimitSheet';
 import { JoinCapsuleConfirmHost } from './src/components/JoinCapsuleConfirm';
+import OpeningAnimation from './src/components/brand/OpeningAnimation';
+import { useOpeningHeld } from './src/components/brand/useOpeningHeld';
+import { openingState } from './src/lib/openingState';
 
 // Init Sentry once at module load. No-op when EXPO_PUBLIC_SENTRY_DSN is unset,
 // and initialized-but-disabled in dev builds. All config lives in src/lib/sentry.
 initSentry();
+
+// Before the first render, so whatever mounts with the app is held behind the
+// opening animation.
+openingState.begin();
 
 // The default theme's background is white, and shows whenever a screen doesn't
 // cover the navigator for a frame.
@@ -50,6 +58,14 @@ function RootNavigator() {
   // Feeds the home screen and lock screen widgets.
   useWidgetSync(surfaceUserId);
 
+  // Tells the opening animation the first real screen is decided. Signed in,
+  // AppNavigator says when: it still has its initial route to pick.
+  const signedIn = !!session;
+  useEffect(() => {
+    if (loading) openingState.setReady(false);
+    else if (!signedIn) openingState.setReady(true);
+  }, [loading, signedIn]);
+
   if (loading) return <LoadingBrandScreen />;
 
   return session ? <AppNavigator /> : <AuthNavigator />;
@@ -66,8 +82,22 @@ function RootNavigator() {
 // Every shape hit this (join/<id>, reset-password/, capsule/<id>) — the Live
 // Activity tap just surfaced it first. Adding a `config` instead would fix the
 // parse but leave two things navigating for one tap.
-function App() {
+/** The app, out of VoiceOver's reach while the opening animation covers it. */
+function Underneath({ children }: { children: React.ReactNode }) {
+  const held = useOpeningHeld();
   return (
+    <View
+      style={{ flex: 1 }}
+      accessibilityElementsHidden={held}
+      importantForAccessibility={held ? 'no-hide-descendants' : 'auto'}
+    >
+      {children}
+    </View>
+  );
+}
+
+function App() {
+  const tree = (
     <ShareIntentProvider>
       <ThemeProvider>
         {/* Root SafeAreaProvider so overlays rendered as siblings of the navigator
@@ -90,6 +120,17 @@ function App() {
         </SafeAreaProvider>
       </ThemeProvider>
     </ShareIntentProvider>
+  );
+
+  // The overlay sits outside every provider: SafeAreaProvider draws nothing
+  // until it has measured, and the first frame must already be coral.
+  // Dark, so the launch coral on the native root view can't show behind the app.
+  // The overlay is in this same commit, so no dark frame comes before it.
+  return (
+    <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
+      <Underneath>{tree}</Underneath>
+      <OpeningAnimation />
+    </View>
   );
 }
 

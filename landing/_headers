@@ -38,6 +38,10 @@
 # anyone for long after a rebrand.
 /logo.png
   Cache-Control: public, max-age=604800
+/logo-512.png
+  Cache-Control: public, max-age=604800
+/wordmark.svg
+  Cache-Control: public, max-age=604800
 /favicon.png
   Cache-Control: public, max-age=604800
 /favicon.ico

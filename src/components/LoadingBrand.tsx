@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Animated, StyleSheet, Easing, ViewStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, Animated, StyleSheet, Easing, ViewStyle } from 'react-native';
+import { CapsuleMark, CapsuleWordmark } from './brand/Logo';
+import { useOpeningHeld } from './brand/useOpeningHeld';
+import { reduceMotion } from '../lib/motion';
 
 type Size = 'large' | 'medium' | 'small';
 
@@ -11,11 +13,13 @@ type Props = {
   style?: ViewStyle | ViewStyle[];
 };
 
-const PRESETS: Record<Size, { iconSize: number; fontSize: number; gap: number; defaultShowText: boolean }> = {
-  large:  { iconSize: 32, fontSize: 32, gap: 10, defaultShowText: true },
-  medium: { iconSize: 22, fontSize: 22, gap: 8,  defaultShowText: true },
-  // size="small" is the in-button variant: lock icon only, no wordmark.
-  small:  { iconSize: 18, fontSize: 15, gap: 6,  defaultShowText: false },
+// With the wordmark it shows alone; without it, the C fills the same height the
+// old icon did, so button slots don't change.
+const PRESETS: Record<Size, { markSize: number; wordWidth: number; defaultShowText: boolean }> = {
+  large:  { markSize: 32, wordWidth: 150, defaultShowText: true },
+  medium: { markSize: 22, wordWidth: 112, defaultShowText: true },
+  // size="small" is the in-button variant: the C only.
+  small:  { markSize: 18, wordWidth: 112, defaultShowText: false },
 };
 
 export default function LoadingBrand({
@@ -30,6 +34,7 @@ export default function LoadingBrand({
   const includeText = showText ?? preset.defaultShowText;
 
   useEffect(() => {
+    if (reduceMotion()) return;
     const loop = Animated.loop(
       Animated.parallel([
         Animated.sequence([
@@ -47,25 +52,22 @@ export default function LoadingBrand({
   }, [opacity, scale]);
 
   return (
-    <Animated.View
-      style={[
-        styles.row,
-        { gap: preset.gap, opacity, transform: [{ scale }] },
-        style,
-      ]}
-    >
-      <Ionicons name="lock-closed" size={preset.iconSize} color={color} />
-      {includeText && (
-        <Text style={[styles.text, { fontSize: preset.fontSize, color }]}>Capsule</Text>
+    <Animated.View style={[styles.row, { opacity, transform: [{ scale }] }, style]}>
+      {includeText ? (
+        <CapsuleWordmark width={preset.wordWidth} color={color} />
+      ) : (
+        <CapsuleMark size={preset.markSize} color={color} />
       )}
     </Animated.View>
   );
 }
 
 export function LoadingBrandScreen({ color }: { color?: string }) {
+  // Behind the opening animation it stays blank, so it can't show in the fade.
+  const held = useOpeningHeld();
   return (
     <View style={styles.fullScreen}>
-      <LoadingBrand size="large" color={color} />
+      {!held && <LoadingBrand size="large" color={color} />}
     </View>
   );
 }
@@ -74,10 +76,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  text: {
-    fontWeight: '800',
-    letterSpacing: -0.5,
   },
   fullScreen: {
     flex: 1,

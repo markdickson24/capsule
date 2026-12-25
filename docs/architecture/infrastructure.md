@@ -134,6 +134,8 @@ deploying**.
 
 App config: `app.json`. Bundle ID: `com.markdickson.capsule`. EAS Project ID: `2e004e6f-2e9d-4309-a172-46b6976eb3d9`.
 
+**Local config plugins** live in `plugins/` and are listed by path in `app.json`: `withSplashRootView` (the iOS launch handoff, see [ui-and-theme](ui-and-theme.md)). Tier 0 test: `src/lib/splashRootViewPlugin.test.ts`.
+
 **iOS deployment target is 15.5**, pinned via the `expo-build-properties` plugin in `app.json` (`ios.deploymentTarget`). `react-native-zip-archive` (the Pro capsule ZIP-export dependency) requires 15.5; the Expo SDK 54 default of 15.1 made `pod install` fail with an incompatible-version error, which would also break EAS production builds. Because `ios/` is gitignored (Expo CNG, regenerated on prebuild), `app.json` is the durable source — don't hand-edit `ios/Podfile.properties.json` / the pbxproj as the fix (those get regenerated).
 
 **EAS build profiles** (`eas.json`):

@@ -29,6 +29,24 @@ Tab bar height: 60px, background `#111111`, top border `#1E1E1E`.
 
 ---
 
+## Brand and the opening animation
+
+The brand is the Signature script "C" and "Capsule" wordmark: white on coral `#FC6A5B`, or coral/white on dark. Strokes only, round caps and joins. Path data lives in `src/lib/brandPaths.ts` (exported from Figma; don't redraw). `src/components/brand/Logo.tsx` has `CapsuleMark` (decorative; heavier stroke at 24pt and below), `CapsuleWordmark` (thin below about 110pt wide) and `CapsuleAppIcon`. `LoadingBrand` shows the wordmark at `large`/`medium` and the mark at `small`, pulsing unless Reduce Motion is on.
+
+**Screen titles** use the same handwriting through `components/brand/ScriptTitle.tsx` (Home, Alerts, Members, and every `ScreenHeader`/`FormTopBar` title). The letters are in `src/lib/scriptLetters.ts`, and only the ones the titles need are drawn: a title with a missing letter falls back to system text, so draw the letter (Figma logo kit, "Script letters") and add the title to the test. Sheets, questions, and names people type stay in the system font.
+
+**Opening animation** (`components/brand/OpeningAnimation.tsx`): once per cold launch, a coral overlay where the C draws itself, moves left and "apsule" slides out from behind it (2800ms), then a 250ms fade.
+
+- It is a sibling **over** the app in `App.tsx`, outside every provider (`SafeAreaProvider` draws nothing until measured, and the first frame must be coral). The navigator mounts and loads underneath; push taps and share intents give up if it isn't mounted within about 5s, so never put it in place of the navigator.
+- It leaves when the animation has finished **and** the app is ready (signed out: auth settled; signed in: `AppNavigator` has its initial route), or 8s after mount regardless. State and the rule are in `src/lib/openingState.ts`. It never replays on foreground, sign-in or sign-out.
+- **Anything that would show above it or expire behind it must wait** for `useOpeningHeld()` (or `openingState.isHolding()`): a `<Modal>` or system sheet presents above any view, so `JoinCapsuleConfirmHost`, `ToastHost` and the rating ask are held. A new Modal, permission prompt or timed message that can fire at launch needs the same. `LoadingBrandScreen` stays blank meanwhile.
+- Everything runs on the native driver from one millisecond clock, with interpolation tables in `src/lib/openingFrames.ts`. `strokeDashoffset` can't, so the C is drawn as 48 short pieces switched on in turn, then swapped for the whole stroke. The C is laid out at 2.4x and scaled down (SVG rasterises at layout size), then swapped for a 1x copy.
+- With Reduce Motion on, the finished wordmark is shown still and briefly.
+- The native splash (`app.json`) is the same coral, so the handoff is invisible. iOS needs `ios.splash.image` (a transparent PNG): without an image, prebuild leaves the launch screen on the system background colour.
+- Between the launch screen and React's first frame, iOS shows the root view, which React Native paints `systemBackgroundColor` (black in dark mode). `plugins/withSplashRootView.js` paints it the splash colour, read from `app.json`. The outer view in `App.tsx` is `#0A0A0A`, so that colour never shows behind the app; it commits together with the overlay.
+
+---
+
 ## Theme System
 
 The primary accent color is user-customizable. All app screens use `useTheme()` from `src/context/ThemeContext.tsx` — never hardcode `#FF6B35` in app screens.

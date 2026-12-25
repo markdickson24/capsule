@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { toast, Toast } from '../lib/toast';
+import { useOpeningHeld } from './brand/useOpeningHeld';
 
 const VISIBLE_MS = 2500;
 const ERROR_COLOR = '#FF3B30';
@@ -18,11 +19,13 @@ export default function ToastHost() {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(24)).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Its time on screen starts once the opening animation is out of the way.
+  const held = useOpeningHeld();
 
   useEffect(() => toast.subscribe(() => setActive(toast.get())), []);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || held) return;
 
     opacity.setValue(0);
     translateY.setValue(24);
@@ -43,9 +46,9 @@ export default function ToastHost() {
       if (timer.current) clearTimeout(timer.current);
     };
     // Re-run whenever a new toast (new id) is shown.
-  }, [active?.id]);
+  }, [active?.id, held]);
 
-  if (!active) return null;
+  if (!active || held) return null;
 
   function dismissNow() {
     if (timer.current) clearTimeout(timer.current);

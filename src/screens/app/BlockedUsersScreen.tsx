@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import ScriptTitle, { SCRIPT_BAR } from '../../components/brand/ScriptTitle';
 import { supabase } from '../../lib/supabase';
 import { blockStore } from '../../lib/blocks';
 import { useBlockedUsers } from '../../hooks/useBlockedUsers';
@@ -150,7 +151,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
         <CircleButton label="Back" onPress={() => navigation.goBack()}>
           <ChevronLeft size={20} color="#FFFFFF" />
         </CircleButton>
-        <Text style={styles.barTitle} maxFontSizeMultiplier={1.3} accessibilityRole="header">Blocked users</Text>
+        <View style={styles.barTitle}><ScriptTitle text="Blocked users" height={SCRIPT_BAR} /></View>
         {/* Balances the back button, so the title is centred. */}
         <View style={styles.spacer} />
       </View>
@@ -162,7 +163,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
-  barTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: '#FFFFFF' },
+  barTitle: { flex: 1, flexDirection: 'row', justifyContent: 'center' },
   spacer: { width: 44 },
   intro: {
     marginTop: 20, marginBottom: 18, paddingHorizontal: 16,
