@@ -296,6 +296,16 @@ Tabs move a little from their side. Camera is instant. The move starts in the la
 
 ---
 
+### Share to story (`src/components/share/`)
+
+`ShareStoryModal` is a Modal like the media viewer, so it can open over the capsule and, through `AwardsSheet`'s `overlay`, over the awards sheet.
+
+- `StoryCard.tsx` draws the cards and stickers for both the preview and the export. Every length is in points on a 360x640 card, multiplied by `k = width / 360`, so it is sharp at any size.
+- The captured copy is a separate full-size instance behind an opaque layer (off screen it can capture blank), saved at 1080x1920: JPEG cards, transparent PNG stickers.
+- The card's coral is the fixed brand coral, never the user's accent: the image represents Capsule.
+
+---
+
 ## Capsule covers
 
 Wherever a capsule is drawn as a gradient, its photo shows instead when there is one; the gradient is only the fallback. `useCapsuleCovers(rows)` (rows: `id`, `owner_id`, `cover_key`, `status`) returns signed covers by capsule id, and `CapsuleCover` draws one, falling back to the gradient if the image fails to load. The choosing rules are in `src/lib/coverChoice.ts`.

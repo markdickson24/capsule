@@ -30,6 +30,7 @@ modules/
                            # (iOS only: AVAssetReader→AVAssetWriter H.264 re-encode, HDR tone-mapped)
                            # back the uploadQueue's pre-upload video re-encode; both return null
                            # where unavailable. JS entry: modules/expo-video-stitcher/index.ts
+  expo-story-share/        # iOS: hands an image to Instagram/Snapchat stories or Messages
   expo-live-activity/      # ActivityKit bridge (index.ts) and the widgets' App Group writer
                            # (widgetStore.ts); ios/ holds the two Swift files shared with the extension
 targets/
@@ -43,6 +44,7 @@ src/
     capsule/                 # The capsule screen's parts: CapsuleHero + HeroImage (full-bleed top), CapsuleStats,
                              # CapsuleActions, CapsuleGrid, CapsuleCountdown, CheckInCard, MediaViewer, MediaGallery,
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
+    share/                   # Share to story: ShareStoryModal, StoryCard (cards and stickers), StoryPhotoPicker, ShareStoryIcons
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
                              # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
     edit/                    # Edit capsule's parts: EditCard, EditDateSheet, EditOptionsSheet
@@ -121,6 +123,8 @@ src/
     coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
     capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
                             # Pure layout, wording and state decisions for the capsule screen
+    storyShare.ts           # Pure: share-to-story wait, wording, photo choice, reminder and award
+    storyDestinations.ts    # Sends the story image: Snapchat, Instagram, Messages, Save, share sheet
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
     avatarUrl.ts             # transformAvatarUrl() — pass-through (render API disabled, see Image Transforms)
     thumbSize.ts             # GRID_THUMB_PX + thumbResize() — sizing for upload-time grid thumbnails (see Image Transforms)

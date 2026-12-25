@@ -175,6 +175,12 @@ orphan the invite.
 
 ---
 
+## Share-to-story images
+
+The cards draw capsule photos from their original signed URLs (the same cache keys as the grid and viewer), never the render API. The captured image is a temp file on the device; nothing is uploaded or stored.
+
+---
+
 ## Media Grid Layout
 
 For equal-width thumbnail rows, use `flex: 1, aspectRatio: 1` — **not** `width: Dimensions.get('window').width / 3`. Dimensions doesn't account for parent padding. Set `gap` on the row container.

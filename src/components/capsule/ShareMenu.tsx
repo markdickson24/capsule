@@ -6,7 +6,7 @@ import { haptics } from '../../lib/haptics';
 import { EASE_OUT, reduceMotion, springTo } from '../../lib/motion';
 import { shareMenuTops } from '../../lib/capsulePeople';
 import PressableScale from '../PressableScale';
-import { Close, Download, Share } from './CapsuleIcons';
+import { Close, Download, ImageIcon, Share } from './CapsuleIcons';
 
 const ITEM = 50;
 
@@ -15,11 +15,13 @@ const ITEM = 50;
  * The chosen action runs after the Modal is gone, so the iOS share sheet can
  * present.
  */
-export default function ShareMenu({ visible, onClose, anchor, onShareLink, onExport }: {
+export default function ShareMenu({ visible, onClose, anchor, onShareStory, onShareLink, onExport }: {
   visible: boolean;
   onClose: () => void;
   /** Window coords of the share button. */
   anchor: { x: number; y: number; width: number; height: number } | null;
+  /** Absent hides the item. */
+  onShareStory?: () => void;
   onShareLink: () => void;
   /** Absent hides the item. */
   onExport?: () => void;
@@ -28,12 +30,13 @@ export default function ShareMenu({ visible, onClose, anchor, onShareLink, onExp
   const { width, height } = useWindowDimensions();
   const { accentColor, onAccentColor } = useTheme();
   const items = [
+    ...(onShareStory ? [{ label: 'Share to story', Icon: ImageIcon, run: onShareStory }] : []),
     { label: 'Share link', Icon: Share, run: onShareLink },
     ...(onExport ? [{ label: 'Export as zip', Icon: Download, run: onExport }] : []),
   ];
   const fade = useRef(new Animated.Value(0)).current;
   const spin = useRef(new Animated.Value(0)).current;
-  const pops = useRef([new Animated.Value(0), new Animated.Value(0)]).current;
+  const pops = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
   const closing = useRef(false);
   const pending = useRef<(() => void) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

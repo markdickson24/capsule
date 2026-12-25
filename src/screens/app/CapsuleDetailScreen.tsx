@@ -80,6 +80,8 @@ import { Camera, ChevronLeft, Close, ImageIcon, More, Sparkle, Users } from '../
 import { isLiveActivitySupported, startLiveActivity, endLiveActivity } from '../../../modules/expo-live-activity';
 import { liveActivityStartConfig, planActivity, type DesiredActivity, type LiveActivityCapsuleRow } from '../../lib/liveActivityPlan';
 import { sharedOwnerCover } from '../../lib/sharedCovers';
+import ShareStoryModal from '../../components/share/ShareStoryModal';
+import { openedLabel, StoryAward, StoryPhoto, waitFor, waitWords } from '../../lib/storyShare';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'CapsuleDetail'>;
 
@@ -186,6 +188,11 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   const [showDefaults, setShowDefaults] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  // What is being shared to a story: the capsule (no award) or an award. Kept
+  // after closing, so the screen animates out with the same card.
+  const [story, setStory] = useState<{ award: StoryAward | null } | null>(null);
+  const [storyVisible, setStoryVisible] = useState(false);
+  const closeStory = useCallback(() => setStoryVisible(false), []);
   const [shareAnchor, setShareAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const shareRef = useRef<View>(null);
   const closeAdd = useCallback(() => setShowAdd(false), []);
@@ -967,6 +974,36 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
   hasPhotos.current = canSeePhotos && photos.length > 0;
   const openGallery = useCallback(() => { if (hasPhotos.current) setShowGallery(true); }, []);
 
+  // ── Share to story ──────────────────────────────────────────────────────
+  // Opened only, never on who can see the photos: an early look or preview
+  // owner must not post a locked capsule.
+  const storyPhotos = useMemo<StoryPhoto[]>(() => (opened && Platform.OS !== 'web' ? photos
+    .filter(p => p.mediaType === 'photo' && !!p.signedUrl)
+    .map(p => ({
+      id: p.id,
+      uploaderId: p.uploader_id,
+      url: p.signedUrl,
+      cacheKey: `${p.storage_key}:full`,
+      thumbUrl: p.thumbSignedUrl ?? p.signedUrl,
+      thumbCacheKey: `${p.storage_key}:${p.thumbSignedUrl ? 'thumb' : 'full'}`,
+    })) : []), [photos, opened]);
+  const canShareStory = storyPhotos.length > 0;
+  const storyDetails = useMemo(() => capsule && {
+    title: capsule.title,
+    photos: storyPhotos.length,
+    people: joinedCount,
+    opened: openedLabel(capsule, Date.now()),
+  }, [capsule, storyPhotos.length, joinedCount]);
+  const storyWords = useMemo(() => capsule && waitWords(waitFor(capsule)), [capsule]);
+  const storyNameOf = useCallback(
+    (userId: string) => members.find(m => m.user_id === userId)?.users?.display_name ?? null,
+    [members],
+  );
+  function openStory(award: StoryAward | null) {
+    setStory({ award });
+    setStoryVisible(true);
+  }
+
   // ── Hero ────────────────────────────────────────────────────────────────
   const firstShot = photos.find(p => p.mediaType === 'photo') ?? photos[0];
   const firstShotUrl = firstShot?.mediaType === 'video' ? firstShot.thumbnailUri : firstShot?.signedUrl;
@@ -1308,6 +1345,20 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
     />
   );
 
+  // One instance: over the capsule, or inside AwardsSheet for an award.
+  const storyModal = story && canShareStory && storyDetails && storyWords ? (
+    <ShareStoryModal
+      visible={storyVisible}
+      onClose={closeStory}
+      details={storyDetails}
+      words={storyWords}
+      photos={storyPhotos}
+      award={story.award}
+      myId={currentUserId}
+      nameOf={storyNameOf}
+    />
+  ) : null;
+
   return (
     <View style={styles.container}>
       {heroLayer}
@@ -1382,7 +1433,8 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
           const index = ordered.findIndex(p => p.id === mediaId);
           if (index >= 0) setActiveMediaIndex(index);
         }}
-        overlay={showAwards ? viewer : null}
+        onShareAward={canShareStory ? openStory : undefined}
+        overlay={showAwards ? <>{viewer}{story?.award ? storyModal : null}</> : null}
       />
 
       <CapsuleMenuSheet
@@ -1437,9 +1489,12 @@ export default function CapsuleDetailScreen({ route, navigation }: Props) {
         visible={showShare}
         onClose={() => setShowShare(false)}
         anchor={shareAnchor}
+        onShareStory={canShareStory ? () => openStory(null) : undefined}
         onShareLink={shareLink}
         onExport={isOwner && opened && Platform.OS !== 'web' && isExportSupported() && photos.length > 0 ? handleExport : undefined}
       />
+
+      {story && !story.award && storyModal}
 
       <Sheet visible={showAdd} onClose={closeAdd} onClosed={flushAdd} title="Add photos">
         <View>

@@ -49,6 +49,8 @@ The HTTP call uses the same Vault secret (`cron_unlock_capsules_secret`) as the 
 - Realtime subscription on `superlative_categories` (filtered to capsule) drives upvote / auto-promote updates. A second subscription on `superlative_winners` INSERTs drives the finalize → reveal transition.
 - The screen's own realtime channel on `capsules` UPDATEs catches `superlative_voting_finalized_at` flipping and passes the new value to the hook.
 
+- **Share your award** (`AwardsWinners`, in the winners phase): an award you won has a share button, at the end of its row or top left of the big card, as a sibling of the card so it never presses it. Who won comes from `myAward()` (`src/lib/storyShare.ts`): a person award naming you (ties included), or a photo award won by your photo. A winning video isn't offered. The screen passes `onShareAward` only when the capsule has a shareable photo (native only), and renders `ShareStoryModal` in the sheet's `overlay`, next to the viewer.
+
 ### Gotchas
 - The voter's own vote IS readable client-side (so "Your vote: X" works). Anonymity is about *other* voters — tallies for them route through the time-gated RPC or the winners table.
 - `finalize_capsule_superlatives()` is idempotent: `if v_finalized_at is not null then return`. The cron can hit a capsule multiple times safely.

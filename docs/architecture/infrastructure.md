@@ -100,7 +100,22 @@ runtime off-thread)`. Current patches:
   reapplied after preset and input changes, which reset a combined camera to the
   ultra-wide, and the torch is re-enabled after a camera swap. Without
   `zoomFactor` (the QR scanner) zoom works as before; Android and web ignore it.
+  Also allows haptics while the mic is attached (iOS mutes them by default, and
+  the camera keeps the mic ready); `expo-dual-camera` sets the same flag.
+  The torch fades up instead of jumping to full, which whited out the picture.
   Also patches the types. Re-check when bumping `expo-camera`.
+
+---
+
+## Story sharing (`modules/expo-story-share`)
+
+iOS-only native module behind `src/lib/storyDestinations.ts`: Instagram and Snapchat story composers and the Messages sheet. Needs a dev/EAS build.
+
+IDs are in `app.json` → `extra.storyShare`. The Facebook one is set; the Snap one is still empty:
+- `facebookAppId`: from a Facebook developer app (Instagram requires it).
+- `snapClientId`: from the Snap developer portal; Snap must also approve the app.
+
+With an ID empty, or the app not installed, the system share sheet gets the image. `ios.infoPlist.LSApplicationQueriesSchemes` lists `instagram-stories` and `snapchat` so the app can tell whether they're installed.
 
 ---
 

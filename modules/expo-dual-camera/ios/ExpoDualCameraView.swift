@@ -174,6 +174,8 @@ class ExpoDualCameraView: ExpoView {
        let audioIn = try? AVCaptureDeviceInput(device: audioDevice),
        session.canAddInput(audioIn) {
       session.addInput(audioIn)
+      // iOS mutes haptics while the mic is in use unless this is set.
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
       audioGrabber = AudioGrabber { [weak self] buf in self?.onAudioFrame(buf) }
       audioOutput.setSampleBufferDelegate(audioGrabber!, queue: dataQueue)
       if session.canAddOutput(audioOutput) {
