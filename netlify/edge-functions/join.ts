@@ -1,5 +1,6 @@
 import type { Config, Context } from "@netlify/edge-functions";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { wordmarkSvg } from "./_shared/groupPage.ts";
 // NOT a top-level import. resvg_wasm fetches and instantiates a .wasm module at
 // import time; if that fails in the edge runtime the failure happens before any
 // handler code runs, so no amount of try/catch inside the handler can contain it
@@ -272,10 +273,7 @@ function buildCardSvg(preview: JoinPreview, avatarDataUri: string | null): strin
   </defs>
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#0A0A0A"/>
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="url(#glow)"/>
-  <g transform="translate(80,220)" stroke="${ACCENT}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="0" y="28" width="64" height="48" rx="8"/>
-    <path d="M12 28V16a20 20 0 0 1 40 0v12"/>
-  </g>
+  ${wordmarkSvg(ACCENT, 'x="80" y="220" width="261" height="76"')}
   <text x="80" y="400" font-size="56" font-weight="700" fill="#FFFFFF">${titleSvg}</text>
   ${avatarMarkup}
   <text x="176" y="112" font-size="28" font-weight="600" fill="${ACCENT}">${escapeXml(preview.owner_name)} invited you</text>
@@ -307,6 +305,7 @@ function renderPage(capsuleId: string, preview: JoinPreview | null): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${owner} invited you to "${title}" — Capsule</title>
 <meta name="robots" content="noindex" />
+<link rel="icon" type="image/png" href="https://getcapsuleapp.com/favicon.png?v=2" />
 <meta name="description" content="${escapeHtml(description)}" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${pageUrl}" />
@@ -316,9 +315,10 @@ function renderPage(capsuleId: string, preview: JoinPreview | null): string {
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
-<style>body{background:#0A0A0A;color:#fff;font-family:-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:0 24px;}p{margin:0 0 20px;color:#888;}button{background:${ACCENT};color:#fff;border:none;border-radius:12px;padding:14px 28px;font-size:17px;font-weight:600;font-family:inherit;cursor:pointer;}</style>
+<style>body{background:#0A0A0A;color:#fff;font-family:-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:0 24px;}p{margin:0 0 20px;color:#888;}.mark{width:168px;height:49px;margin-bottom:28px;}button{background:${ACCENT};color:#fff;border:none;border-radius:12px;padding:14px 28px;font-size:17px;font-weight:600;font-family:inherit;cursor:pointer;}</style>
 </head>
 <body>
+${wordmarkSvg("#fff", 'class="mark" role="img" aria-label="Capsule"')}
 <p>${owner} invited you to &quot;${title}&quot;</p>
 <button id="joinBtn" type="button">Join ${title}</button>
 <script>
