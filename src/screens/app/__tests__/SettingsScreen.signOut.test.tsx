@@ -57,6 +57,7 @@ jest.mock('../../../lib/supabase', () => {
       insert: () => chain,
       update: (payload: any) => { updatePayload = payload; return chain; },
       delete: () => chain,
+      setHeader: () => chain,
       then: (resolve: (v: any) => void) => {
         if (table === 'users') {
           resolve(single ? { data: USERS_ROW, error: null } : { data: [USERS_ROW], error: null, count: 1 });
@@ -73,7 +74,7 @@ jest.mock('../../../lib/supabase', () => {
       from: mockBuilder,
       auth: {
         signOut: jest.fn(() => Promise.resolve({ error: null })),
-        getSession: jest.fn(() => Promise.resolve({ data: { session: null }, error: null })),
+        getSession: jest.fn(() => Promise.resolve({ data: { session: { access_token: 'tok' } }, error: null })),
         onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })),
       },
     },
@@ -92,7 +93,7 @@ describe('SettingsScreen sign-out', () => {
     sessionStore.set({ user: { id: USER_ID } } as any);
   });
 
-  it('clears push_token for this user before signing out', async () => {
+  it('signs out this device and clears its push_token', async () => {
     await render(
       <AllProviders>
         <SettingsScreen {...({ navigation: { goBack: jest.fn(), navigate: jest.fn() } } as any)} />
@@ -112,14 +113,10 @@ describe('SettingsScreen sign-out', () => {
 
     await waitFor(() => expect(supabase.auth.signOut).toHaveBeenCalled());
 
-    // The bug: push_token was never nulled anywhere in this flow.
-    expect(mockUpdate).toHaveBeenCalledWith('users', { push_token: null }, 'id', USER_ID);
-
-    // Order matters: the doc on clearPushToken explains why — the session
-    // (and RLS authorization to write this user's own row) is gone once
-    // signOut() resolves, so the clear must happen strictly before it.
-    const updateCallOrder = mockUpdate.mock.invocationCallOrder[0];
+    // Only once signed out: a failed sign-out must keep the notifications.
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('users', { push_token: null }, 'id', USER_ID));
+    expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     const signOutCallOrder = (supabase.auth.signOut as jest.Mock).mock.invocationCallOrder[0];
-    expect(updateCallOrder).toBeLessThan(signOutCallOrder);
+    expect(signOutCallOrder).toBeLessThan(mockUpdate.mock.invocationCallOrder[0]);
   });
 });

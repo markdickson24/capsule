@@ -117,7 +117,7 @@ export function sealedCard(choice: SealedChoice, count: number | null, now: numb
   }
   const subtitle = count === null ? null
     : count === 0 ? 'No memories yet'
-    : `${count} ${count === 1 ? 'memory' : 'memories'} sealed`;
+    : `${count} ${count === 1 ? 'memory' : 'memories'}`;
   const countdown = ringStatus(
     { phase: 'countdown', targetAt: choice.targetAt } as Parameters<typeof ringStatus>[0], now,
   ).label;

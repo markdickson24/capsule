@@ -33,8 +33,14 @@ export const blockStore = {
       .from('blocked_users')
       .select('blocked_id')
       .eq('blocker_id', uid);
+    // Signed out or switched while waiting: this list is no longer ours to store.
+    if (sessionStore.get()?.user?.id !== uid) return {};
     if (error) return { error: 'Could not load blocked users.' };
-    blockedIds = new Set((data ?? []).map(r => r.blocked_id));
+    const next = new Set<string>((data ?? []).map(r => r.blocked_id));
+    // Every mount refreshes, and subscribers refetch on notify: stay quiet unless
+    // the ids differ, and keep the same Set for those comparing by identity.
+    if (next.size === blockedIds.size && [...next].every(id => blockedIds.has(id))) return {};
+    blockedIds = next;
     notify();
     return {};
   },

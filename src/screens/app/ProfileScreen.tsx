@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } from 'react-native';
-import { Image } from 'expo-image';
+import { View, Text, StyleSheet, FlatList, RefreshControl } from 'react-native';
 import TabSafeArea from '../../components/TabSafeArea';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { transformAvatarUrl } from '../../lib/avatarUrl';
 import { useTheme } from '../../context/ThemeContext';
 import { AppStackParamList } from '../../types/navigation';
 import { SkeletonProfileCard } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
+import LoadingBrand from '../../components/LoadingBrand';
+import PersonAvatar from '../../components/profile/PersonAvatar';
 import IdentityRow from '../../components/profile/IdentityRow';
 import ProfileActions from '../../components/profile/ProfileActions';
 import SealedCard from '../../components/profile/SealedCard';
@@ -17,29 +17,8 @@ import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import { useProfileHeader, useProfileTimeline, useBlockedIds } from '../../hooks/useProfileTimeline';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { useEntitlements } from '../../hooks/useEntitlements';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { buildSections, visibleFriends } from '../../lib/profileTimeline';
-
-export function Avatar({ url, name, size, accent }: { url: string | null; name: string; size: number; accent?: string }) {
-  const { accentColor } = useTheme();
-  const bg = accent ?? accentColor;
-  if (url) {
-    const src = transformAvatarUrl(url, size);
-    return (
-      <Image
-        source={src}
-        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#1A1A1A' }}
-        transition={200}
-      />
-    );
-  }
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: size * 0.38, fontWeight: '700' }}>
-        {(name[0] ?? '?').toUpperCase()}
-      </Text>
-    </View>
-  );
-}
 
 export default function ProfileScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
@@ -114,7 +93,7 @@ export default function ProfileScreen() {
         ListHeaderComponent={
           <View style={styles.header}>
             <IdentityRow
-              avatar={<Avatar url={profile.avatar_url} name={profile.display_name} size={64} />}
+              avatar={<PersonAvatar id={profile.id} name={profile.display_name} url={profile.avatar_url} size={64} />}
               name={profile.display_name}
               bio={profile.bio}
               pro={!entitlementsLoading && isPro}
@@ -137,7 +116,7 @@ export default function ProfileScreen() {
         }
         ListEmptyComponent={
           showTimeline && snapshot && !hasMore
-            ? <Text style={styles.empty}>Your opened capsules will show up here.</Text>
+            ? <Text style={styles.empty} maxFontSizeMultiplier={MAX_FONT_SCALE}>Your opened capsules will show up here.</Text>
             : null
         }
         ListFooterComponent={
@@ -146,7 +125,7 @@ export default function ProfileScreen() {
           ) : showTimeline && moreFailed ? (
             <RetryPrompt compact message="Couldn't load more" onRetry={loadMore} />
           ) : showTimeline && timeline.loadingMore ? (
-            <ActivityIndicator color={accentColor} />
+            <LoadingBrand size="small" color={accentColor} />
           ) : null
         }
       />

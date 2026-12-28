@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AUTH_NETWORK_MESSAGE, isAuthNetworkError, mapAuthError } from './authErrors';
+import { AUTH_NETWORK_MESSAGE, isAuthNetworkError, isEmailNotConfirmed, mapAuthError } from './authErrors';
 
 // REACT-NATIVE-N: auth-js's wrapper for a fetch that never reached the server.
 assert.equal(isAuthNetworkError({ name: 'AuthRetryableFetchError', status: 0, message: 'Network request failed' }), true);
@@ -18,6 +18,15 @@ assert.equal(mapAuthError('Network request failed').message, AUTH_NETWORK_MESSAG
 assert.equal(mapAuthError('TypeError: Failed to fetch').message, AUTH_NETWORK_MESSAGE);
 // Existing mappings are untouched.
 assert.equal(mapAuthError('Invalid login credentials').message, 'Incorrect email or password.');
+// Signing in before entering the signup code: the email carries a code, not a link.
+assert.equal(mapAuthError('Email not confirmed').message, 'Confirm your email first. Enter the 6-digit code we emailed you.');
 assert.equal(mapAuthError('Something else').message, 'Something else');
+
+// AUTHNAV-8: signing in before confirming. Newer servers send a code, older ones only words.
+assert.equal(isEmailNotConfirmed({ code: 'email_not_confirmed', message: 'x' }), true);
+assert.equal(isEmailNotConfirmed({ message: 'Email not confirmed' }), true);
+assert.equal(isEmailNotConfirmed({ code: 'invalid_credentials', message: 'Invalid login credentials' }), false);
+// The email carries a code, not a link.
+assert.match(mapAuthError('Email not confirmed').message, /6-digit code/);
 
 console.log('authErrors: all assertions passed');

@@ -2,6 +2,7 @@
 // Mirrors the src/lib/recurrence.test.ts precedent (no jest in this repo).
 import assert from 'node:assert/strict';
 import {
+  canExport,
   capsuleCap,
   entitlementsResolved,
   limitsForCapsule,
@@ -9,6 +10,7 @@ import {
   resolveIsPro,
   tierFromIsPro,
   TIER_LIMITS,
+  unsyncedPlan,
   videoCapTier,
 } from './tierLimits';
 
@@ -92,5 +94,23 @@ assert.deepEqual(
 );
 // Invited to a week of a group I'm not in: I can't read its limits, so only the server can say.
 assert.equal(capsuleCap({ ...dorm, group: null }, 'membersPerCapsule'), null);
+
+// canExport: the owner only. Export has no server gate, so a purchase the webhook
+// hasn't mirrored yet counts, and an unknown plan fails open.
+assert.equal(canExport('pro', true, false, false), true);
+assert.equal(canExport('free', true, true, false), true);   // just bought
+assert.equal(canExport('free', true, false, true), true);   // still loading
+assert.equal(canExport('free', true, false, false), false);
+assert.equal(canExport(undefined, true, false, false), false);
+assert.equal(canExport('pro', false, true, false), false);  // guest
+
+// unsyncedPlan: wording only, for caps the server still enforces on the DB tier.
+assert.equal(unsyncedPlan('free', true, true, false), 'syncing');
+assert.equal(unsyncedPlan('free', true, false, true), 'checking');
+assert.equal(unsyncedPlan('free', true, true, true), 'checking');
+assert.equal(unsyncedPlan('free', true, false, false), null); // really free: sell
+assert.equal(unsyncedPlan('pro', true, true, false), null);   // caught up
+assert.equal(unsyncedPlan('pro', true, false, true), null);
+assert.equal(unsyncedPlan('free', false, true, false), null); // guest
 
 console.log('tierLimits.test.ts: all assertions passed');

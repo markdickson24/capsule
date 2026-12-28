@@ -64,7 +64,7 @@ export default function CapsuleCountdown({ mode, startAt, createdAt, unlockAt, o
           ))}
         </View>
       ) : (
-        <Text style={styles.value} maxFontSizeMultiplier={1.3}>{prestart ? 'Starting soon' : 'Unlocking soon'}</Text>
+        <Text style={styles.value} maxFontSizeMultiplier={1.3}>{prestart ? 'Starting soon' : 'Opening soon'}</Text>
       ))}
       {counting && (
         <View style={styles.track}>

@@ -57,7 +57,7 @@ export default function CapsuleStats({ memories, people, awards, onPeople, onAwa
     <View style={styles.row}>
       <Stat name="memories" value={memories} />
       <Stat name="people" value={people} onPress={onPeople} chevron />
-      <Stat name="awards" value={awards} onPress={onAwards} innerRef={awardsRef} />
+      <Stat name="awards" value={awards} onPress={onAwards} chevron={!!onAwards} innerRef={awardsRef} />
     </View>
   );
 }

@@ -18,7 +18,7 @@ import { haptics } from '../../lib/haptics';
 import { toast } from '../../lib/toast';
 import { EASE_OUT, reduceMotion } from '../../lib/motion';
 import { FULL_MESSAGE, fetchJoinPreview, joinCapsule } from '../../lib/joinCapsule';
-import { JoinPreview, LOOKUP_ERRORS, LookupError } from '../../lib/joinPreview';
+import { JoinPreview, LOOKUP_ERRORS, LookupError, SCAN_CONNECTION_ERROR } from '../../lib/joinPreview';
 import { AppStackParamList } from '../../types/navigation';
 
 type Nav = NativeStackNavigationProp<AppStackParamList>;
@@ -53,6 +53,8 @@ export default function QRScannerScreen() {
   const joinLock = useRef(false);
   const [scanError, setScanError] = useState<LookupError | null>(null);
   const [joinError, setJoinError] = useState<{ message: string; full: boolean } | null>(null);
+  // The code behind the error on screen; the camera keeps re-reading it.
+  const failedCode = useRef<string | null>(null);
   const [cardHeight, setCardHeight] = useState(windowHeight - insets.top - SCAN_PANEL);
   const panelHeight = useRef(new Animated.Value(SCAN_PANEL)).current;
   const panelMeasured = useRef(false);
@@ -65,9 +67,10 @@ export default function QRScannerScreen() {
     return () => sub.remove();
   }, [getPermission]);
 
-  function showScanError(error: LookupError) {
+  function showScanError(error: LookupError, data: string) {
     setScanError(error);
-    AccessibilityInfo.announceForAccessibility(`${error.title}. ${error.sub}`);
+    if (data !== failedCode.current) AccessibilityInfo.announceForAccessibility(`${error.title}. ${error.sub}`);
+    failedCode.current = data;
     rearmAfterError();
   }
 
@@ -81,7 +84,6 @@ export default function QRScannerScreen() {
     rearmTimer.current = setTimeout(() => {
       scanLock.current = false;
       setScanned(prev => (prev ? false : prev));
-      setScanError(null);
     }, 2000);
   }
 
@@ -104,15 +106,18 @@ export default function QRScannerScreen() {
     if (scanLock.current) return;
     scanLock.current = true;
     setScanned(true);
-    haptics.selection();
     // Clear any previous failure, or it renders over the next result:
     // scan a bad code then a good one and the card showed the stale error.
-    setScanError(null);
+    // The same failed code keeps its error up, so it doesn't flicker.
+    if (data !== failedCode.current) {
+      haptics.selection();
+      setScanError(null);
+    }
     setJoinError(null);
 
     const code = parseScannedCode(data);
     if (!code) {
-      showScanError(LOOKUP_ERRORS.badCode);
+      showScanError(LOOKUP_ERRORS.badCode, data);
       return;
     }
 
@@ -120,11 +125,13 @@ export default function QRScannerScreen() {
       // Previously a bare `return`: scanLock stayed set, onBarcodeScanned went
       // undefined, and the camera was dead for the rest of the screen's life
       // with no message explaining why.
-      showScanError(LOOKUP_ERRORS.signedOut);
+      showScanError(LOOKUP_ERRORS.signedOut, data);
       return;
     }
 
     if (code.kind === 'group') {
+      failedCode.current = null;
+      setScanError(null);
       joinGroupConfirm.request(code.code, groupId => navigation.replace('GroupDetail', { groupId }));
       groupOpen.current = true;
       return;
@@ -134,13 +141,15 @@ export default function QRScannerScreen() {
     try {
       const found = await fetchJoinPreview(code.id);
       if (!found) {
-        showScanError(LOOKUP_ERRORS.notFound);
+        showScanError(LOOKUP_ERRORS.notFound, data);
         return;
       }
+      failedCode.current = null;
+      setScanError(null);
       setPreview(found);
       setLoading(false);
     } catch {
-      showScanError(LOOKUP_ERRORS.other);
+      showScanError(SCAN_CONNECTION_ERROR, data);
     }
   }, [scanned]);
 
@@ -163,10 +172,9 @@ export default function QRScannerScreen() {
       return;
     }
     const full = result === 'full';
-    const message = full ? FULL_MESSAGE : 'Could not join. Please try again.';
+    const message = full ? FULL_MESSAGE : "Couldn't join. Try again.";
     setJoinError({ message, full });
     AccessibilityInfo.announceForAccessibility(message);
-    if (!full) toast.error("Couldn't join — try again.");
     joinLock.current = false;
     setJoining(false);
   }

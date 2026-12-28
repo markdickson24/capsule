@@ -50,3 +50,22 @@ export const LogoutIcon = icon(24, 1.8, [
 export const RefreshIcon = icon(24, 1.8, [
   'M20 11C19.8443 9.16514 19.0605 7.44015 17.7806 6.11614C16.5008 4.79214 14.8034 3.95018 12.9749 3.73237C11.1464 3.51455 9.2987 3.93422 7.74367 4.92054C6.18864 5.90685 5.02148 7.39943 4.43916 9.14639C3.85685 10.8933 3.89502 12.7877 4.54726 14.5098C5.19949 16.2318 6.42584 17.6762 8.01934 18.599C9.61285 19.5219 11.4759 19.8668 13.2942 19.5755C15.1125 19.2842 16.7746 18.3745 18 17M14 11H20V5',
 ]);
+
+// Same family, already drawn elsewhere (check before adding one): capsule/CapsuleIcons
+// (Camera, UserPlus, Share, Download, Trash, Pencil, Close, Check, Archive, ImageIcon…),
+// PeopleIcons (Bell, AlertCircle, Flag…) and entry/EntryIcons (Eye, Person).
+const RING = 'M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z';
+
+export const HomeIcon = icon(24, 1.8, [
+  'M3 10L12 3L21 10V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V10Z',
+  'M9 21V13H15V21',
+]);
+export const PlusCircleIcon = icon(24, 1.8, [RING, 'M12 8V16M8 12H16']);
+export const CheckCircleIcon = icon(24, 1.8, [RING, 'M8 12L11 15L16 9']);
+export const VideoIcon = icon(24, 1.8, [
+  'M4 6H14C15.1046 6 16 6.89543 16 8V16C16 17.1046 15.1046 18 14 18H4C2.89543 18 2 17.1046 2 16V8C2 6.89543 2.89543 6 4 6Z',
+  'M16 10.5L22 7V17L16 13.5',
+]);
+export const ChevronUpIcon = icon(24, 1.8, [
+  'M6 15L12 9L18 15',
+]);

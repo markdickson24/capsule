@@ -47,13 +47,13 @@ export default function CapsuleMenuSheet({
     <SheetRow
       key="cover"
       Icon={ImageIcon}
-      label="Change cover photo"
+      label={hasCover ? 'Change cover photo' : 'Add cover photo'}
       chevron={!hasCover}
       onPress={() => closeThen(onChangeCover)}
       accessory={hasCover ? (
         <PressableScale
           onPress={() => closeThen(onRemoveCover)}
-          hitSlop={12}
+          hitSlop={{ top: 14, bottom: 14, left: 8, right: 12 }}
           accessibilityRole="button"
           accessibilityLabel="Remove cover photo"
         >

@@ -137,7 +137,7 @@ describe('GroupDetailScreen', () => {
     expect(screen.getByText('Delete this group?')).toBeTruthy();
     expect(error).not.toHaveBeenCalled();
     await act(async () => { await press('Delete'); });
-    expect(error).toHaveBeenCalledWith("Couldn't delete the group — try again.");
+    expect(error).toHaveBeenCalledWith("Couldn't delete the group. Try again.");
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
   });
 

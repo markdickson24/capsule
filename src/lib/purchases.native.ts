@@ -7,6 +7,8 @@ import Purchases, {
 } from 'react-native-purchases';
 import RevenueCatUI, { PAYWALL_RESULT } from 'react-native-purchases-ui';
 import { reportError } from './sentry';
+import { sessionStore } from './sessionStore';
+import { toast } from './toast';
 
 /**
  * RevenueCat integration (native only — see purchases.web.ts for the web stub
@@ -69,19 +71,42 @@ function ensureConfigured(): void {
   if (!configured) configurePurchases();
 }
 
+// Who the last successful logIn was for, and the one in flight.
+let identifiedId: string | null = null;
+let pending: { id: string; done: Promise<boolean> } | null = null;
+// Bumped by every new logIn and by sign-out, so a late answer is ignored.
+let latest = 0;
+
 /**
  * Tie the RevenueCat app-user to the Supabase user id. This is what lets the
  * webhook map purchases back to `users.subscription_tier`, and lets a user's
  * Pro follow them across devices/reinstalls. logIn merges the prior anonymous
- * user into the identified one.
+ * user into the identified one. Calls for the same id share one logIn.
  */
-export async function identifyUser(userId: string): Promise<boolean> {
+export function identifyUser(userId: string): Promise<boolean> {
   ensureConfigured();
-  if (!configured) return false;
+  if (!configured) return Promise.resolve(false);
+  if (identifiedId === userId) return Promise.resolve(true);
+  if (pending?.id === userId) return pending.done;
+  identifiedId = null;
+  const attempt = ++latest;
+  const done = logIn(userId, attempt).then((ok) => {
+    if (attempt !== latest) return false;
+    pending = null;
+    if (ok) identifiedId = userId;
+    return ok;
+  });
+  pending = { id: userId, done };
+  return done;
+}
+
+async function logIn(userId: string, attempt: number): Promise<boolean> {
   try {
     await Purchases.logIn(userId);
     return true;
   } catch (e) {
+    // Retrying after an account switch would log the old account back in.
+    if (attempt !== latest) return false;
     console.warn('[Purchases] logIn failed, retrying once:', e);
     try {
       await Purchases.logIn(userId);
@@ -96,8 +121,20 @@ export async function identifyUser(userId: string): Promise<boolean> {
   }
 }
 
+/** A purchase by an anonymous customer never reaches the server, so check before taking money. */
+async function ensureIdentified(): Promise<boolean> {
+  const id = sessionStore.get()?.user.id;
+  if (!id || !configured) return true;
+  return identifyUser(id);
+}
+
+const STORE_UNREACHABLE = "Couldn't reach the store. Check your connection and try again.";
+
 /** Reset to an anonymous user on sign-out. No-op (not an error) if never identified. */
 export async function resetUser(): Promise<void> {
+  latest++;
+  identifiedId = null;
+  pending = null;
   if (!configured) return;
   try {
     await Purchases.logOut();
@@ -145,6 +182,10 @@ export function subscribeCustomerInfo(cb: (info: CustomerInfo) => void): () => v
  */
 export async function presentPaywall(): Promise<boolean> {
   ensureConfigured();
+  if (!(await ensureIdentified())) {
+    toast.error(STORE_UNREACHABLE);
+    return false;
+  }
   try {
     const result = await RevenueCatUI.presentPaywall();
     return result === PAYWALL_RESULT.PURCHASED || result === PAYWALL_RESULT.RESTORED;
@@ -164,6 +205,10 @@ export async function presentPaywall(): Promise<boolean> {
  */
 export async function presentProPaywallIfNeeded(): Promise<boolean> {
   ensureConfigured();
+  if (!(await ensureIdentified())) {
+    toast.error(STORE_UNREACHABLE);
+    return false;
+  }
   try {
     const result = await RevenueCatUI.presentPaywallIfNeeded({
       requiredEntitlementIdentifier: PRO_ENTITLEMENT_ID,
@@ -218,6 +263,7 @@ export type PurchaseOutcome =
  */
 export async function purchasePackage(pkg: PurchasesPackage): Promise<PurchaseOutcome> {
   ensureConfigured();
+  if (!(await ensureIdentified())) return { status: 'error', message: STORE_UNREACHABLE };
   try {
     const { customerInfo } = await Purchases.purchasePackage(pkg);
     return { status: 'purchased', isPro: isProActive(customerInfo) };
@@ -231,6 +277,7 @@ export async function purchasePackage(pkg: PurchasesPackage): Promise<PurchaseOu
 /** Restore prior purchases (required by Apple — wire a "Restore Purchases" button). */
 export async function restorePurchases(): Promise<boolean> {
   ensureConfigured();
+  await ensureIdentified(); // restore goes ahead either way
   try {
     const info = await Purchases.restorePurchases();
     return isProActive(info);

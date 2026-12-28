@@ -3,14 +3,32 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import { cache } from '../../../lib/cache';
+import { toast } from '../../../lib/toast';
+import { reportError } from '../../../lib/sentry';
+import { Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import CameraScreen from '../CameraScreen';
 
 // Which capsule a shot goes to, the way out of the screen, zoom across a flip and
-// the shutter once recording is locked.
+// the shutter once recording is locked, and what a refused permission or a failed
+// capture says.
 
 jest.mock('../../../hooks/useEntitlements', () => ({ useEntitlements: () => ({ isPro: false, loading: false }) }));
 jest.mock('../../../../modules/expo-video-stitcher', () => ({ stitchVideos: jest.fn() }));
-jest.mock('../../../../modules/expo-dual-camera', () => ({ DualCameraView: () => null, isDualCameraSupported: false }));
+jest.mock('../../../lib/sentry', () => ({ reportError: jest.fn() }));
+let mockDual = false;
+const mockDualCamera = { capturePhoto: jest.fn(), recordAsync: jest.fn(), stopRecording: jest.fn() };
+jest.mock('../../../../modules/expo-dual-camera', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    DualCameraView: React.forwardRef((props: any, ref: any) => {
+      React.useImperativeHandle(ref, () => mockDualCamera);
+      return <View testID="dual" {...props} />;
+    }),
+    get isDualCameraSupported() { return mockDual; },
+  };
+});
 
 // Route params and focus that re-render the screen when they change.
 const mockNav = {
@@ -41,6 +59,11 @@ jest.mock('@react-navigation/native', () => {
 });
 
 let mockGranted = true;
+// What the two permission hooks hold, and what asking again answers.
+type MockPermission = { granted: boolean; canAskAgain?: boolean };
+let mockCameraAnswer: MockPermission | null = null;
+let mockMic: MockPermission = { granted: true };
+let mockMicAnswer: MockPermission = { granted: true };
 let mockEndRecording: (v: { uri: string }) => void = () => {};
 const mockCamera = {
   takePictureAsync: jest.fn(() => Promise.resolve({ uri: 'file:///a.jpg' })),
@@ -55,8 +78,12 @@ jest.mock('expo-camera', () => {
       React.useImperativeHandle(ref, () => mockCamera);
       return <View testID="camera" {...props} />;
     }),
-    useCameraPermissions: () => [{ granted: mockGranted }, jest.fn()],
-    useMicrophonePermissions: () => [{ granted: true }, jest.fn()],
+    // Like expo's hook: a request's answer becomes the status.
+    useCameraPermissions: () => {
+      const [answer, setAnswer] = React.useState(null);
+      return [answer ?? { granted: mockGranted }, async () => { setAnswer(mockCameraAnswer); return mockCameraAnswer; }];
+    },
+    useMicrophonePermissions: () => [mockMic, async () => mockMicAnswer],
   };
 });
 
@@ -87,12 +114,17 @@ jest.mock('../../../lib/supabase', () => {
 const lake = mockCapsule('lake', 'Lake Weekend', '2099-01-04T12:00:00.000Z');
 const ski = mockCapsule('ski', 'Ski Trip', '2099-02-04T12:00:00.000Z');
 
-beforeEach(() => {
+beforeEach(async () => {
   cache.clear();
+  await AsyncStorage.clear(); // the last good capsule list is saved there
   sessionStore.set({ user: { id: 'user-1' } } as any);
   mockRows = [lake, ski];
   mockError = null;
   mockGranted = true;
+  mockCameraAnswer = null;
+  mockMic = mockMicAnswer = { granted: true };
+  mockDual = false;
+  toast.clear();
   mockNav.params = undefined;
   mockNav.focused = true;
   jest.clearAllMocks();
@@ -317,4 +349,168 @@ test('a failed join still hands every clip to Preview', async () => {
 
   const { media } = mockNav.navigate.mock.calls.find(c => c[0] === 'Preview')![1];
   expect(media.map((m: any) => m.uri)).toEqual(['file:///1.mov', 'file:///2.mov']);
+  // Each clip keeps its own start, so playback keeps them in order.
+  expect(Date.parse(media[0].takenAt)).toBeLessThanOrEqual(Date.parse(media[1].takenAt));
+});
+
+test('a shot carries the moment of the shutter', async () => {
+  await open();
+  const before = Date.now();
+  await takePhoto();
+  await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
+  const taken = Date.parse(mockNav.navigate.mock.calls.find(c => c[0] === 'Preview')![1].takenAt);
+  expect(taken).toBeGreaterThanOrEqual(before);
+  expect(taken).toBeLessThanOrEqual(Date.now());
+});
+
+// iOS asks once. After that only Settings can grant it.
+test('a camera that cannot be asked for again offers Settings', async () => {
+  const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+  mockGranted = false;
+  mockCameraAnswer = { granted: false, canAskAgain: false };
+  await open();
+  await fireEvent.press(screen.getByText('Allow camera'));
+  await fireEvent.press(await screen.findByText('Open Settings'));
+  expect(openSettings).toHaveBeenCalled();
+  expect(screen.queryByText('Allow camera')).toBeNull();
+});
+
+async function hold() {
+  await fireEvent(shutter(), 'responderGrant', touch());
+  await waitFor(() => expect(toast.get()).not.toBeNull());
+  await fireEvent(shutter(), 'responderRelease', touch(0, 2));
+}
+
+test('holding with the microphone refused says so and links to Settings', async () => {
+  const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+  mockMic = mockMicAnswer = { granted: false, canAskAgain: false };
+  await open();
+  await hold();
+  expect(toast.get()).toMatchObject({ kind: 'error', message: 'Capsule needs the microphone to record video.' });
+  toast.get()!.action!.onPress();
+  expect(openSettings).toHaveBeenCalled();
+  expect(mockCamera.recordAsync).not.toHaveBeenCalled();
+  expect(mockCamera.takePictureAsync).not.toHaveBeenCalled();
+});
+
+test('a microphone that can still be asked for has no Settings link, in Dual too', async () => {
+  mockDual = true;
+  mockMic = mockMicAnswer = { granted: false, canAskAgain: true };
+  await open();
+  await fireEvent.press(screen.getByLabelText('Turn Dual camera on'));
+  await hold();
+  expect(toast.get()!.message).toBe('Capsule needs the microphone to record video.');
+  expect(toast.get()!.action).toBeUndefined();
+  expect(mockDualCamera.recordAsync).not.toHaveBeenCalled();
+});
+
+test('a photo that fails says so', async () => {
+  mockCamera.takePictureAsync.mockRejectedValueOnce(new Error('no frame'));
+  await open();
+  await takePhoto();
+  await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t take the photo. Try again.'));
+  expect(reportError).toHaveBeenCalledWith(expect.any(Error), { where: 'Camera.takePhoto' });
+
+  toast.clear();
+  mockCamera.takePictureAsync.mockResolvedValueOnce(undefined as any);
+  await takePhoto();
+  await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t take the photo. Try again.'));
+  expect(mockNav.navigate).not.toHaveBeenCalled();
+});
+
+test('a recording that fails says so', async () => {
+  mockCamera.recordAsync.mockRejectedValueOnce(new Error('disk'));
+  await open();
+  await hold();
+  expect(toast.get()!.message).toBe('Couldn’t record the video. Try again.');
+  expect(reportError).toHaveBeenCalledWith(expect.any(Error), { where: 'Camera.record' });
+});
+
+test('leaving the tab mid-recording is not reported as a failure', async () => {
+  let fail: (e: Error) => void = () => {};
+  mockCamera.recordAsync.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  mockCamera.stopRecording.mockImplementation(() => {});
+  await open();
+  await fireEvent(shutter(), 'responderGrant', touch());
+  await waitFor(() => expect(mockCamera.recordAsync).toHaveBeenCalled());
+  await act(async () => { mockNav.focused = false; mockNav.emit(); });
+  await act(async () => { fail(new Error('view gone')); });
+  expect(toast.get()).toBeNull();
+});
+
+test('an empty clip from a flip, or a failure after a saved clip, stays quiet', async () => {
+  const fail: ((e: Error) => void)[] = [];
+  const failing = () => new Promise<{ uri: string }>((_, reject) => { fail.push(reject); });
+  await recordLocked();
+  await flip();
+  await endClip('file:///1.mov');
+  mockCamera.recordAsync.mockImplementationOnce(failing);
+  await cameraReady();
+  await act(async () => { fail[0](new Error('camera gone')); });
+  expect(toast.get()).toBeNull();
+  expect(mockNav.navigate).toHaveBeenCalledWith('Preview', expect.objectContaining({ uri: 'file:///1.mov' }));
+});
+
+// The message used to sit over the viewfinder through every later shot.
+test("a Dual failure's message goes away at the next shot", async () => {
+  mockDual = true;
+  mockDualCamera.capturePhoto.mockRejectedValueOnce(new Error('lens busy')).mockResolvedValue({ uri: 'file:///d.jpg' });
+  await open();
+  await fireEvent.press(screen.getByLabelText('Turn Dual camera on'));
+  await takePhoto();
+  await waitFor(() => screen.getByText("Couldn't take the photo. Try again."));
+  await takePhoto();
+  await waitFor(() => expect(mockNav.navigate).toHaveBeenCalled());
+  expect(screen.queryByText("Couldn't take the photo. Try again.")).toBeNull();
+});
+
+test('a Dual camera that cannot start toasts and falls back', async () => {
+  mockDual = true;
+  await open();
+  await fireEvent.press(screen.getByLabelText('Turn Dual camera on'));
+  await fireEvent(screen.getByTestId('dual'), 'initError', { nativeEvent: { message: 'no multicam' } });
+  expect(screen.getByTestId('camera')).toBeTruthy();
+  expect(toast.get()?.message).toBe("The two-camera mode didn't start. Using the back camera.");
+  expect(screen.queryByText('no multicam')).toBeNull();
+});
+
+test('a photo that finishes after leaving the camera opens nothing', async () => {
+  let finish: (v: { uri: string }) => void = () => {};
+  mockCamera.takePictureAsync.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await open();
+  await takePhoto();
+  await act(async () => { mockNav.focused = false; mockNav.emit(); });
+  await act(async () => { finish({ uri: 'file:///late.jpg' }); });
+  expect(mockNav.navigate).not.toHaveBeenCalled();
+});
+
+test('closing Dual during a shot shows no error, and a shot that still lands is kept', async () => {
+  mockDual = true;
+  mockDualCamera.capturePhoto.mockRejectedValueOnce(Object.assign(new Error('view gone'), { code: 'ERR_VIEW_GONE' }));
+  await open();
+  await fireEvent.press(screen.getByLabelText('Turn Dual camera on'));
+  await takePhoto();
+  expect(screen.queryByText('view gone')).toBeNull();
+
+  let finish: (v: { uri: string }) => void = () => {};
+  mockDualCamera.capturePhoto.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await takePhoto();
+  await fireEvent.press(screen.getByLabelText('Turn Dual camera off'));
+  await act(async () => { finish({ uri: 'file:///d.jpg' }); });
+  expect(mockNav.navigate).toHaveBeenCalledWith('Preview', expect.objectContaining({ uri: 'file:///d.jpg' }));
+});
+
+// A call or the lock button ends the clip while the finger is still down.
+test('a recording that ends early goes to Preview, and the later release does nothing', async () => {
+  mockCamera.stopRecording.mockImplementation(() => {});
+  await open();
+  await fireEvent(shutter(), 'responderGrant', touch());
+  await waitFor(() => expect(mockCamera.recordAsync).toHaveBeenCalled());
+  await endClip('file:///early.mov');
+  expect(mockNav.navigate).toHaveBeenCalledWith('Preview', expect.objectContaining({ uri: 'file:///early.mov' }));
+
+  await fireEvent(shutter(), 'responderRelease', touch(0, 5));
+  expect(mockNav.navigate).toHaveBeenCalledTimes(1);
+  expect(mockCamera.takePictureAsync).not.toHaveBeenCalled();
+  expect(toast.get()).toBeNull();
 });

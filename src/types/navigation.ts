@@ -1,7 +1,7 @@
 export type AuthStackParamList = {
   Welcome: undefined;
   Login: { email?: string } | undefined;
-  SignUp: undefined;
+  SignUp: { confirmEmail?: string } | undefined;
 };
 
 export type PendingMedia = {
@@ -10,6 +10,8 @@ export type PendingMedia = {
   /** PiP dual photos only: the swapped (front-main) composite, uploaded as alt_storage_key. */
   altUri?: string;
   caption?: string;
+  /** When it was taken, ISO. Unset when that can't be read. */
+  takenAt?: string;
   /** Real source mimeType when known (picker/share-intent) — lets uploadQueue derive a
    * coherent storage-key extension/Content-Type instead of falling back to a guessed default. */
   mimeType?: string;
@@ -45,6 +47,7 @@ export type AppStackParamList = {
         targetCapsuleId?: string;
         /** Video length in ms when known (camera recording length). Unset = unknown → not length-gated (fail-open). */
         durationMs?: number;
+        takenAt?: string;
       }
     | { media: PendingMedia[]; source?: 'share' | 'camera'; targetCapsuleId?: string };
   ResetPassword: undefined;

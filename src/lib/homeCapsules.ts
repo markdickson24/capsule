@@ -1,6 +1,7 @@
 // Pure Home screen logic (see docs/superpowers/specs/2026-12-21-home-redesign-design.md).
 // No react-native imports: tested by homeCapsules.test.ts under plain tsx.
 import type { CapsulePalette, HomeCapsule, HomeInvite, HomeMember, HomePhase } from './homeTypes';
+import { dayAndTimeText, shortDayText } from './dateText';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -161,7 +162,7 @@ export function ringStatus(c: HomeCapsule, now: number): { label: string; urgent
       : `Starts ${t.minutes}m`;
     return { label, urgent: false };
   }
-  const label = t.totalMs <= 0 ? 'Unlocking…'
+  const label = t.totalMs <= 0 ? 'Opening…'
     : t.totalMs < MINUTE ? '<1m'
     : t.totalMs < HOUR ? `${t.minutes}m`
     : t.days < 1 ? `${t.hours}h ${t.minutes}m`
@@ -189,35 +190,25 @@ function longDuration(t: TimeParts): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 export function rowSubtitle(c: HomeCapsule, now: number): string {
   if (c.phase === 'together') return "Opens when you're together";
   if (c.phase === 'opened') {
     const at = ms(c.openedAt);
     if (Number.isNaN(at)) return 'Opened';
-    const d = new Date(at);
-    const year = d.getFullYear() === new Date(now).getFullYear() ? '' : `, ${d.getFullYear()}`;
-    return `Opened ${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
+    return `Opened ${shortDayText(new Date(at), now)}`;
   }
   const t = timeParts(c.targetAt, now);
   if (c.phase === 'upcoming') return t.totalMs <= 0 ? 'Starting…' : `Starts in ${longDuration(t)}`;
-  return t.totalMs <= 0 ? 'Unlocking…' : `Unlocks in ${longDuration(t)}`;
+  return t.totalMs <= 0 ? 'Opening…' : `Opens in ${longDuration(t)}`;
 }
 
-/** "Sat, Dec 21 · 7:00 PM · Surprise mode" in device-local time. */
+/** "Sat, Dec 21 at 7:00 PM · Surprise mode" in device-local time. */
 export function heroDateLine(c: HomeCapsule, now: number): string | null {
   if (c.phase === 'opened') return null;
   const surprise = c.surpriseMode ? 'Surprise mode' : null;
   const at = ms(c.targetAt); // null for together, so its placeholder date can't leak
   if (Number.isNaN(at)) return surprise;
-  const d = new Date(at);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : `, ${d.getFullYear()}`;
-  const h = d.getHours();
-  const time = `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-  const date = `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
-  return [date, time, surprise].filter(Boolean).join(' · ');
+  return [dayAndTimeText(new Date(at), now), surprise].filter(Boolean).join(' · ');
 }
 
 /** Dated locked capsules first, then together, then opened. */

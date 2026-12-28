@@ -11,7 +11,9 @@ import { closingSubtitle, votedProgress } from '../../lib/awardsPhase';
 import type { CategoryUI } from '../../lib/awardsData';
 import type { CapsuleAwards, useCapsuleAwards } from '../../hooks/useCapsuleAwards';
 import { ArrowUp, Check, ChevronLeft, PlusIcon } from './CapsuleIcons';
-import { Avatar, BigButton, Divider, Empty, Thumb, TrophyCircle, styles as shared } from './AwardsParts';
+import { Avatar, Divider, Empty, Thumb, TrophyCircle, styles as shared } from './AwardsParts';
+import MainButton from '../MainButton';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import AwardsVote from './AwardsVote';
 import AwardsSuggest from './AwardsSuggest';
 import AwardsWinners from './AwardsWinners';
@@ -133,8 +135,8 @@ export default function AwardsSheet({ visible, onClose, awards, closesAt, member
   } else if (phase === 'none') {
     body = (
       <Empty
-        title="No awards this time — that's okay."
-        body="No categories reached the upvote threshold while voting was open. The memories still made it."
+        title="No awards this time"
+        body="No award got enough upvotes while voting was open."
       />
     );
   } else {
@@ -200,8 +202,8 @@ function VotingList({ awards, members, photos, onVote, onSuggest }: {
       <ScrollView style={styles.fill} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {live.length === 0 && pending.length === 0 ? (
           <Empty
-            title="No award categories yet."
-            body={`Suggest one — once ${threshold} ${threshold === 1 ? 'member upvotes' : 'members upvote'}, voting opens.`}
+            title="No awards yet"
+            body={`Suggest one. Voting opens once ${threshold} ${threshold === 1 ? 'person upvotes' : 'people upvote'} it.`}
           />
         ) : null}
         {live.length > 0 && (
@@ -219,7 +221,7 @@ function VotingList({ awards, members, photos, onVote, onSuggest }: {
         )}
         {pending.length > 0 && (
           <>
-            <Text style={styles.section}>Suggested by members</Text>
+            <Text style={styles.section} maxFontSizeMultiplier={MAX_FONT_SCALE}>Suggested</Text>
             <View>
               {pending.map((c, i) => (
                 <View key={c.id}>
@@ -231,7 +233,7 @@ function VotingList({ awards, members, photos, onVote, onSuggest }: {
           </>
         )}
       </ScrollView>
-      <BigButton dark label="Suggest an award" icon={<PlusIcon size={18} color="#FFFFFF" />} onPress={onSuggest} />
+      <MainButton tone="secondary" label="Suggest an award" icon={<PlusIcon size={18} color="#FFFFFF" />} onPress={onSuggest} />
     </View>
   );
 }
@@ -254,7 +256,7 @@ function Progress({ live }: { live: CategoryUI[] }) {
           }]}
         />
       </View>
-      <Text style={shared.sub}>{text}</Text>
+      <Text style={shared.sub} maxFontSizeMultiplier={MAX_FONT_SCALE}>{text}</Text>
     </View>
   );
 }
@@ -267,7 +269,7 @@ function LiveRow({ category, members, photos, onPress }: {
   const photo = vote?.target_media_id ? photos.find(p => p.id === vote.target_media_id) ?? null : null;
   const noun = category.target_type === 'person' ? 'someone' : 'a photo or video';
   const sub = !vote ? `Pick ${noun}`
-    : category.target_type === 'person' ? `You picked ${person?.name ?? 'a member'}`
+    : category.target_type === 'person' ? `You picked ${person?.name ?? 'someone'}`
     : `You picked ${photo ? `this ${photo.isVideo ? 'video' : 'photo'}` : noun}`;
   const action = vote ? 'Change' : 'Vote';
   return (

@@ -1,22 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import ScriptTitle, { SCRIPT_BAR } from '../../components/brand/ScriptTitle';
+import ScreenHeader from '../../components/ScreenHeader';
 import { supabase } from '../../lib/supabase';
 import { blockStore } from '../../lib/blocks';
 import { useBlockedUsers } from '../../hooks/useBlockedUsers';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { toast } from '../../lib/toast';
 import { reportError } from '../../lib/sentry';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { AppStackParamList } from '../../types/navigation';
 import SkeletonBox, { SkeletonCircle } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import PressableScale from '../../components/PressableScale';
-import CircleButton from '../../components/profile/CircleButton';
 import PersonAvatar from '../../components/profile/PersonAvatar';
-import { ChevronLeft } from '../../components/capsule/CapsuleIcons';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'BlockedUsers'>;
 
@@ -89,7 +88,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
 
   function unblock(id: string) {
     blockStore.unblock(id).then(({ error }) => {
-      if (error) toast.error('Couldn’t unblock — try again.');
+      if (error) toast.error('Couldn’t unblock. Try again.');
     });
   }
 
@@ -103,7 +102,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
           <View key={i} style={styles.row}>
             <SkeletonCircle size={48} />
             <View style={styles.fill}><SkeletonBox width="55%" height={14} borderRadius={6} /></View>
-            <SkeletonBox width={90} height={43} borderRadius={22} />
+            <SkeletonBox width={90} height={44} borderRadius={22} />
           </View>
         ))}
       </View>
@@ -111,8 +110,8 @@ export default function BlockedUsersScreen({ navigation }: Props) {
   } else if (rows.length === 0) {
     body = (
       <View style={styles.empty}>
-        <Text style={styles.emptyTitle} accessibilityRole="header">No one’s blocked</Text>
-        <Text style={styles.emptyText}>If you block someone from their profile, they’ll show here. They aren’t told.</Text>
+        <Text style={styles.emptyTitle} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">No one’s blocked</Text>
+        <Text style={styles.emptyText} maxFontSizeMultiplier={MAX_FONT_SCALE}>If you block someone from their profile, they’ll show here. They aren’t told.</Text>
       </View>
     );
   } else {
@@ -122,7 +121,7 @@ export default function BlockedUsersScreen({ navigation }: Props) {
         keyExtractor={item => item.id}
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         ListHeaderComponent={
-          <Text style={styles.intro}>They aren’t told. You won’t see their photos or reactions anywhere in the app.</Text>
+          <Text style={styles.intro} maxFontSizeMultiplier={MAX_FONT_SCALE}>They aren’t told. You won’t see their photos or reactions anywhere in the app.</Text>
         }
         renderItem={({ item }) => {
           const name = item.display_name ?? 'Member';
@@ -146,25 +145,15 @@ export default function BlockedUsersScreen({ navigation }: Props) {
   }
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.bar, { marginTop: insets.top + 4 }]}>
-        <CircleButton label="Back" onPress={() => navigation.goBack()}>
-          <ChevronLeft size={20} color="#FFFFFF" />
-        </CircleButton>
-        <View style={styles.barTitle}><ScriptTitle text="Blocked users" height={SCRIPT_BAR} /></View>
-        {/* Balances the back button, so the title is centred. */}
-        <View style={styles.spacer} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScreenHeader title="Blocked users" onBack={() => navigation.goBack()} />
       {body}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
-  barTitle: { flex: 1, flexDirection: 'row', justifyContent: 'center' },
-  spacer: { width: 44 },
   intro: {
     marginTop: 20, marginBottom: 18, paddingHorizontal: 16,
     fontSize: 14, fontWeight: '500', lineHeight: 20, color: '#888888',
@@ -174,7 +163,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   unblock: {
-    height: 43, paddingHorizontal: 18, borderRadius: 22, backgroundColor: '#1A1A1A',
+    height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: '#1A1A1A',
     alignItems: 'center', justifyContent: 'center',
   },
   unblockText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },

@@ -6,7 +6,7 @@ import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
 
 // Regression test for: once load() fails and sets the main component's
-// `error` state ("Failed to load capsule."), nothing in the component ever
+// `error` state ("Couldn't load this capsule."), nothing in the component ever
 // clears it — so a LATER successful load() (foreground AppState refetch,
 // focus re-fetch, unlock poll) still renders the dead-end error screen
 // forever, even though fresh capsule data has landed.
@@ -14,7 +14,7 @@ import CapsuleDetailScreen from '../CapsuleDetailScreen';
 // This reproduces the AppState leg specifically: the first `capsules` fetch
 // fails (shows the error screen), then the app is foregrounded (AppState
 // 'active'), which calls load() again — this time it succeeds. The bug:
-// the screen keeps showing "Failed to load capsule." forever instead of the
+// the screen keeps showing "Couldn't load this capsule." forever instead of the
 // now-loaded capsule.
 
 const CAPSULE_ID = 'c-error-clear';
@@ -169,7 +169,7 @@ describe('CapsuleDetailScreen error-state regression', () => {
     );
 
     // First load() fails -> the dead-end error screen shows.
-    await waitFor(() => expect(screen.getByText('Failed to load capsule.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Couldn't load this capsule.")).toBeTruthy());
 
     // Foreground the app — CapsuleDetailScreen's AppState listener calls
     // load() again, and this time the fetch succeeds.
@@ -180,7 +180,7 @@ describe('CapsuleDetailScreen error-state regression', () => {
 
     // The capsule loaded successfully — the error banner must be gone and
     // the real screen (with the capsule's title) must render instead.
-    await waitFor(() => expect(screen.queryByText('Failed to load capsule.')).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Couldn't load this capsule.")).toBeNull());
     expect(screen.getByText('Trip')).toBeTruthy();
   });
 });

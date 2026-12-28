@@ -1,7 +1,7 @@
 // Run with: npx tsx src/lib/capsulePeople.test.ts
 import assert from 'node:assert/strict';
 import {
-  Person, awardsPickedLine, peopleSummary, shareMenuTops, sortPeople, spotsLine, takenSpots,
+  Person, awardsPickedLine, peopleLine, shareMenuTops, sortPeople, takenSpots,
 } from './capsulePeople';
 
 const p = (id: string, role: Person['role'], joined = true): Person => ({ id, name: id, avatarUrl: null, role, joined });
@@ -12,16 +12,14 @@ assert.deepEqual(sortPeople(people).map(x => x.id), ['sam', 'maya', 'leo', 'theo
 // The caller's list is not reordered under it.
 assert.equal(people[0].id, 'priya');
 
-// Pending invites are counted apart from people who are in.
-assert.equal(peopleSummary(people), '4 in · 1 invited');
-// Nobody waiting: no "0 invited".
-assert.equal(peopleSummary([p('sam', 'owner')]), '1 in');
-
-// Free host: the cap shows.
-assert.equal(spotsLine(7, 10), '7 of 10 spots taken');
-// Unlimited: no line.
-assert.equal(spotsLine(7, null), null);
-assert.equal(spotsLine(7, Infinity), null);
+// Free host: everyone listed holds a spot, the invited one too.
+assert.equal(peopleLine(people, 10), '5 of 10 · 1 invited');
+// Unlimited: only who is in, with the waiting ones apart.
+assert.equal(peopleLine(people, null), '4 people · 1 invited');
+assert.equal(peopleLine(people, Infinity), '4 people · 1 invited');
+// Just the owner: singular, and no "0 invited".
+assert.equal(peopleLine([p('sam', 'owner')], null), '1 person');
+assert.equal(peopleLine([p('sam', 'owner')], 10), '1 of 10');
 
 // An invite that the parent has already reloaded into the members isn't counted twice.
 assert.equal(takenSpots(['sam', 'maya'], ['maya', 'leo']), 3);

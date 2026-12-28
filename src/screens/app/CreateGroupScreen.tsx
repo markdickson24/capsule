@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -20,6 +20,7 @@ import { useNow } from '../../components/home/useNow';
 import { icon } from '../../components/home/HomeIcons';
 import { Close } from '../../components/capsule/CapsuleIcons';
 import PressableScale from '../../components/PressableScale';
+import MainButton from '../../components/MainButton';
 import FormTopBar from '../../components/group/FormTopBar';
 import GroupCard, { CardPerson } from '../../components/group/GroupCard';
 import ScheduleSection, { ScheduleField } from '../../components/group/ScheduleSection';
@@ -33,7 +34,7 @@ type NavProp = NativeStackNavigationProp<AppStackParamList>;
 const Repeat = icon(24, 2, ['M17 2l4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'M7 22l-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3']);
 
 export default function CreateGroupScreen() {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavProp>();
   const { isPro, loading: entitlementsLoading } = useEntitlements();
@@ -86,10 +87,10 @@ export default function CreateGroupScreen() {
     setCreating(false);
     if (err || !groupId) {
       if (err === 'GROUP_RECURRENCE_PRO') recurrenceGate();
-      else setError(err ?? 'Could not create group.');
+      else setError(err ?? "Couldn't create the group. Try again.");
       return;
     }
-    if (memberError) toast.error("Couldn't add some members — add them from the group page.");
+    if (memberError) toast.error("Couldn't add some people. Add them from the group page.");
     haptics.success();
     cache.invalidate('groups');
     navigation.replace('GroupDetail', { groupId, justCreated: true });
@@ -159,19 +160,8 @@ export default function CreateGroupScreen() {
               </Text>
             </>
           )}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <PressableScale
-            style={[styles.create, { backgroundColor: accentColor }, !ready && styles.disabled]}
-            onPress={handleCreate}
-            disabled={!ready || creating}
-            accessibilityRole="button"
-            accessibilityLabel="Create group"
-            accessibilityState={{ disabled: !ready || creating, busy: creating }}
-          >
-            {creating
-              ? <ActivityIndicator color={onAccentColor} />
-              : <Text style={[styles.createText, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>Create group</Text>}
-          </PressableScale>
+          {error ? <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text> : null}
+          <MainButton label="Create group" onPress={handleCreate} disabled={!ready} loading={creating} />
         </View>
       </View>
 
@@ -194,7 +184,4 @@ const styles = StyleSheet.create({
   proText: { fontSize: 13, fontWeight: '600' },
   cap: { fontSize: 13, fontWeight: '500', color: '#888888', textAlign: 'center' },
   error: { fontSize: 14, color: '#FF3B30', textAlign: 'center' },
-  create: { height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  disabled: { opacity: 0.4 },
-  createText: { fontSize: 17, fontWeight: '700' },
 });

@@ -8,7 +8,7 @@ Two buckets:
 - `capsule-media` (private) — photos and videos
 - `avatars` (public) — user profile pictures; cache-bust URLs with `?t=${Date.now()}`
 
-**`capsule-media` SELECT is membership-gated** (`20260722120000_audit_rls_hardening.sql`, "Members can read their capsule media"). The July 2026 audit found the bucket had two out-of-band dashboard SELECT policies both `USING (bucket_id = 'capsule-media')` with **no membership check** — any authenticated user could list/download/sign every capsule's private media (critical live exposure). The replacement policy mirrors the `media` table's own SELECT gate exactly (`joined` membership + `(unlocked OR (owner/contributor AND NOT owner_preview_locked))`), so a signed URL can only be minted for an object whose `media` row the caller can already read. Storage-level SELECT governs `list()`, direct download, AND `createSignedUrl` — all three now require membership. If you add a new capsule-media read flow, it inherits this gate. One further arm lets an early look group owner read their capsule's files before it opens (see database-and-rls, "Early look").
+**`capsule-media` SELECT is membership-gated** (`20260722120000_audit_rls_hardening.sql`, "Members can read their capsule media"). The July 2026 audit found the bucket had two out-of-band dashboard SELECT policies both `USING (bucket_id = 'capsule-media')` with **no membership check** — any authenticated user could list/download/sign every capsule's private media (critical live exposure). The replacement policy mirrors the `media` table's own SELECT gate exactly (`joined` membership + `(unlocked OR (capsule owner AND NOT owner_preview_locked))`), so a signed URL can only be minted for an object whose `media` row the caller can already read. Storage-level SELECT governs `list()`, direct download, AND `createSignedUrl` — all three now require membership. If you add a new capsule-media read flow, it inherits this gate. One further arm lets an early look group owner read their capsule's files before it opens (see database-and-rls, "Early look").
 
 **Raw REST uploads require both headers:**
 ```
@@ -24,7 +24,7 @@ The JS client adds both automatically. `FileSystem.uploadAsync` does not — add
 **`createSignedUrls` response:** map by array index, not `item.path`. Use `signedData?.[i]?.signedUrl`. Signed URLs expire after 3600 seconds.
 
 **Avatar upload path:** `${userId}/avatar.jpg` with `upsert: true`. The `avatars` bucket INSERT/UPDATE RLS is `auth.uid()::text = (storage.foldername(name))[1]`, so **the `userId` in the path MUST be the authenticated user** — derive it from the live session (native: `getFreshSession()`, which returns `{ accessToken, userId }` from the same `getSession()` call; web: `sessionStore.get().user.id`). Never build the path from a cached `profile.id`: if it lags the live session (e.g. after switching accounts) the path folder won't match the bearer token's subject and storage returns 403 `new row violates row-level security policy`. A 403 here is an auth.uid/path mismatch, **not** an expired token (that's a 400 `jwt expired`).
-**Media upload path:** `${capsuleId}/${randomUUID()}.${ext}`.
+**Media upload path:** `${capsuleId}/${media id}.${ext}` (see Background Upload Queue).
 
 **Cover photos** (`src/lib/capsuleCover.ts`): the owner can pick one at any time, stored at `${capsuleId}/cover/<uuid>.jpg` in `capsule-media` (at most 1600px, JPEG) and named by `capsules.cover_key`. It has its own policies, because everyone sees it while the capsule is still locked:
 - Joined members can read only the **current** `cover_key`; the owner can read the whole `cover/` folder, since Storage deletes only what the caller can also select.
@@ -40,19 +40,48 @@ The JS client adds both automatically. `FileSystem.uploadAsync` does not — add
 
 **`transformAvatarUrl(url, displayPx)`** (`src/lib/avatarUrl.ts`) — **no longer transforms.** It returns the public URL unchanged. Avatars are already resized to ≤400px square and compressed at upload time (`ProfileScreen`/`OnboardingScreen`'s ImageManipulator step), so the render endpoint bought negligible bytes while burning one origin image per distinct avatar per cycle — avatars alone exhausted the whole 100/month quota. `displayPx` is kept in the signature so the call sites (`Avatar` in `ProfileScreen.tsx`, `GroupDetailScreen`, `CreateGroupScreen`, `AwardsParts`, `QRScannerScreen`) need no change, and so the transform can be restored on a higher plan without touching them. **Don't "fix" this by reinstating the render path** — the quota, not the byte count, is the binding constraint. (Historical gotcha, still true if it's ever restored: the render API needs both `width` AND `height`; width alone leaves source height and returns a squashed image.)
 
-**Nothing uses the render API anymore — capsule media included.** `transformMediaUrl` (`src/lib/mediaUrl.ts`) used to rewrite every grid thumbnail to `/render/image/sign/`, which meant every distinct photo anyone viewed consumed one origin image: October 2026 alone had 187 new photos + video thumbnails against the 100/month quota. It was deleted. Instead **every photo gets a grid thumbnail at upload time**, exactly like videos already did: `uploadQueue.runTask` runs `makeGridThumbnail()` (`src/lib/imageResize.ts`) on the local file — short side scaled to `GRID_THUMB_PX` (480, `src/lib/thumbSize.ts`), aspect ratio kept, JPEG 0.7 — and stores it at `media.thumbnail_key`. `fetchPhotos` signs that key and shows it as-is (`MediaItem.thumbSignedUrl` for photos, `thumbnailUri` for videos). Aspect is kept (not a square crop) so the same file doubles as the viewer's contain-fit placeholder; the grid crops it with `contentFit="cover"`. Rows without a thumbnail fall back to the full-size `signedUrl` (photos) or the on-device frame loop (videos) — never the render API. `scripts/backfill-photo-thumbs/backfill.mjs` (macOS `sips`, service-role key from env, idempotent, `--dry-run`) creates thumbnails for photos uploaded before this change. The Profile timeline and Friends rows sign `thumbnail_key` the same way, one signing call per page, with the storage key as expo-image's `cacheKey`; the timeline falls back to the original for photos without a thumbnail and skips such videos. **Don't reintroduce a render-API thumbnail path** without revisiting the quota.
+**Nothing uses the render API anymore — capsule media included.** `transformMediaUrl` (`src/lib/mediaUrl.ts`) used to rewrite every grid thumbnail to `/render/image/sign/`, which meant every distinct photo anyone viewed consumed one origin image: October 2026 alone had 187 new photos + video thumbnails against the 100/month quota. It was deleted. Instead **every photo gets a grid thumbnail at upload time**, exactly like videos already did: `uploadQueue.runTask` runs `makeGridThumbnail()` (`src/lib/imageResize.ts`) on the local file — short side scaled to `GRID_THUMB_PX` (480, `src/lib/thumbSize.ts`), aspect ratio kept, JPEG 0.7 — and stores it at `media.thumbnail_key`. `fetchPhotos` signs that key and shows it as-is (`MediaItem.thumbSignedUrl` for photos, `thumbnailUri` for videos). Aspect is kept (not a square crop) so the same file doubles as the viewer's contain-fit placeholder; the grid crops it with `contentFit="cover"`. Rows without a thumbnail fall back to the full-size `signedUrl` (photos) or the on-device frame loop (videos) — never the render API. `scripts/backfill-photo-thumbs/backfill.mjs` (macOS `sips` + `swiftc`, service-role key from env, rerunnable, `--dry-run`; usage at its top) creates missing photo and video thumbnails and shrinks video thumbnails whose short side is over 480. It always writes a new key and never deletes a superseded object (logged locally), so capsule, account and moderation deletion don't remove those; devices that cached an old video thumbnail under `<storage_key>:thumb` keep drawing it until it goes a week unread. The Profile timeline and Friends rows sign `thumbnail_key` the same way, one signing call per page, with the storage key as expo-image's `cacheKey`; the timeline falls back to the original for photos without a thumbnail and skips such videos. **Don't reintroduce a render-API thumbnail path** without revisiting the quota.
 
 ---
 
 ## Background Upload Queue (`src/lib/uploadQueue.ts`)
 
-Module-level sequential upload worker — the optimistic-UI backbone for media.
-Callers `uploadQueue.enqueue(entries)` and move on; the queue uploads one task
-at a time (web: arrayBuffer + `supabase.storage.upload`; native:
-`FileSystem.uploadAsync` via `getFreshAccessToken()`), inserts the `media` row
-(including dual-photo `alt_storage_key` and, for video, `thumbnail_key` — see
-below — both best-effort), and invalidates
-`capsules` + `capsule:`/`media:`/`signedUrls:` per success.
+Module-level sequential upload worker, the optimistic-UI backbone for media.
+Callers `await uploadQueue.enqueue(entries)` and move on; the queue uploads one
+task at a time (web: arrayBuffer + `supabase.storage.upload`; native:
+`FileSystem.uploadAsync` via `getFreshAccessToken()`), inserts the `media` row,
+and invalidates `capsules` + `capsule:`/`media:`/`signedUrls:` per success.
+
+**Uploads survive an app kill (native).** `enqueue` resolves only once the items are on
+disk (`src/lib/uploadStore.ts`), so a camera shot, which exists nowhere else, is never
+only in memory.
+- One AsyncStorage record per item, `upload:v1:<userId>:<taskId>`, and its file in
+  `documentDirectory/pending-uploads/<userId>/`. Paths in the record are **relative**: iOS moves
+  the app container on every update. An unreadable record is reported and left alone, file included.
+- Order: records, then each file copied to `.part` and renamed (never a truncated file), then the
+  tile. Removal: mark the record `done`, delete the files, delete the record. A kill between any two
+  steps is finished at the next launch.
+- `resume(userId)` loads one user's records; `useShareIntent.native.ts` calls it at the app root
+  when the session user is known. `reset()` (sign-out) clears memory only: the items wait for that
+  user. `forget(userId)` deletes them, for account deletion.
+- If the phone can't store the item, `enqueue` rejects with a message for the user and the caller must
+  keep the media. `{ orMemory: true }` (create flow, where the capsule already exists) queues in memory instead.
+- A local file is deleted only after its row is confirmed, or when the user removes the item.
+- Web stays in memory only.
+
+**Every attempt can be repeated.** The task id is the `media.id`, and names the storage objects:
+`<capsuleId>/<id>.<ext>`, `_alt`, `_thumb`. "Already exists" from storage, and a duplicate `media_pkey`, both
+mean an earlier try landed: success. Don't mint a new id or key on a retry. The client never deletes
+storage objects after a failed insert: non-owners aren't allowed to (it failed silently), a retry needs the
+file, and the row may exist with only its response lost.
+
+**Refusals** (`status: 'failed'` with `refusal`): `full` (`PHOTO_LIMIT_REACHED`), `closed` (past
+`contribution_lock_at`), `gone` (capsule deleted or left). The item and its file stay on the phone; the user can
+save it to Photos, try again or remove it. Before accepting a refusal the queue looks for its own row, because the
+limit trigger and RLS run before the primary key check. In a locked surprise capsule that row is
+invisible, so an item whose response was lost just before the capsule filled can show as refused though it is
+in. A `gone` item has no screen, so a toast offers to save it, again at each launch.
+A capsule that hasn't started isn't a refusal: the task waits with `notBefore`.
 
 **Multi-capsule fan-out uploads each file once, not once per capsule.**
 `PreviewScreen`'s multi-select "Add to Capsule" enqueues one task per
@@ -73,7 +102,7 @@ succeeds iff a normal upload to that destination would.
 
 ⚠️ **That reasoning covered only the destination. A copy also has to READ the
 source, and that side is not symmetric.** The `capsule-media` SELECT policy is
-`status = 'unlocked' OR (role in (owner,contributor) AND NOT
+`status = 'unlocked' OR (capsule owner AND NOT
 owner_preview_locked)` — so under **surprise mode, which is ON by default**,
 nobody can read a locked capsule's objects, *including the person who just
 uploaded them*. RLS makes the row invisible, so storage answers `400 Object not
@@ -92,24 +121,21 @@ never copies from a stale key. Main + alt also now upload **concurrently**
 (`Promise.all`) instead of sequentially — free wall-time win on swappable
 dual photos regardless of cache hit/miss.
 
-Each task is bounded by `TASK_TIMEOUT_MS` (3 minutes, via a `withTimeout()`
-race in `work()`) — RN's network primitives never time out a dead connection
-on their own, and `work()` is a single sequential loop, so one hung task
-would otherwise wedge every future upload app-wide with no retry UI to
-recover from. The underlying network call isn't cancelled on timeout (no
-`AbortController` wired through), so it can still resolve after `work()` has
-already moved on and, at the batch's end, cleared the dedup caches above. A
-module-level `cacheGeneration` counter (bumped on every cache clear) guards
-this: `copyOrUpload()` snapshots the generation before its upload and only
-writes the result into the cache if the generation is unchanged, so a write
-that straddles a drain is dropped rather than repopulating a cleared Map with
-a stale entry an unrelated later batch could collide with and copy from.
+The loop waits at most `TASK_TIMEOUT_MS` (3 minutes of foreground time) per task, because RN's
+network primitives never time out a dead connection. The transfer can't be cancelled, and iOS
+background sessions wait for signal, so it often finishes later. The attempt is therefore kept: the tile
+says failed, a late success removes it, Retry rejoins the running attempt (a new one starts after two spent
+budgets), and removing the item stops its row from being written. `cacheGeneration` keeps an upload
+that straddles a drain from writing into the next batch's dedup cache.
 
 **Video thumbnail at upload time:** for `mediaType === 'video'` (native only —
 `expo-video-thumbnails` has no web implementation), `runTask` grabs a frame
 from the **local** file via `VideoThumbnails.getThumbnailAsync(task.uri, { time: 0 })`
-right after the main upload, uploads that JPEG to `${capsuleId}/${uuid}_thumb.jpg`,
-and sets it as `media.thumbnail_key`. Best-effort — on failure `thumbnail_key`
+right after the main upload, passes it through `makeGridThumbnail()` like a photo
+(short side 480, JPEG 0.7; the raw frame is used if only that resize fails),
+uploads that JPEG to `${capsuleId}/${task.id}_thumb.jpg`,
+and sets it as
+`media.thumbnail_key`. Best-effort — on failure `thumbnail_key`
 stays null and `fetchPhotos` falls back to its old client-side
 generation-from-`signedUrl` path for that row (see CapsuleDetailScreen section
 below). This is the fix for the pre-existing "every member's device downloads
@@ -152,18 +178,17 @@ Anything still over 50 MB throws before the upload starts. Video tasks get a 5-m
 (`VIDEO_TASK_TIMEOUT_MS`) instead of 3 to cover encode time. The thumbnail is
 still taken from the original local file. Web uploads are untouched.
 
-Failures stay in the queue as `status: 'failed'` tasks — `retry(id)` / `dismiss(id)` — rendered
-as retryable tiles by `CapsuleDetailScreen`. The exception is `PHOTO_LIMIT_REACHED`
-(the `enforce_photo_limit` trigger rejected the insert because the capsule is at
-its owner's cap): a retry can never succeed, so that task is dropped, not reported
-to Sentry, and counted in the drain toast ("This capsule is full — …",
-`uploadBatchToast` in `src/lib/mediaErrors.ts`). `useUploadTasks(capsuleId)`
+**Location is stripped.** Library and shared videos can carry GPS, so they are always re-encoded
+(`compressVideo` writes no source metadata), and small JPEG/HEIC photos that skip the resize get one re-encode.
+The caller's `mimeType` marks them: camera captures have none. If the video encode fails the original is
+uploaded, location included.
+
+Failures stay in the queue as `status: 'failed'` tasks: `retry(id)` / `dismiss(id)`. `useUploadTasks(capsuleId)`
 (`src/hooks/useUploadTasks.ts`) is the reactive subscription;
 `getProgress(capsuleId)` returns per-capsule `{done,total}` since that
 capsule's queue was last empty. When the whole queue drains it fires one toast
-("N items added" / "· M failed" / "· K didn't fit — capsule is full") through the global ToastHost — `toast.error` if anything failed or didn't fit, otherwise `toast.show` — so completion
-reaches the user wherever they navigated. In-memory only: uploads do not
-survive an app kill (the failed/pending tiles vanish with the process).
+(`uploadBatchToast` in `src/lib/mediaErrors.ts`) through the global ToastHost, `toast.error` if anything
+failed or was refused, so completion reaches the user wherever they navigated.
 
 **Optimistic-action pattern** (used by NotificationsScreen accept/decline,
 ManageMembersScreen remove, HomeScreen restore, CapsuleDetail archive): snapshot
@@ -174,6 +199,10 @@ the membership write commits — persisting it up front on a failed accept would
 orphan the invite.
 
 ---
+
+## Capture time (`media.taken_at`)
+
+When the photo or video was taken, sent with the insert as `PendingMedia.takenAt` → `UploadEntry.takenAt`. Null when unknown, and readers fall back to `uploaded_at` (`momentOf` in `relive.ts`): everything added before the column existed or by an older build, videos picked from the library (the picker gives no date) and anything from the share sheet. `validTakenAt` (`src/lib/takenAt.ts`) drops dates that are unreadable, in the future or before 1990. Only Relive it reads it; the grid and viewer still go by upload time.
 
 ## Share-to-story images
 

@@ -72,30 +72,41 @@ test('opens deep in a long list with only the nearby slides, each in its own pla
   await render(viewer(items, 1000));
   expect(mounted()).toEqual(['m998', 'm999', 'm1000', 'm1001', 'm1002']);
   expect(screen.getByTestId('viewer-slide-m1000')).toHaveStyle({ position: 'absolute', left: 1000 * require('react-native').Dimensions.get('window').width });
-  expect(screen.getByText('1001 / 2300')).toBeTruthy();
+  expect(screen.getByText('1,001 of 2,300')).toBeTruthy();
+});
+
+test('the top bar names who took the one on screen and where it is', async () => {
+  await render(
+    <AllProviders>
+      <MediaViewerModal items={items.slice(0, 20)} startIndex={0} capsuleId="c" currentUserId="me" onClose={jest.fn()} onCaptionSave={jest.fn()}
+        people={[{ id: 'u', name: 'Sam', avatarUrl: null }]} />
+    </AllProviders>,
+  );
+  expect(screen.getByText('Sam')).toBeTruthy();
+  expect(screen.getByText('1 of 20')).toBeTruthy();
 });
 
 test('moving on mounts the next, and lets go of the far one', async () => {
   await render(viewer(items, 1000));
   await swipe(-300);
-  expect(screen.getByText('1002 / 2300')).toBeTruthy();
+  expect(screen.getByText('1,002 of 2,300')).toBeTruthy();
   expect(mounted()).toEqual(['m999', 'm1000', 'm1001', 'm1002', 'm1003']);
   await swipe(300);
   await swipe(300);
-  expect(screen.getByText('1000 / 2300')).toBeTruthy();
+  expect(screen.getByText('1,000 of 2,300')).toBeTruthy();
   expect(mounted()).toEqual(['m997', 'm998', 'm999', 'm1000', 'm1001']);
 });
 
 test('items going from before the one on screen moves the window with it', async () => {
   const view = await render(viewer(items, 1000));
   await view.rerender(viewer(items.slice(900), 1000));
-  expect(screen.getByText('101 / 1400')).toBeTruthy();
+  expect(screen.getByText('101 of 1,400')).toBeTruthy();
   expect(mounted()).toEqual(['m998', 'm999', 'm1000', 'm1001', 'm1002']);
   await fireEvent.press(screen.getByLabelText('Close'));
 });
 
-// "Remove" as a word beside Report and Save ran into the date.
-test('the owner of an early look group gets at most three buttons beside the date, all icons', async () => {
+// "Remove" as a word beside Report and Save took too much room.
+test('the owner of an early look group gets at most three buttons beside the reactions, all icons', async () => {
   const view = await render(moderated('someone'));
   for (const label of ['Report', 'Save to Photos', 'Remove']) expect(screen.getByLabelText(label)).toBeTruthy();
   expect(screen.queryByText('Remove')).toBeNull();

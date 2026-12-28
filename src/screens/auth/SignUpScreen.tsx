@@ -2,26 +2,30 @@ import React, { useState, useEffect, useRef } from 'react';
 import LoadingBrand from '../../components/LoadingBrand';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RouteProp } from '@react-navigation/native';
 import { AuthStackParamList } from '../../types/navigation';
 import { supabase } from '../../lib/supabase';
-import { mapAuthError } from '../../lib/authErrors';
+import { AUTH_NETWORK_MESSAGE, isAuthNetworkError, mapAuthError } from '../../lib/authErrors';
 import { PRIVACY_URL, TERMS_URL } from '../../lib/legalLinks';
 import { openLink } from '../../lib/openLink';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
+import MainButton from '../../components/MainButton';
 import EntryBackdrop from '../../components/entry/EntryBackdrop';
-import EntryButton from '../../components/entry/EntryButton';
 import EntryField from '../../components/entry/EntryField';
 import EntrySheet, { EntrySheetHandle } from '../../components/entry/EntrySheet';
 import { animateSheet } from '../../components/entry/keyboard';
 
 type Props = {
   navigation: NativeStackNavigationProp<AuthStackParamList, 'SignUp'>;
+  route?: RouteProp<AuthStackParamList, 'SignUp'>;
 };
 
 const RESEND_COOLDOWN_S = 60;
 const TOO_SHORT = 'Password must be at least 8 characters.';
 
-export default function SignUpScreen({ navigation }: Props) {
+export default function SignUpScreen({ navigation, route }: Props) {
+  // Set when Login sends over an account that never entered its code.
+  const confirmEmail = route?.params?.confirmEmail;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const passwordRef = useRef<TextInput>(null);
@@ -34,7 +38,10 @@ export default function SignUpScreen({ navigation }: Props) {
   // password field still filled in and a live "Create Account" button (a
   // second tap just yields a confusing "already registered" error) is the
   // single highest-stakes funnel step for a brand-new, zero-investment user.
-  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(confirmEmail ?? null);
+  // From Login nothing has gone out yet, so don't say it has.
+  const [codeSent, setCodeSent] = useState(!confirmEmail);
+  const askedForCode = useRef(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMessage, setResendMessageState] = useState('');
@@ -74,11 +81,17 @@ export default function SignUpScreen({ navigation }: Props) {
     return () => clearInterval(timer);
   }, [resendCooldown > 0]);
 
+  useEffect(() => {
+    if (!confirmEmail || askedForCode.current) return;
+    askedForCode.current = true;
+    handleResend();
+  }, []);
+
   async function handleSignUp() {
     setError('');
     setErrorAction(undefined);
     if (!email.trim() || !password.trim()) {
-      setError('Please fill in all fields.');
+      setError('Fill in all fields.');
       return;
     }
     if (!isPasswordValid(password)) {
@@ -111,6 +124,7 @@ export default function SignUpScreen({ navigation }: Props) {
       } else {
         sheet.current?.expectKeyboard();
         setPendingEmail(email.trim());
+        setCodeSent(true);
         setResendCooldown(RESEND_COOLDOWN_S);
       }
     }
@@ -127,8 +141,9 @@ export default function SignUpScreen({ navigation }: Props) {
     });
     setResendLoading(false);
     if (resendError) {
-      setResendMessage("Couldn't resend — try again in a moment.");
+      setResendMessage(isAuthNetworkError(resendError) ? AUTH_NETWORK_MESSAGE : "Couldn't send a new code. Try again in a moment.");
     } else {
+      setCodeSent(true);
       setResendMessage('New code sent.');
       setResendCooldown(RESEND_COOLDOWN_S);
     }
@@ -146,6 +161,12 @@ export default function SignUpScreen({ navigation }: Props) {
       type: 'signup',
     });
     if (verifyErr) {
+      // The code was never checked: keep it for another try.
+      if (isAuthNetworkError(verifyErr)) {
+        setVerifyError(AUTH_NETWORK_MESSAGE);
+        setVerifying(false);
+        return;
+      }
       // Wrong/expired codes come back as "Token has expired or is invalid".
       setVerifyError('That code is invalid or expired. Check it, or resend a new one.');
       setOtp('');
@@ -175,12 +196,11 @@ export default function SignUpScreen({ navigation }: Props) {
       ref={sheet}
       above={<EntryBackdrop />}
       title={pendingEmail ? 'Enter your code' : 'Create account'}
-      subtitle={pendingEmail ? undefined : 'Start locking memories'}
       onClose={pendingEmail ? undefined : () => navigation.goBack()}
     >
       {keyboardOpen => pendingEmail ? (
         <View key="code">
-          <Text style={styles.sentTo} maxFontSizeMultiplier={1.3}>We sent a 6-digit code to</Text>
+          <Text style={styles.sentTo} maxFontSizeMultiplier={1.3}>{codeSent ? 'We sent a 6-digit code to' : 'Enter the 6-digit code for'}</Text>
           <Text style={styles.sentEmail} maxFontSizeMultiplier={1.3}>{pendingEmail}</Text>
 
           {/* One real input, so SMS/mail autofill and VoiceOver work; the digits are drawn over it. */}
@@ -222,15 +242,15 @@ export default function SignUpScreen({ navigation }: Props) {
             </Text>
           ) : null}
 
-          <EntryButton
-            label="Verify & continue"
+          <MainButton
+            label="Continue"
             onPress={() => handleVerify(otp)}
             loading={verifying}
             disabled={otp.length !== 6}
             style={verifyError || resendMessage ? styles.verifyAfterMessage : styles.verify}
           />
 
-          <TouchableOpacity style={styles.resend} onPress={handleResend} disabled={resendLoading || !resendLive} hitSlop={8} accessibilityRole="button">
+          <TouchableOpacity style={styles.resend} onPress={handleResend} disabled={resendLoading || !resendLive} hitSlop={{ top: 16, bottom: 7, left: 12, right: 12 }} accessibilityRole="button">
             {resendLoading ? (
               <LoadingBrand size="small" color="#FC6A5B" />
             ) : (
@@ -242,9 +262,12 @@ export default function SignUpScreen({ navigation }: Props) {
 
           <TouchableOpacity
             style={styles.different}
-            onPress={() => { animateSheet(); setPendingEmail(null); setOtp(''); setVerifyError(''); setResendMessage(''); }}
+            onPress={() => {
+              if (confirmEmail) { navigation.replace('Login'); return; }
+              animateSheet(); setPendingEmail(null); setOtp(''); setVerifyError(''); setResendMessage('');
+            }}
             disabled={verifying}
-            hitSlop={8}
+            hitSlop={{ top: 8, bottom: 14, left: 12, right: 12 }}
             accessibilityRole="button"
           >
             <Text style={styles.differentText} maxFontSizeMultiplier={1.3}>Use a different email</Text>
@@ -288,20 +311,20 @@ export default function SignUpScreen({ navigation }: Props) {
             </View>
           )}
 
-          <EntryButton label="Create account" onPress={handleSignUp} loading={loading} style={styles.submit} />
+          <MainButton label="Create account" onPress={handleSignUp} loading={loading} style={styles.submit} />
 
           {error ? (
             <View style={styles.errorWrap}>
               <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text>
               {errorAction === 'signIn' && (
-                <TouchableOpacity onPress={() => navigation.replace('Login', { email: email.trim() })} hitSlop={8} accessibilityRole="button">
+                <TouchableOpacity onPress={() => navigation.replace('Login', { email: email.trim() })} hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }} accessibilityRole="button">
                   <Text style={styles.signInInstead} maxFontSizeMultiplier={1.3}>Sign in instead</Text>
                 </TouchableOpacity>
               )}
             </View>
           ) : null}
 
-          <Text style={[styles.consent, error ? styles.consentAfterError : null]}>
+          <Text style={[styles.consent, error ? styles.consentAfterError : null]} maxFontSizeMultiplier={1.3}>
             By creating an account you agree to our{' '}
             <Text style={styles.consentLink} onPress={() => openLink(TERMS_URL)}>
               Terms of Service
@@ -314,7 +337,7 @@ export default function SignUpScreen({ navigation }: Props) {
           </Text>
 
           {!keyboardOpen && (
-            <TouchableOpacity style={styles.switch} onPress={() => navigation.replace('Login')} hitSlop={8} accessibilityRole="button">
+            <TouchableOpacity style={styles.switch} onPress={() => navigation.replace('Login')} hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }} accessibilityRole="button">
               <Text style={styles.switchText} maxFontSizeMultiplier={1.3}>Already have an account? <Text style={styles.switchLink}>Sign in</Text></Text>
             </TouchableOpacity>
           )}

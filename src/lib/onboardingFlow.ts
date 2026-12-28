@@ -20,6 +20,16 @@ export function displayTitle(typed: string, moment: Moment): string {
   return typed.trim() ? typed : moment.titleSeed;
 }
 
+/**
+ * What Step 1 opens with. With no name from a provider, handle_new_user saves the
+ * email's local part, clamped to 30; offering that back shows people their email.
+ */
+export function prefillName(name: string | null | undefined, email: string | null | undefined): string {
+  if (!name) return '';
+  const fallback = Array.from((email ?? 'user').split('@')[0]).slice(0, 30).join('');
+  return name.trim() === fallback.trim() ? '' : name;
+}
+
 /** Typing your own name moves an untouched default to `general`; a tapped moment stays. */
 export function momentAfterTyping(current: Moment, tapped: boolean, typed: string, general: Moment): Moment {
   return !tapped && typed.trim() ? general : current;

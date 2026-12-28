@@ -22,7 +22,7 @@ const core = (id: string) => Promise.all([
 const media = async (id: string) => {
   const { rows, error } = await readAllPages((from, to) => supabase
     .from('media')
-    .select('id, storage_key, alt_storage_key, thumbnail_key, uploader_id, uploaded_at, media_type, caption')
+    .select('id, storage_key, alt_storage_key, thumbnail_key, uploader_id, uploaded_at, taken_at, media_type, caption')
     .eq('capsule_id', id)
     .order('uploaded_at', { ascending: false })
     .order('id', { ascending: false })
@@ -44,6 +44,18 @@ export async function signMedia(keys: string[]): Promise<Record<string, string>>
       if (url) urls[key] = url;
     });
   }));
+  return urls;
+}
+
+/** Fresh links for one export batch. Throws if the request fails; unsigned keys are left out. */
+export async function signForExport(keys: string[]): Promise<Record<string, string>> {
+  const { data, error } = await supabase.storage.from('capsule-media').createSignedUrls(keys, 3600);
+  if (error) throw error;
+  const urls: Record<string, string> = {};
+  keys.forEach((key, i) => {
+    const url = data?.[i]?.signedUrl;
+    if (url) urls[key] = url;
+  });
   return urls;
 }
 

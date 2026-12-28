@@ -138,7 +138,7 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   const shown = useRef(new Animated.Value(1)).current;
   const card = useRef<any>(null);
   const setCard = useCallback((node: any) => { card.current = node; innerRef?.(node); }, [innerRef]);
-  // Aligned to the target, so the card flips to "Unlocking…" on time.
+  // Aligned to the target, so the card flips to "Opening…" on time.
   const now = useNow(60_000, capsule.targetAt ? new Date(capsule.targetAt).getTime() : undefined);
   const together = capsule.phase === 'together';
   const upcoming = capsule.phase === 'upcoming';
@@ -153,13 +153,13 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   const units = !together && !due && capsule.targetAt
     ? heroUnits(capsule.targetAt, now)
     : [];
-  const eyebrow = together ? 'OPENS WHEN' : due ? null : upcoming ? 'STARTS IN' : 'UNLOCKS IN';
-  const headline = together ? 'You’re all together' : due ? (upcoming ? 'Starting…' : 'Unlocking…') : null;
+  const eyebrow = together ? 'OPENS WHEN' : due ? null : upcoming ? 'STARTS IN' : 'OPENS IN';
+  const headline = together ? 'You’re all together' : due ? (upcoming ? 'Starting…' : 'Opening…') : null;
   const chip = chipLabel(capsule.mediaCount);
   const dateLine = heroDateLine(capsule, now);
   const countdownLabel = headline
     ? (together ? `Opens when you’re all together` : headline)
-    : `${upcoming ? 'Starts in' : 'Unlocks in'} ${units.map(u => `${Number(u.value)} ${u.unit}`).join(' ')}`;
+    : `${upcoming ? 'Starts in' : 'Opens in'} ${units.map(u => `${Number(u.value)} ${u.unit}`).join(' ')}`;
   const label = [capsule.title, chip, countdownLabel, dateLine].filter(Boolean).join(', ');
 
   const content = (
@@ -185,7 +185,7 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
           <View style={styles.titleBlock}>
             <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2}>{capsule.title}</Text>
             {dateLine ? (
-              <Text style={styles.date} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2}>{dateLine}</Text>
+              <Text style={styles.date} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.2}>{dateLine}</Text>
             ) : null}
           </View>
         </View>
@@ -228,13 +228,14 @@ const HeroCard = React.memo(function HeroCard({ capsule, width, onPress, onLongP
   );
 });
 
-function EmptyCard({ onCreate, innerRef }: { onCreate: () => void; innerRef?: (node: any) => void }) {
+function EmptyCard({ first, onCreate, innerRef }: { first?: boolean; onCreate: () => void; innerRef?: (node: any) => void }) {
   return (
     <View ref={innerRef} collapsable={false} style={styles.emptyCard}>
       <Backdrop colors={EMPTY_GRADIENT} />
       <View style={styles.emptyText}>
-        <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>NOTHING COUNTING DOWN</Text>
-        <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.2}>Start your next capsule</Text>
+        {!first && <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>NOTHING COUNTING DOWN</Text>}
+        <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.2}>{first ? 'Make your first capsule' : 'Start your next capsule'}</Text>
+        {first && <Text style={styles.date} maxFontSizeMultiplier={1.2}>Everyone adds photos and videos. They open together on the day you pick.</Text>}
       </View>
       <PressableScale
         style={[styles.pill, styles.emptyPill]}
@@ -261,8 +262,10 @@ function pageStyle(scrollX: Animated.Value, i: number, width: number) {
 }
 
 /** Full-bleed: render with no horizontal padding around it. */
-export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, onCreate, innerRef }: {
+export default function NextUnlockHero({ capsules, first, onPress, onLongPress, onAdd, onCreate, innerRef }: {
   capsules: HomeCapsule[];
+  /** No capsules at all yet: the empty card introduces the app. */
+  first?: boolean;
   onPress: (capsuleId: string, origin: MorphOrigin) => void;
   onLongPress: (capsuleId: string, origin: MorphOrigin) => void;
   onAdd: (capsuleId: string) => void;
@@ -303,7 +306,7 @@ export default function NextUnlockHero({ capsules, onPress, onLongPress, onAdd, 
   }
 
   if (pages.length === 0) {
-    return <Animated.View style={entrance}><EmptyCard onCreate={onCreate} innerRef={innerRef} /></Animated.View>;
+    return <Animated.View style={entrance}><EmptyCard first={first} onCreate={onCreate} innerRef={innerRef} /></Animated.View>;
   }
 
   return (

@@ -16,9 +16,11 @@ import { Close } from './CapsuleIcons';
  * iOS refuses to present a second Modal while one is up: open the next one
  * from `onClosed`, or render it inside `children` / `overlay`.
  */
-export default function Sheet({ visible, onClose, onClosed, title, subtitle, header, tall = false, locked = false, overlay, children }: {
+export default function Sheet({ visible, onClose, onShown, onClosed, title, subtitle, header, tall = false, locked = false, overlay, children }: {
   visible: boolean;
   onClose: () => void;
+  /** The system really put the sheet up; never called if iOS refused to. */
+  onShown?: () => void;
   onClosed?: () => void;
   title?: string;
   subtitle?: string;
@@ -43,8 +45,8 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
   const presented = useRef(false);
   const opened = useRef(false);
   const flick = useRef(0); // pt/s the finger left it with
-  const latest = useRef({ onClose, onClosed, locked });
-  latest.current = { onClose, onClosed, locked };
+  const latest = useRef({ onClose, onShown, onClosed, locked });
+  latest.current = { onClose, onShown, onClosed, locked };
   const dismiss = useCallback(() => { if (!latest.current.locked) latest.current.onClose(); }, []);
 
   const finish = useCallback(() => {
@@ -87,6 +89,7 @@ export default function Sheet({ visible, onClose, onClosed, title, subtitle, hea
     shown.setValue(0);
     presented.current = true;
     open();
+    latest.current.onShown?.();
   }, [drag, grow, shown, open]);
 
   // New contents of another height (friends loading, the QR code): the top edge

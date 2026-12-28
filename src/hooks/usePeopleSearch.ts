@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { sessionStore } from '../lib/sessionStore';
-import { isDemoAccountId } from '../lib/demoAccounts';
+import { findPeople } from '../lib/peopleSearch';
 
 export interface UserResult { id: string; display_name: string | null; avatar_url: string | null }
 export type SearchStatus = 'idle' | 'searching' | 'done' | 'failed';
 
 const NOTHING: { status: SearchStatus; users: UserResult[] } = { status: 'idle', users: [] };
+
+async function queryByName(pattern: string, limit: number): Promise<UserResult[]> {
+  const { data, error } = await supabase
+    .from('users')
+    .select('id, display_name, avatar_url')
+    .ilike('display_name', pattern)
+    .neq('id', sessionStore.get()?.user?.id ?? '')
+    .limit(limit);
+  if (error) throw error;
+  return data ?? [];
+}
 
 /** Search everyone by name, yourself and demo accounts left out. The caller filters blocked people. */
 export function usePeopleSearch() {
@@ -25,15 +36,13 @@ export function usePeopleSearch() {
     if (query.length < 2) { setFound(NOTHING); return; }
     setFound({ status: 'searching', users: [] });
     debounce.current = setTimeout(async () => {
-      const { data, error } = await supabase
-        .from('users')
-        .select('id, display_name, avatar_url')
-        .ilike('display_name', `%${query}%`)
-        .neq('id', sessionStore.get()?.user?.id ?? '')
-        .limit(15);
-      if (call !== latest.current) return;
-      if (error) { setFound({ status: 'failed', users: [] }); return; }
-      setFound({ status: 'done', users: (data ?? []).filter((u: UserResult) => !isDemoAccountId(u.id)) });
+      let next: typeof NOTHING;
+      try {
+        next = { status: 'done', users: await findPeople(queryByName, query) };
+      } catch {
+        next = { status: 'failed', users: [] };
+      }
+      if (call === latest.current) setFound(next);
     }, 300);
   }
 

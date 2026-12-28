@@ -52,6 +52,22 @@ function isNotForegroundError(err: unknown): boolean {
   return err instanceof Error && /not foreground/i.test(err.message);
 }
 
+// The mounted hook's reconcile, for callers outside it.
+const reconcileListeners = new Set<() => void>();
+
+/** Ends a deleted or archived capsule's card. Never rejects. */
+export async function endCapsuleLiveActivity(capsuleId: string): Promise<void> {
+  if (Platform.OS !== 'ios' || !isLiveActivitySupported()) return;
+  try {
+    await endLiveActivity(capsuleId, true);
+  } catch (err) {
+    reportError(err, { where: 'useLiveActivities.endCapsule', extra: { capsuleId } });
+  }
+  // A pass already in flight may have read the capsule before it went and would
+  // start or update the card again; reconcile() reruns after it.
+  reconcileListeners.forEach(listener => listener());
+}
+
 /**
  * Keeps iOS Live Activities in sync with the capsules that are currently open
  * for photos. Runs a reconcile pass on mount, on every foreground, and
@@ -303,6 +319,12 @@ export function useLiveActivities(userId: string | null | undefined) {
       }
     });
     return () => sub.remove();
+  }, [reconcile]);
+
+  useEffect(() => {
+    const listener = () => { reconcile(); };
+    reconcileListeners.add(listener);
+    return () => { reconcileListeners.delete(listener); };
   }, [reconcile]);
 
   // A blocked owner's cover leaves the card.

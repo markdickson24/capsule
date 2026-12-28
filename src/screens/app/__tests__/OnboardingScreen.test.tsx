@@ -11,12 +11,14 @@ import OnboardingScreen from '../OnboardingScreen';
 
 const mockRpc = jest.fn();
 const mockUpdate = jest.fn();
+let mockDisplayName: string | null = null;
 let mockSaveError: { message: string } | null = null;
 jest.mock('../../../lib/supabase', () => {
   const builder = () => {
     let writing = false;
     const chain: any = {
-      then: (resolve: (v: any) => void) => resolve({ data: null, error: writing ? mockSaveError : null }),
+      then: (resolve: (v: any) => void) =>
+        resolve({ data: !writing && mockDisplayName ? { display_name: mockDisplayName } : null, error: writing ? mockSaveError : null }),
       update: (payload: unknown) => { writing = true; mockUpdate(payload); return chain; },
     };
     for (const m of ['select', 'eq', 'single', 'maybeSingle']) chain[m] = () => chain;
@@ -62,6 +64,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   sessionStore.set({ user: { id: 'user-1' } } as any);
   mockSaveError = null;
+  mockDisplayName = null;
   mockRpc.mockReset().mockResolvedValue({ data: 'cap-1', error: null });
   mockUpdate.mockClear();
   (proGateHit as jest.Mock).mockClear();
@@ -72,9 +75,20 @@ beforeEach(async () => {
 test('an empty name is blocked, and nothing is saved', async () => {
   await render(<OnboardingScreen navigation={navigation as any} route={{} as any} />, { wrapper: AllProviders });
   await press('Next');
-  expect(screen.getByText('Please enter a display name.')).toBeTruthy();
+  expect(screen.getByText('Enter a display name.')).toBeTruthy();
   expect(screen.queryByText('What are you waiting for?')).toBeNull();
   expect(mockUpdate).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['jsmith1987', ''], // the server's fallback: the email's local part
+  ['Jordan Lee', 'Jordan Lee'], // a name Apple gave
+])('a saved name of %s opens the field as "%s"', async (saved, shown) => {
+  mockDisplayName = saved;
+  sessionStore.set({ user: { id: 'user-1', email: 'jsmith1987@example.com' } } as any);
+  await render(<OnboardingScreen navigation={navigation as any} route={{} as any} />, { wrapper: AllProviders });
+  await act(async () => {});
+  expect(screen.getByLabelText('Display name').props.value).toBe(shown);
 });
 
 test('the default wedding capsule is created once, however often Create is tapped', async () => {
@@ -124,7 +138,7 @@ test('a failed save shows why and stays', async () => {
   mockSaveError = { message: 'nope' };
   await toMoments();
   await press('Create my capsule');
-  expect(await screen.findByText('Could not save your profile. Please try again.')).toBeTruthy();
+  expect(await screen.findByText("Couldn't save your profile. Try again.")).toBeTruthy();
   expect(created()).toHaveLength(0);
   expect(screen.getByText('What are you waiting for?')).toBeTruthy();
 });
@@ -142,7 +156,7 @@ test('Maybe later remembers to ask again, and Sealed nudges and links Discord', 
   await toMoments();
   await press('Create my capsule');
   await fireEvent.press(await screen.findByText('Maybe later'));
-  expect(await screen.findByText(`Capsules are better full. ${MOMENTS[0].nudge}`)).toBeTruthy();
+  expect(await screen.findByText(MOMENTS[0].nudge)).toBeTruthy();
   expect(screen.getByLabelText('Join the Capsule Discord community')).toBeTruthy();
   expect(await AsyncStorage.getItem('cap_notif_reprime:user-1')).toBe('1');
   expect(requestPushPermission).not.toHaveBeenCalled();

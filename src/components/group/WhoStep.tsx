@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Avatar } from '../capsule/AwardsParts';
 import { Check, ChevronLeft, Close } from '../capsule/CapsuleIcons';
 import { SearchIcon } from '../OutlineIcons';
 import PressableScale from '../PressableScale';
+import MainButton from '../MainButton';
+import PersonAvatar from '../profile/PersonAvatar';
 import FormTopBar from './FormTopBar';
 import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { useBlockedUsers } from '../../hooks/useBlockedUsers';
@@ -101,7 +102,7 @@ export default function WhoStep({ added, onChange, onBack }: {
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${person.name.split(' ')[0]}`}
                 >
-                  <Avatar member={person} size={56} fontSize={22} />
+                  <PersonAvatar id={person.id} name={person.name} url={person.avatarUrl} size={56} fontSize={22} />
                   <View style={styles.badge}><Close size={10} color="#FFFFFF" /></View>
                   <Text style={styles.chipName} numberOfLines={1} maxFontSizeMultiplier={1.2}>{person.name.split(' ')[0]}</Text>
                 </PressableScale>
@@ -125,7 +126,7 @@ export default function WhoStep({ added, onChange, onBack }: {
                 accessibilityState={{ checked: on }}
                 accessibilityLabel={person.name}
               >
-                <Avatar member={person} size={44} fontSize={18} />
+                <PersonAvatar id={person.id} name={person.name} url={person.avatarUrl} size={44} fontSize={18} />
                 <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{person.name}</Text>
                 <View style={[styles.check, on ? { backgroundColor: accentColor, borderColor: accentColor } : null]}>
                   {on && <Check size={14} color={onAccentColor} />}
@@ -136,24 +137,17 @@ export default function WhoStep({ added, onChange, onBack }: {
           {(searching ? status === 'searching' : !failed && !friends) && <ActivityIndicator color="#888888" style={styles.spinner} />}
           {!searching && failed && (
             <View style={styles.failed}>
-              <Text style={styles.note}>Couldn’t load your friends.</Text>
+              <Text style={styles.note} maxFontSizeMultiplier={1.3}>Couldn’t load your friends.</Text>
               <PressableScale style={styles.retry} onPress={load} accessibilityRole="button" accessibilityLabel="Try again">
-                <Text style={styles.retryText}>Try again</Text>
+                <Text style={styles.retryText} maxFontSizeMultiplier={1.3}>Try again</Text>
               </PressableScale>
             </View>
           )}
-          {note && <Text style={styles.note}>{note}</Text>}
+          {note && <Text style={styles.note} maxFontSizeMultiplier={1.3}>{note}</Text>}
         </View>
       </ScrollView>
       <LinearGradient colors={['rgba(10,10,10,0)', '#0A0A0A']} locations={[0, 0.3]} style={[styles.fade, { height: bottom + 80 }]} pointerEvents="none" />
-      <PressableScale
-        style={[styles.done, { bottom, backgroundColor: accentColor }]}
-        onPress={onBack}
-        accessibilityRole="button"
-        accessibilityLabel={done}
-      >
-        <Text style={[styles.doneText, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>{done}</Text>
-      </PressableScale>
+      <MainButton label={done} onPress={onBack} style={[styles.done, { bottom }]} />
     </View>
   );
 }
@@ -184,6 +178,5 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 10, backgroundColor: '#2A2A2A' },
   retryText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  done: { position: 'absolute', left: 16, right: 16, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  doneText: { fontSize: 17, fontWeight: '700' },
+  done: { position: 'absolute', left: 16, right: 16 },
 });

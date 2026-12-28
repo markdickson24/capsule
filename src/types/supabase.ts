@@ -569,6 +569,7 @@ export type Database = {
           media_type: string
           size_bytes: number
           storage_key: string
+          taken_at: string | null
           thumbnail_key: string | null
           uploaded_at: string
           uploader_id: string | null
@@ -582,6 +583,7 @@ export type Database = {
           media_type: string
           size_bytes: number
           storage_key: string
+          taken_at?: string | null
           thumbnail_key?: string | null
           uploaded_at?: string
           uploader_id?: string | null
@@ -595,6 +597,7 @@ export type Database = {
           media_type?: string
           size_bytes?: number
           storage_key?: string
+          taken_at?: string | null
           thumbnail_key?: string | null
           uploaded_at?: string
           uploader_id?: string | null

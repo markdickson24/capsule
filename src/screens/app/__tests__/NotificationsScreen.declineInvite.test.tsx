@@ -4,6 +4,7 @@ import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import { cache } from '../../../lib/cache';
 import { toast } from '../../../lib/toast';
+import * as sentry from '../../../lib/sentry';
 import NotificationsScreen from '../NotificationsScreen';
 
 // Regression test for: declineInvite silently no-ops under RLS, permanently
@@ -31,6 +32,8 @@ const mockUserId = 'invitee-1';
 const mockCapsuleId = 'cap-1';
 const mockMemberId = 'mem-1';
 const mockNotifId = 'notif-1';
+
+const mockDeletes: string[] = [];
 
 const mockNotifRow = {
   id: mockNotifId,
@@ -67,7 +70,7 @@ jest.mock('../../../lib/supabase', () => {
       maybeSingle: () => { single = true; return chain; },
       insert: () => chain,
       update: () => { op = 'update'; return chain; },
-      delete: () => { op = 'delete'; return chain; },
+      delete: () => { op = 'delete'; mockDeletes.push(table); return chain; },
       then: (resolve: (v: any) => void) => {
         if (table === 'capsule_members' && op === 'delete') {
           // Simulate the capsule_members_delete RLS policy: the invitee is
@@ -108,10 +111,13 @@ describe('NotificationsScreen declineInvite under RLS', () => {
   beforeEach(() => {
     cache.clear();
     toast.clear();
+    mockDeletes.length = 0;
     sessionStore.set({ user: { id: mockUserId } } as any);
   });
 
-  it('rolls back and shows an error toast when the delete matches zero rows (RLS-blocked)', async () => {
+  // Without a report, a server rule that blocks every decline goes unnoticed.
+  it('rolls back, reports and shows an error toast when the delete matches zero rows (RLS-blocked)', async () => {
+    const report = jest.spyOn(sentry, 'reportError').mockImplementation(() => {});
     await render(
       <AllProviders>
         <NotificationsScreen />
@@ -123,14 +129,41 @@ describe('NotificationsScreen declineInvite under RLS', () => {
     const declineBtn = await waitFor(() => screen.getByLabelText('Decline invite'));
     fireEvent.press(declineBtn);
 
+    // The X only asks: nothing is deleted and the card stays put.
+    await waitFor(() => screen.getByText('Decline this invite?'));
+    expect(mockDeletes).toEqual([]);
+    expect(screen.getByLabelText('Accept invite to Trip')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Decline'));
+
     // A decline that didn't actually delete anything must not be treated as
     // success: the invite card should still be there (or come back) and the
     // user should be told it failed, exactly like the existing network-error
     // branch already does.
     await waitFor(() => {
-      expect(toast.get()?.message).toBe("Couldn't decline the invite — try again.");
+      expect(toast.get()?.message).toBe("Couldn't decline the invite. Try again.");
       expect(toast.get()?.kind).toBe('error');
     });
-    expect(screen.getByText('Trip', { exact: false })).toBeTruthy();
+    expect(report).toHaveBeenCalledWith(expect.any(Error), {
+      where: 'NotificationsScreen.declineInvite',
+      extra: { capsuleId: mockCapsuleId },
+    });
+    expect(mockDeletes).toEqual(['capsule_members']);
+    expect(screen.getByLabelText('Accept invite to Trip')).toBeTruthy();
+  });
+
+  it('keeps the invite and sends no delete on Cancel', async () => {
+    await render(
+      <AllProviders>
+        <NotificationsScreen />
+      </AllProviders>,
+    );
+
+    fireEvent.press(await waitFor(() => screen.getByLabelText('Decline invite')));
+    fireEvent.press(await waitFor(() => screen.getByLabelText('Cancel')));
+
+    await waitFor(() => expect(screen.queryByText('Decline this invite?')).toBeNull());
+    expect(screen.getByLabelText('Accept invite to Trip')).toBeTruthy();
+    expect(mockDeletes).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 // Pure layout and copy rules for the Alerts tab. No react-native import —
 // asserted under Tier 0 in alertsList.test.ts.
 
+import { dayText, timeText } from './dateText';
+
 export type NotificationRow = {
   id: string;
   capsule_id: string | null;
@@ -73,13 +75,7 @@ export function alertSections<T extends { sent_at: string }>(
 
 /** The grey line under a row: a time for recent days, a date before that. */
 export function subLine(type: string, sentAt: string, nowMs: number): string {
-  const sent = new Date(sentAt);
-  const when = dayOf(sentAt, nowMs) !== 'earlier'
-    ? sent.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-    : sent.toLocaleDateString('en-US', {
-        weekday: 'short', month: 'short', day: 'numeric',
-        year: sent.getFullYear() === new Date(nowMs).getFullYear() ? undefined : 'numeric',
-      });
+  const when = dayOf(sentAt, nowMs) !== 'earlier' ? timeText(sentAt) : dayText(sentAt, nowMs);
   return type === 'unlock' ? `See what’s inside · ${when}` : when;
 }
 
@@ -100,6 +96,15 @@ export function votingClosingText(closesAt: string | null | undefined, nowMs: nu
 export function inviteSubtitle(ownerName: string | null | undefined): string {
   const first = ownerName?.trim().split(/\s+/)[0];
   return first ? `${first} invited you` : 'You were invited';
+}
+
+/** Invite rows have no actor: the capsule's owner sent them. */
+export function isFromBlocked(
+  row: { type: string; actor_id: string | null; capsules: { owner_id: string } | null },
+  blocked: ReadonlySet<string>,
+): boolean {
+  if (row.actor_id && blocked.has(row.actor_id)) return true;
+  return row.type === 'invite' && !!row.capsules && blocked.has(row.capsules.owner_id);
 }
 
 /** Each capsule once, for the cover lookup. */

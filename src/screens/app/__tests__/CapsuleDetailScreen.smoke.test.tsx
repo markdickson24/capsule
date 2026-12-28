@@ -217,8 +217,8 @@ describe('CapsuleDetailScreen (Tier 1 harness smoke test)', () => {
       expect(screen.getByLabelText('Show QR code')).toBeTruthy();
 
       await fireEvent.press(screen.getByLabelText('Add photos'));
-      await waitFor(() => expect(screen.getByText('Camera Roll')).toBeTruthy());
-      expect(screen.getByText('Open Camera')).toBeTruthy();
+      await waitFor(() => expect(screen.getByText('Camera roll')).toBeTruthy());
+      expect(screen.getByText('Open camera')).toBeTruthy();
     } finally {
       mockTableRows.media = media;
       mockTableRows.capsules = [capsule];

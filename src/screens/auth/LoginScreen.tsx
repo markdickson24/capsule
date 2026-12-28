@@ -5,11 +5,13 @@ import { AuthStackParamList } from '../../types/navigation';
 import { supabase } from '../../lib/supabase';
 import { signInWithGoogle } from '../../lib/googleAuth';
 import { signInWithApple } from '../../lib/appleAuth';
-import { mapAuthError } from '../../lib/authErrors';
+import { isEmailNotConfirmed, mapAuthError } from '../../lib/authErrors';
 import { Check } from '../../components/capsule/CapsuleIcons';
 import AppleButton from '../../components/entry/AppleButton';
+import MainButton from '../../components/MainButton';
+import Consent from '../../components/entry/Consent';
 import EntryBackdrop from '../../components/entry/EntryBackdrop';
-import EntryButton from '../../components/entry/EntryButton';
+import { GoogleG } from '../../components/entry/EntryIcons';
 import EntryField from '../../components/entry/EntryField';
 import EntrySheet, { EntrySheetHandle } from '../../components/entry/EntrySheet';
 import { animateSheet } from '../../components/entry/keyboard';
@@ -48,7 +50,7 @@ export default function LoginScreen({ navigation, route }: Props) {
   async function handleLogin() {
     setRejected(false);
     if (!email.trim() || !password.trim()) {
-      setError('Please enter your email and password.');
+      setError('Enter your email and password.');
       return;
     }
     setLoading(true);
@@ -59,12 +61,18 @@ export default function LoginScreen({ navigation, route }: Props) {
     });
     setLoading(false);
     if (err) {
+      // The email carries a code, so go where it can be typed.
+      if (isEmailNotConfirmed(err)) {
+        navigation.replace('SignUp', { confirmEmail: email.trim() });
+        return;
+      }
       setError(mapAuthError(err.message).message);
       setRejected(/invalid login credentials/i.test(err.message));
     }
   }
 
   async function handleForgot() {
+    if (resetLoading) return;
     if (!resetEmail.trim()) { setError('Enter your email address.'); return; }
     setResetLoading(true);
     setError('');
@@ -109,7 +117,6 @@ export default function LoginScreen({ navigation, route }: Props) {
       ref={sheet}
       above={<EntryBackdrop />}
       title={showForgot ? 'Forgot password?' : 'Welcome back'}
-      subtitle={showForgot ? undefined : 'Your capsules are waiting'}
       onClose={() => navigation.goBack()}
       extraBottom={sent ? 16 : 0}
     >
@@ -119,9 +126,8 @@ export default function LoginScreen({ navigation, route }: Props) {
             <Check size={18} color="#30D158" />
             <Text style={styles.sentText} maxFontSizeMultiplier={1.3}>Check your email for a reset link.</Text>
           </View>
-          <EntryButton
-            variant="dark"
-            height={52}
+          <MainButton
+            tone="secondary"
             label="Back to sign in"
             onPress={() => { animateSheet(); setShowForgot(false); setResetSent(false); setResetEmail(''); }}
             style={styles.sentBack}
@@ -135,14 +141,18 @@ export default function LoginScreen({ navigation, route }: Props) {
             onChangeText={t => { setResetEmail(t); clearError(); }}
             autoCapitalize="none"
             keyboardType="email-address"
+            textContentType="emailAddress"
+            autoComplete="email"
+            returnKeyType="send"
+            onSubmitEditing={handleForgot}
             autoFocus
           />
-          <EntryButton label="Send reset link" onPress={handleForgot} loading={resetLoading} style={styles.submit} />
+          <MainButton label="Send reset link" onPress={handleForgot} loading={resetLoading} style={styles.submit} />
           {errorText}
           <TouchableOpacity
             style={error ? styles.afterError : styles.back}
             onPress={() => { clearError(); animateSheet(); setShowForgot(false); }}
-            hitSlop={8}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
             accessibilityRole="button"
           >
             <Text style={styles.quiet} maxFontSizeMultiplier={1.3}>Back to sign in</Text>
@@ -176,9 +186,9 @@ export default function LoginScreen({ navigation, route }: Props) {
               onSubmitEditing={handleLogin}
             />
           </View>
-          <EntryButton label="Sign in" onPress={handleLogin} loading={loading} style={styles.submit} />
+          <MainButton label="Sign in" onPress={handleLogin} loading={loading} style={styles.submit} />
           {errorText}
-          <TouchableOpacity style={error ? styles.afterError : styles.forgot} onPress={openForgot} hitSlop={8} accessibilityRole="button">
+          <TouchableOpacity style={error ? styles.afterError : styles.forgot} onPress={openForgot} hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }} accessibilityRole="button">
             <Text style={styles.quiet} maxFontSizeMultiplier={1.3}>Forgot password?</Text>
           </TouchableOpacity>
 
@@ -191,9 +201,10 @@ export default function LoginScreen({ navigation, route }: Props) {
               </View>
               <View style={styles.social}>
                 <AppleButton onPress={handleApple} />
-                <EntryButton variant="google" height={52} label="Continue with Google" onPress={handleGoogle} loading={googleLoading} />
+                <MainButton tone="secondary" icon={<GoogleG size={20} />} label="Continue with Google" onPress={handleGoogle} loading={googleLoading} />
               </View>
-              <TouchableOpacity style={styles.switch} onPress={() => navigation.replace('SignUp')} hitSlop={8} accessibilityRole="button">
+              <Consent />
+              <TouchableOpacity style={styles.switch} onPress={() => navigation.replace('SignUp')} hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }} accessibilityRole="button">
                 <Text style={styles.switchText} maxFontSizeMultiplier={1.3}>No account? <Text style={styles.switchLink}>Create one</Text></Text>
               </TouchableOpacity>
             </>

@@ -16,7 +16,15 @@ const SCREEN_PADDING = 16;
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_SCALE = 1.3;
 const NOTE_LINE = 18;
-const TITLE_HINT = 'e.g. Summer Trip 2026';
+// Each fits the title's one line on a 393pt phone.
+const TITLE_HINTS: Record<CreateDraft['occasion'], string> = {
+  wedding: "e.g. Maya's wedding",
+  vacation: 'e.g. Summer in Italy',
+  party: "e.g. Leo's birthday",
+  milestone: 'e.g. Graduation day',
+  baby: "e.g. Noah's first year",
+  general: 'e.g. A great weekend',
+};
 
 export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, interactive, nodeRef }: {
   draft: CreateDraft;
@@ -54,10 +62,11 @@ export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, i
     </Text>
   );
 
+  const titleHint = TITLE_HINTS[draft.occasion];
   // Drawn here: iOS now and then lays its own placeholder out too high at this size.
   const titleText = (
-    <Text style={[styles.title, !draft.title && styles.titleEmpty]} numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE}>
-      {draft.title || TITLE_HINT}
+    <Text style={[styles.title, !draft.title && styles.titleEmpty]} numberOfLines={1} adjustsFontSizeToFit={!draft.title} maxFontSizeMultiplier={MAX_SCALE}>
+      {draft.title || titleHint}
     </Text>
   );
   const titleField = interactive ? (
@@ -76,7 +85,8 @@ export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, i
         returnKeyType="done"
         maxFontSizeMultiplier={MAX_SCALE}
         accessibilityLabel="Capsule name"
-        accessibilityHint={TITLE_HINT}
+        accessibilityHint={titleHint}
+        hitSlop={{ top: 6, bottom: 2 }}
       />
     </View>
   ) : titleText;
@@ -94,6 +104,7 @@ export default function PreviewCard({ draft, errors, onTitle, onNote, onCover, i
       multiline
       maxFontSizeMultiplier={MAX_SCALE}
       accessibilityLabel="Note for everyone, optional"
+      hitSlop={{ top: 4, bottom: 22 }}
     />
   ) : (
     <Text style={[styles.note, !draft.note && { color: noteColor }]} numberOfLines={2} maxFontSizeMultiplier={MAX_SCALE}>
@@ -196,7 +207,7 @@ function Countdown({ mode, target, muted }: { mode: CreateDraft['unlockMode']; t
   const units = heroUnits(target.toISOString(), Date.now());
   return (
     <View style={styles.countdown}>
-      <Text style={[styles.eyebrow, { color: muted }]} maxFontSizeMultiplier={1.2}>UNLOCKS IN</Text>
+      <Text style={[styles.eyebrow, { color: muted }]} maxFontSizeMultiplier={1.2}>OPENS IN</Text>
       {units.length ? (
         <View style={styles.units}>
           {units.map((u, i) => (

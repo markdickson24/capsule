@@ -19,9 +19,11 @@ import { ThemeProvider } from './src/context/ThemeContext';
 import { TourProvider } from './src/context/TourContext';
 import { ShareIntentProvider } from './src/lib/ShareIntentProvider';
 import { LoadingBrandScreen } from './src/components/LoadingBrand';
+import ConnectingScreen from './src/components/ConnectingScreen';
 import ToastHost from './src/components/ToastHost';
 import { LimitSheetHost } from './src/components/LimitSheet';
 import { JoinCapsuleConfirmHost } from './src/components/JoinCapsuleConfirm';
+import { PushPrimerHost } from './src/components/PushPrimer';
 import OpeningAnimation from './src/components/brand/OpeningAnimation';
 import { useOpeningHeld } from './src/components/brand/useOpeningHeld';
 import { openingState } from './src/lib/openingState';
@@ -42,7 +44,7 @@ const navigationTheme = {
 };
 
 function RootNavigator() {
-  const { session, loading, sessionKnown } = useAuth();
+  const { session, loading, sessionKnown, slow, retry, showSignIn } = useAuth();
   usePushNotifications(session?.user.id);
   // Configure RevenueCat once and log the user in/out as the session changes,
   // so purchases tie to the Supabase user id (and the webhook can map them).
@@ -61,14 +63,23 @@ function RootNavigator() {
   // Tells the opening animation the first real screen is decided. Signed in,
   // AppNavigator says when: it still has its initial route to pick.
   const signedIn = !!session;
+  const connecting = loading && slow;
   useEffect(() => {
-    if (loading) openingState.setReady(false);
+    if (connecting) openingState.setReady(true);
+    else if (loading) openingState.setReady(false);
     else if (!signedIn) openingState.setReady(true);
-  }, [loading, signedIn]);
+  }, [connecting, loading, signedIn]);
 
+  if (connecting) return <ConnectingScreen onRetry={retry} onSignIn={showSignIn} />;
   if (loading) return <LoadingBrandScreen />;
 
-  return session ? <AppNavigator /> : <AuthNavigator />;
+  if (!session) return <AuthNavigator />;
+  return (
+    <>
+      <AppNavigator />
+      <PushPrimerHost key={session.user.id} userId={session.user.id} />
+    </>
+  );
 }
 
 // No `linking` prop on NavigationContainer, deliberately. `useDeepLinks` owns

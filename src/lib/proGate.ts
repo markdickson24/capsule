@@ -10,8 +10,20 @@ export function proGateHit(params: {
   guestMessage: string;
   title?: string;
   ownerMessage?: string;
+  /** From unsyncedPlan(): the owner isn't offered an upgrade they may already have. */
+  plan?: 'syncing' | 'checking' | null;
 }): void {
-  if (params.currentUserIsHost) {
+  if (params.currentUserIsHost && params.plan) {
+    const syncing = params.plan === 'syncing';
+    limitSheet.show({
+      title: syncing ? 'Finishing your purchase' : 'Checking your plan',
+      message: syncing
+        ? "Capsule Pro is active, but this capsule hasn't caught up yet. It usually takes about a minute. Please try again shortly."
+        : "We couldn't confirm your plan yet. Please try again in a moment.",
+      icon: 'sparkles',
+      actions: [{ label: 'Got it', style: 'secondary', onPress: () => {} }],
+    });
+  } else if (params.currentUserIsHost) {
     limitSheet.show({
       title: params.title ?? 'Capsule Pro',
       message: params.ownerMessage ?? 'Upgrade to Capsule Pro to lift this limit.',

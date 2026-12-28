@@ -41,6 +41,8 @@ class ExpoDualCameraView: ExpoView {
   // small front bubble in the top-left corner (Snapchat-style).
   enum Layout: String { case sideBySide, pip }
   private var layout: Layout = .sideBySide
+  // What JS last asked for; held back from `layout` while recording (main thread only).
+  private var requestedLayout: Layout = .sideBySide
 
   // PiP geometry, expressed as fractions of the view's width so preview + composite stay in sync.
   private static let pipWidthRatio: CGFloat = 0.30
@@ -88,10 +90,20 @@ class ExpoDualCameraView: ExpoView {
     layer.addSublayer(backdropLayer)
     layer.addSublayer(backPreviewLayer)
     layer.addSublayer(frontPreviewLayer)
+    // Finish a recording before iOS takes the camera away, so the file is kept.
+    NotificationCenter.default.addObserver(self, selector: #selector(captureWillStop),
+                                           name: UIApplication.willResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(captureWillStop),
+                                           name: .AVCaptureSessionWasInterrupted, object: session)
     sessionQueue.async { [weak self] in self?.configureSession() }
   }
 
   deinit {
+    // The capture timeout can't settle this once self is gone; JS would wait forever.
+    pendingPromise?.reject("ERR_VIEW_GONE", "The dual camera was closed")
+    if isRecording {
+      DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false }
+    }
     sessionQueue.async { [session] in
       if session.isRunning { session.stopRunning() }
     }
@@ -106,8 +118,35 @@ class ExpoDualCameraView: ExpoView {
   }
 
   func setLayout(_ value: String) {
-    layout = Layout(rawValue: value) ?? .sideBySide
+    requestedLayout = Layout(rawValue: value) ?? .sideBySide
+    applyRequestedLayout()
+  }
+
+  /// No-op while recording, so the picture doesn't change mid-video.
+  private func applyRequestedLayout() {
+    recordingLock.lock()
+    let recording = isRecording
+    recordingLock.unlock()
+    guard !recording else { return }
+    layout = requestedLayout
     DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() }
+  }
+
+  // MARK: - Interruptions
+
+  @objc private func captureWillStop() {
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { [weak self] in self?.captureWillStop() }
+      return
+    }
+    // Keeps the app alive long enough to write the file.
+    let task = BackgroundTask()
+    task.begin()
+    // No isRecording check: a start may be queued ahead of us, and FIFO order catches it.
+    sessionQueue.async { [weak self] in
+      guard let self = self else { task.end(); return }
+      self.finalizeRecording { task.end() }
+    }
   }
 
   // MARK: - Layout
@@ -331,7 +370,10 @@ class ExpoDualCameraView: ExpoView {
 
   func capturePhoto(_ promise: Promise) {
     sessionQueue.async { [weak self] in
-      guard let self = self else { return }
+      guard let self = self else {
+        promise.reject("ERR_VIEW_GONE", "The dual camera was closed")
+        return
+      }
       guard self.configured else {
         promise.reject("ERR_NOT_READY", "Dual camera session is not running")
         return
@@ -647,7 +689,10 @@ class ExpoDualCameraView: ExpoView {
       recordingLock.unlock()
       return
     }
-    liveAdaptor.append(pb, withPresentationTime: pts)
+    if !liveAdaptor.append(pb, withPresentationTime: pts) {
+      // Writer failed. Queued under the lock, so ahead of any later start: can't end a newer recording.
+      sessionQueue.async { [weak self] in self?.finalizeRecording() }
+    }
     recordingLock.unlock()
   }
 
@@ -695,7 +740,10 @@ class ExpoDualCameraView: ExpoView {
       recordingLock.unlock()
       return
     }
-    audioIn.append(sampleBuffer)
+    if !audioIn.append(sampleBuffer) {
+      // Writer failed. Queued under the lock, so ahead of any later start: can't end a newer recording.
+      sessionQueue.async { [weak self] in self?.finalizeRecording() }
+    }
     recordingLock.unlock()
   }
 
@@ -768,6 +816,8 @@ class ExpoDualCameraView: ExpoView {
         self.isRecording = true
         self.recordingLock.unlock()
 
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
+
         let timer = DispatchWorkItem { [weak self] in self?.finalizeRecording() }
         self.recordingMaxTimer = timer
         self.sessionQueue.asyncAfter(deadline: .now() + maxDuration, execute: timer)
@@ -782,9 +832,13 @@ class ExpoDualCameraView: ExpoView {
     sessionQueue.async { [weak self] in self?.finalizeRecording() }
   }
 
-  private func finalizeRecording() {
+  private func finalizeRecording(completion: (() -> Void)? = nil) {
     recordingLock.lock()
-    guard isRecording else { recordingLock.unlock(); return }
+    guard isRecording else {
+      recordingLock.unlock()
+      completion?()
+      return
+    }
     isRecording = false
     recordingMaxTimer?.cancel()
     recordingMaxTimer = nil
@@ -819,8 +873,14 @@ class ExpoDualCameraView: ExpoView {
     audioIn?.markAsFinished()
     recordingLock.unlock()
 
+    DispatchQueue.main.async { [weak self] in
+      UIApplication.shared.isIdleTimerDisabled = false
+      self?.applyRequestedLayout()
+    }
+
     guard let writer = writer else {
       promise?.reject("ERR_RECORDING", "Recording failed: no active writer")
+      completion?()
       return
     }
 
@@ -842,7 +902,30 @@ class ExpoDualCameraView: ExpoView {
           ?? "writer finished with status \(writer.status.rawValue) and no error"
         promise?.reject("ERR_RECORDING", "Recording failed: \(detail)")
       }
+      completion?()
     }
+  }
+}
+
+/// One UIKit background task, ended exactly once. `id` is only touched on main.
+private final class BackgroundTask {
+  private var id: UIBackgroundTaskIdentifier = .invalid
+
+  /// Call on main.
+  func begin() {
+    // The expiration handler runs on main and must end the task before returning.
+    id = UIApplication.shared.beginBackgroundTask { self.endNow() }
+  }
+
+  /// Safe from any thread.
+  func end() {
+    DispatchQueue.main.async { self.endNow() }
+  }
+
+  private func endNow() {
+    guard id != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(id)
+    id = .invalid
   }
 }
 

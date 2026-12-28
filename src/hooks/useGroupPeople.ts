@@ -25,7 +25,7 @@ export function useGroupPeople(groupId: string, source: GroupMemberProfile[] | n
     const { error } = await addGroupMember(groupId, user.id);
     if (error) {
       setMembers(prev => prev.filter(m => m.user_id !== user.id));
-      toast.error("Couldn't add that member — try again.");
+      toast.error("Couldn't add that person. Try again.");
       return;
     }
     invalidate();
@@ -37,7 +37,7 @@ export function useGroupPeople(groupId: string, source: GroupMemberProfile[] | n
     const { error } = await removeGroupMember(groupId, userId);
     if (error) {
       if (removed) setMembers(prev => prev.some(m => m.user_id === userId) ? prev : [...prev, removed]);
-      toast.error("Couldn't remove that member — try again.");
+      toast.error("Couldn't remove that person. Try again.");
       return;
     }
     invalidate();

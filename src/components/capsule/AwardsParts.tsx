@@ -1,34 +1,20 @@
 import React from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
-import { icon } from '../home/HomeIcons';
-import PressableScale from '../PressableScale';
-import LoadingBrand from '../LoadingBrand';
-import { transformAvatarUrl } from '../../lib/avatarUrl';
-import { colorFor } from '../home/AvatarStack';
+import PersonAvatar from '../profile/PersonAvatar';
 import { Trophy } from './CapsuleIcons';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import type { AwardsMember, AwardsPhoto } from './AwardsSheet';
-
-/** icon/play from the awards frames; not in CapsuleIcons. */
-export const Play = icon(13, 1.08333, ['M3.25 1.625L10.8333 6.5L3.25 11.375V1.625Z']);
 
 export function Avatar({ member, size, fontSize, style }: {
   member: AwardsMember | null; size: number; fontSize: number; style?: StyleProp<ViewStyle>;
 }) {
-  const uri = member && transformAvatarUrl(member.avatarUrl, size);
+  if (member) {
+    return <PersonAvatar id={member.id} name={member.name} url={member.avatarUrl} size={size} fontSize={fontSize} style={style} />;
+  }
   return (
-    <View style={[
-      styles.center,
-      { width: size, height: size, borderRadius: size / 2, backgroundColor: member ? colorFor(member.id) : '#2A2A2A' },
-      style,
-    ]}>
-      {uri ? (
-        <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" />
-      ) : (
-        <Text style={{ color: '#FFFFFF', fontSize, fontWeight: '700' }} maxFontSizeMultiplier={1}>
-          {(member?.name || '?').slice(0, 1).toUpperCase()}
-        </Text>
-      )}
+    <View style={[styles.center, { width: size, height: size, borderRadius: size / 2, backgroundColor: '#2A2A2A' }, style]}>
+      <Text style={{ color: '#FFFFFF', fontSize, fontWeight: '700' }} maxFontSizeMultiplier={1}>?</Text>
     </View>
   );
 }
@@ -62,36 +48,12 @@ export function TrophyCircle({ size = 56, iconSize = 24, color = '#FFFFFF' }: { 
   );
 }
 
-/** The sheet's full-width 52pt button. */
-export function BigButton({ label, onPress, disabled, loading, dark, icon: leading }: {
-  label: string; onPress: () => void; disabled?: boolean; loading?: boolean; dark?: boolean; icon?: React.ReactNode;
-}) {
-  const color = dark ? '#FFFFFF' : '#0A0A0A';
-  return (
-    <PressableScale
-      style={[styles.big, { backgroundColor: dark ? '#2A2A2A' : '#FFFFFF' }, disabled && styles.disabled]}
-      onPress={onPress}
-      disabled={disabled || loading}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
-    >
-      {loading ? <LoadingBrand size="small" color={color} /> : (
-        <>
-          {leading}
-          <Text style={[styles.bigText, { color }]} maxFontSizeMultiplier={1.3}>{label}</Text>
-        </>
-      )}
-    </PressableScale>
-  );
-}
-
 export function Empty({ lead, title, body }: { lead?: React.ReactNode; title: string; body?: string }) {
   return (
     <View style={styles.empty}>
       {lead ?? <TrophyCircle size={88} iconSize={38} />}
       <Text style={styles.emptyTitle} maxFontSizeMultiplier={1.3}>{title}</Text>
-      {body ? <Text style={styles.emptyBody}>{body}</Text> : null}
+      {body ? <Text style={styles.emptyBody} maxFontSizeMultiplier={MAX_FONT_SCALE}>{body}</Text> : null}
     </View>
   );
 }
@@ -100,9 +62,6 @@ export const Divider = () => <View style={styles.divider} />;
 
 export const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  big: { height: 52, borderRadius: 26, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  bigText: { fontSize: 17, fontWeight: '700' },
-  disabled: { opacity: 0.5 },
   empty: { alignItems: 'center', gap: 14, paddingTop: 36, paddingBottom: 44 },
   emptyTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', textAlign: 'center' },
   emptyBody: { color: '#888888', fontSize: 14, fontWeight: '500', textAlign: 'center' },

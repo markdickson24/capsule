@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { View, Text, StyleSheet } from 'react-native';
+import MainButton from './MainButton';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../lib/uiTokens';
 
 type Props = {
   onRetry: () => void;
@@ -12,17 +13,10 @@ type Props = {
 // long (see useLoadingTimeout). Renders inline within the existing screen
 // layout — not a modal/popup — so no card surface or backdrop.
 export default function RetryPrompt({ onRetry, message = 'Taking longer than expected', compact = false }: Props) {
-  const { accentColor } = useTheme();
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
-      <Text style={[styles.message, compact && styles.messageCompact]}>{message}</Text>
-      <TouchableOpacity
-        style={[styles.button, compact && styles.buttonCompact]}
-        onPress={onRetry}
-        activeOpacity={0.7}
-      >
-        <Text style={[styles.buttonText, compact && styles.buttonTextCompact, { color: accentColor }]}>Retry</Text>
-      </TouchableOpacity>
+      <Text style={[styles.message, compact && styles.messageCompact]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text>
+      <MainButton label="Try again" onPress={onRetry} style={[styles.button, compact && styles.buttonCompact]} />
     </View>
   );
 }
@@ -44,28 +38,13 @@ const styles = StyleSheet.create({
   message: {
     fontSize: 15,
     lineHeight: 21,
-    color: '#888888',
+    color: TEXT_GREY,
     textAlign: 'center',
   },
   messageCompact: {
     fontSize: 13,
     lineHeight: 18,
   },
-  button: {
-    backgroundColor: '#2A2A2A',
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-  },
-  buttonCompact: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-  },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  buttonTextCompact: {
-    fontSize: 14,
-  },
+  button: { alignSelf: 'center', paddingHorizontal: 32 },
+  buttonCompact: { minHeight: 44, paddingHorizontal: 20 },
 });

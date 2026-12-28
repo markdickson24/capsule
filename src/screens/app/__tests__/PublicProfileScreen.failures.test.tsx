@@ -10,6 +10,9 @@ import PublicProfileScreen from '../PublicProfileScreen';
 // a failed friend request flipped the button back without a word.
 
 const mockInserts: string[] = [];
+let mockInsertCode = '500';
+// The friendship row that appears once an insert hits it.
+let mockPairRow: object | null = null;
 
 jest.mock('../../../lib/supabase', () => {
   function mockBuilder(table: string) {
@@ -25,8 +28,9 @@ jest.mock('../../../lib/supabase', () => {
       maybeSingle: () => { single = true; return chain; },
       insert: () => { op = 'insert'; mockInserts.push(table); return chain; },
       then: (resolve: (v: any) => void) => {
-        if (op === 'insert') return resolve({ error: { code: '500', message: 'nope' } });
+        if (op === 'insert') return resolve({ error: { code: mockInsertCode, message: 'nope' } });
         if (table === 'users') return resolve({ data: { id: 'them', display_name: 'Jordan Lee', bio: null, avatar_url: null }, error: null });
+        if (table === 'friendships' && mockInserts.length) return resolve({ data: mockPairRow, error: null });
         resolve({ data: single ? null : [], error: null });
       },
     };
@@ -48,6 +52,8 @@ async function open() {
 describe('PublicProfileScreen failures', () => {
   beforeEach(() => {
     mockInserts.length = 0;
+    mockInsertCode = '500';
+    mockPairRow = null;
     toast.clear();
     blockStore.clear();
     sessionStore.set({ user: { id: 'me' } } as any);
@@ -60,7 +66,7 @@ describe('PublicProfileScreen failures', () => {
     await waitFor(() => screen.getByText('Block this user?'), { timeout: 3000 });
     await fireEvent.press(screen.getByText('Block', { exact: true }));
 
-    await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t block them — try again.'));
+    await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t block them. Try again.'));
     expect(toast.get()?.kind).toBe('error');
     expect(screen.getByLabelText('Add friend')).toBeTruthy();
     expect(screen.getByLabelText('Invite to capsule')).toBeTruthy();
@@ -74,5 +80,14 @@ describe('PublicProfileScreen failures', () => {
 
     await fireEvent.press(screen.getByLabelText('Try again'));
     await waitFor(() => expect(mockInserts).toEqual(['friendships', 'friendships']));
+  });
+
+  it('both tapped Add friend: shows their request instead of "Requested"', async () => {
+    mockInsertCode = '23505';
+    mockPairRow = { requester_id: 'them', addressee_id: 'me', status: 'pending' };
+    await open();
+    await fireEvent.press(screen.getByLabelText('Add friend'));
+    await waitFor(() => screen.getByText('Wants to be friends'));
+    expect(screen.queryByLabelText('Cancel friend request')).toBeNull();
   });
 });

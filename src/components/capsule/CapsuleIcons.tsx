@@ -1,4 +1,6 @@
-import { icon } from '../home/HomeIcons';
+import React from 'react';
+import Svg, { Path } from 'react-native-svg';
+import { icon, type IconProps } from '../home/HomeIcons';
 
 // Path data exported verbatim from the capsule redesign's Figma icon components (24pt grid, 2pt stroke).
 export const ChevronLeft = icon(24, 2, ['M15 18L9 12L15 6']);
@@ -76,9 +78,21 @@ export const Phone = icon(24, 2, [
   'M7 2H17C18.1046 2 19 2.89543 19 4V20C19 21.1046 18.1046 22 17 22H7C5.89543 22 5 21.1046 5 20V4C5 2.89543 5.89543 2 7 2Z',
   'M12 18H12.01',
 ]);
+export const MapPin = icon(24, 1.5, [
+  'M20 10C20 16 12 22 12 22C12 22 4 16 4 10C4 5.58172 7.58172 2 12 2C16.4183 2 20 5.58172 20 10Z',
+  'M15 10C15 11.6569 13.6569 13 12 13C10.3431 13 9 11.6569 9 10C9 8.34315 10.3431 7 12 7C13.6569 7 15 8.34315 15 10Z',
+]);
 /** Not Figma components: drawn as simple strokes in the approved sheets (rows D and E). */
 export const Close = icon(24, 2.4, ['M6 6l12 12M18 6L6 18']);
 export const Check = icon(24, 2.4, ['M5 12.5l4.5 4.5L19 7.5']);
 export const ArrowUp = icon(24, 2.4, ['M12 19V5M6 11l6-6 6 6']);
 export const PlusIcon = icon(24, 2.4, ['M12 5v14M5 12h14']);
 export const Sparkle = icon(24, 2, ['M11 3l2.2 5.8L19 11l-5.8 2.2L11 19l-2.2-5.8L3 11l5.8-2.2z', 'M19 17v4M17 19h4']);
+/** Filled, unlike the rest: icon() only strokes. */
+export function Play({ size = 18, color = '#FFFFFF' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 18 18">
+      <Path d="M5.25 3.375L14.25 9L5.25 14.625V3.375Z" fill={color} />
+    </Svg>
+  );
+}

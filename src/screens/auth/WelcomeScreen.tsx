@@ -12,9 +12,12 @@ import { SAMPLE_TITLE, sampleCountdown, sampleOpensLine } from '../../lib/entryS
 import { useNow } from '../../components/home/useNow';
 import { LockIcon } from '../../components/OutlineIcons';
 import { Close } from '../../components/capsule/CapsuleIcons';
+import { hitSlopFor } from '../../lib/uiTokens';
 import { CapsuleWordmark } from '../../components/brand/Logo';
+import MainButton from '../../components/MainButton';
 import AppleButton from '../../components/entry/AppleButton';
-import EntryButton from '../../components/entry/EntryButton';
+import { GoogleG } from '../../components/entry/EntryIcons';
+import Consent from '../../components/entry/Consent';
 import { ENTRY_FOCUS, ENTRY_PHOTO } from '../../components/entry/entryPhoto';
 
 type Props = {
@@ -78,7 +81,7 @@ export default function WelcomeScreen({ navigation }: Props) {
         <View style={[styles.banner, { top: insets.top + 4 }]}>
           <LockIcon size={16} color="#FFB020" />
           <Text style={styles.bannerText} maxFontSizeMultiplier={1.3}>Your session expired. Please sign in again.</Text>
-          <TouchableOpacity style={styles.dismiss} onPress={() => setExpired(false)} accessibilityRole="button" accessibilityLabel="Dismiss">
+          <TouchableOpacity style={styles.dismiss} onPress={() => setExpired(false)} hitSlop={hitSlopFor(36)} accessibilityRole="button" accessibilityLabel="Dismiss">
             <Close size={16} color="#FFD18A" />
           </TouchableOpacity>
         </View>
@@ -107,13 +110,9 @@ export default function WelcomeScreen({ navigation }: Props) {
         {/* No room for the tiles on a short screen. */}
         {height >= 740 && (
           <View style={styles.tiles} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {([null, null, '10%', '75%'] as const).map((crop, i) => (
+            {[0, 1, 2, 3].map(i => (
               <View key={i} style={styles.tile}>
-                {crop ? (
-                  <Image source={ENTRY_PHOTO} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={{ left: '50%', top: crop }} />
-                ) : (
-                  <LockIcon size={22} color="#888888" />
-                )}
+                <LockIcon size={22} color="#888888" />
               </View>
             ))}
           </View>
@@ -127,11 +126,12 @@ export default function WelcomeScreen({ navigation }: Props) {
 
         <View style={styles.actions}>
           <AppleButton onPress={handleApple} />
-          <EntryButton variant="google" height={52} label="Continue with Google" onPress={handleGoogle} loading={googleLoading} />
+          <MainButton tone="secondary" icon={<GoogleG size={20} />} label="Continue with Google" onPress={handleGoogle} loading={googleLoading} />
           <View style={styles.row}>
-            <EntryButton height={52} label="Create account" onPress={() => navigation.navigate('SignUp')} style={styles.half} />
-            <EntryButton height={52} variant="dark" label="Sign in" onPress={() => navigation.navigate('Login')} style={[styles.half, styles.signIn]} />
+            <MainButton label="Create account" onPress={() => navigation.navigate('SignUp')} style={styles.half} />
+            <MainButton tone="secondary" label="Sign in" onPress={() => navigation.navigate('Login')} style={styles.half} />
           </View>
+          <Consent />
         </View>
       </View>
     </View>
@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   opens: { marginTop: 12, fontSize: 14, fontWeight: '500', color: '#C8C8C8' },
   tiles: { marginTop: 15, flexDirection: 'row', gap: 8 },
   tile: {
-    flex: 1, aspectRatio: 1, borderRadius: 14, overflow: 'hidden', backgroundColor: '#1A1A1A',
+    flex: 1, aspectRatio: 1, borderRadius: 14, backgroundColor: '#1A1A1A',
     alignItems: 'center', justifyContent: 'center',
   },
   gap: { height: 24 },
@@ -171,5 +171,4 @@ const styles = StyleSheet.create({
   // 14 above this row, 10 between the buttons above it.
   row: { marginTop: 4, flexDirection: 'row', gap: 9 },
   half: { flex: 1 },
-  signIn: { backgroundColor: '#1A1A1A' },
 });

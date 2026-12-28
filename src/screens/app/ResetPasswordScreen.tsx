@@ -7,8 +7,8 @@ import { mapAuthError } from '../../lib/authErrors';
 import { useTheme } from '../../context/ThemeContext';
 import PasswordRequirements, { isPasswordValid } from '../../components/PasswordRequirements';
 import { Check } from '../../components/capsule/CapsuleIcons';
+import MainButton from '../../components/MainButton';
 import EntryBackdrop from '../../components/entry/EntryBackdrop';
-import EntryButton from '../../components/entry/EntryButton';
 import EntryField from '../../components/entry/EntryField';
 import EntrySheet from '../../components/entry/EntrySheet';
 import { animateSheet } from '../../components/entry/keyboard';
@@ -19,7 +19,7 @@ const TOO_SHORT = 'Password must be at least 8 characters.';
 const MISMATCH = 'Passwords do not match.';
 
 export default function ResetPasswordScreen({ navigation }: Props) {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -60,10 +60,8 @@ export default function ResetPasswordScreen({ navigation }: Props) {
       {done ? (
         <View key="done">
           <Text style={styles.allSet} maxFontSizeMultiplier={1.3}>You’re all set. Go ahead and use the app.</Text>
-          <EntryButton
+          <MainButton
             label="Continue"
-            color={accentColor}
-            textColor={onAccentColor}
             onPress={() => navigation.replace('Tabs', undefined)}
             style={styles.continue}
           />
@@ -108,10 +106,8 @@ export default function ResetPasswordScreen({ navigation }: Props) {
             />
           </View>
           {error ? <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text> : null}
-          <EntryButton
+          <MainButton
             label="Update password"
-            color={accentColor}
-            textColor={onAccentColor}
             onPress={handleReset}
             loading={loading}
             style={styles.submit}

@@ -18,6 +18,8 @@ let mockJoins: string[] = [];
 /** Previews held back until the test releases them, by code. */
 let mockHeld: Record<string, () => void> = {};
 let mockHold = false;
+/** Preview lookups that fail before one gets through. */
+let mockFailures = 0;
 jest.mock('../../lib/supabase', () => ({
   supabase: {
     rpc: (name: string, args: any) => {
@@ -28,6 +30,10 @@ jest.mock('../../lib/supabase', () => ({
       if (name === 'capsule_join_preview') {
         return Promise.resolve({ data: [{ id: 'cap-1', title: 'Beach trip', owner_name: 'Maya', member_count: 1 }], error: null });
       }
+      if (mockFailures > 0) {
+        mockFailures--;
+        return Promise.resolve({ data: null, error: { message: 'TypeError: Network request failed' } });
+      }
       const answer = { data: mockPreview ? [{ ...mockPreview, name: args.p_code === 'slow' ? 'Old Hall' : mockPreview.name }] : [], error: null };
       if (!mockHold) return Promise.resolve(answer);
       return new Promise(resolve => { mockHeld[args.p_code] = () => resolve(answer); });
@@ -37,7 +43,7 @@ jest.mock('../../lib/supabase', () => ({
 }));
 
 const navigate = (navigationRef as any).navigate as jest.Mock;
-const join = () => screen.queryByRole('button', { name: 'Join' });
+const join = () => screen.queryByRole('button', { name: 'Join group' });
 
 async function open(row: Partial<typeof mockRow> = {}, code = 'owen') {
   mockPreview = { ...mockRow, ...row };
@@ -50,6 +56,7 @@ beforeEach(() => {
   mockJoins = [];
   mockHeld = {};
   mockHold = false;
+  mockFailures = 0;
   navigate.mockClear();
   sessionStore.set({ user: { id: 'me' } } as any);
 });
@@ -103,6 +110,41 @@ describe('join group sheet', () => {
     await render(<JoinCapsuleConfirmHost />, { wrapper: AllProviders });
     await act(async () => { await joinGroupConfirm.request('nope'); });
     expect(screen.getByText('This invite doesn’t work')).toBeTruthy();
+  });
+
+  it('says it is the connection, and Try again shows the group without joining', async () => {
+    mockFailures = 1;
+    await open();
+    expect(screen.getByText('Couldn’t load this invite')).toBeTruthy();
+    expect(screen.getByText('Close')).toBeTruthy();
+    mockHold = true;
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Try again' })); });
+    // Up the whole time, on the skeleton: the scanner must not think it was closed.
+    expect(joinGroupConfirm.get()).toMatchObject({ visible: true, code: 'owen' });
+    expect(screen.getByLabelText('Looking up group…')).toBeTruthy();
+    await act(async () => { mockHeld.owen(); });
+    expect(screen.getByText('Join Owen Hall?')).toBeTruthy();
+    expect(mockJoins).toHaveLength(0);
+  });
+
+  it('keeps the caller’s onOpen across a retry', async () => {
+    mockFailures = 1;
+    mockPreview = { ...mockRow };
+    const onOpen = jest.fn();
+    await render(<JoinCapsuleConfirmHost />, { wrapper: AllProviders });
+    await act(async () => { await joinGroupConfirm.request('owen', onOpen); });
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { fireEvent.press(join()!); });
+    expect(onOpen).toHaveBeenCalledWith('g-1');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('offers no retry when no group has the code', async () => {
+    mockPreview = null;
+    await render(<JoinCapsuleConfirmHost />, { wrapper: AllProviders });
+    await act(async () => { await joinGroupConfirm.request('nope'); });
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByText('Close')).toBeTruthy();
   });
 
   it('does not join once signed out', async () => {

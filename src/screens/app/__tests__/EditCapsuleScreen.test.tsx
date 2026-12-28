@@ -36,7 +36,13 @@ jest.mock('../../../lib/supabase', () => ({
   },
 }));
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() };
+let mockGuard: { prevent: boolean; ask: (e: { data: { action: any } }) => void };
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  usePreventRemove: (prevent: boolean, ask: any) => { mockGuard = { prevent, ask }; },
+}));
+
+const navigation = { goBack: jest.fn(), navigate: jest.fn(), dispatch: jest.fn() };
 
 async function open(userId = 'owner') {
   sessionStore.set({ user: { id: userId } } as any);
@@ -92,21 +98,77 @@ describe('EditCapsuleScreen', () => {
     await open();
     await loaded();
     await press(/Change date/);
-    expect(screen.getByText('This moves the countdown for both of you.')).toBeTruthy();
+    expect(screen.queryByText(/This moves the countdown/)).toBeNull();
     await press(/^Tomorrow,/);
+    expect(screen.getByText('This moves the countdown for both of you.')).toBeTruthy();
     // The scrim and the X are both "Close".
     await act(async () => { await fireEvent.press(screen.getAllByLabelText('Close')[1]); });
     expect(saveDisabled()).toBe(true);
 
     await press(/Change date/);
     await press(/^Tomorrow,/);
-    await press(/^Set /);
+    await press(/^Opens \w{3}, .* [AP]M$/);
     expect(saveDisabled()).toBe(false);
     await press('Save changes');
     const saved = new Date(mockUpdate.mock.calls[0][0].unlock_at);
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     expect(saved.toDateString()).toBe(tomorrow.toDateString());
+  });
+
+  it('asks before dropping changes, and only then', async () => {
+    await open();
+    await loaded();
+    expect(mockGuard.prevent).toBe(false);
+    await rename('Cabin');
+    expect(mockGuard.prevent).toBe(true);
+    const action = { type: 'GO_BACK' };
+    await act(async () => { mockGuard.ask({ data: { action } }); });
+    expect(screen.getByText('Discard changes?')).toBeTruthy();
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+    await act(async () => { await fireEvent.press(screen.getByText('Discard')); });
+    expect(navigation.dispatch).toHaveBeenCalledWith(action);
+  });
+
+  it('lets a saved capsule go without asking', async () => {
+    await open();
+    await loaded();
+    await rename('Cabin');
+    await press('Save changes');
+    expect(mockGuard.prevent).toBe(false);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask about a capsule that has already opened', async () => {
+    mockSaved = { error: null, count: 0 };
+    await open();
+    await loaded();
+    await rename('Cabin');
+    await press('Save changes');
+    expect(mockGuard.prevent).toBe(false);
+  });
+
+  it('comes back to More options after a date picked from it', async () => {
+    await open();
+    await loaded();
+    await act(async () => { await fireEvent.press(screen.getByText('More options')); });
+    await press(/^Uploads close,/);
+    await waitFor(() => expect(screen.getByText('When do uploads close?')).toBeTruthy());
+    await press(/^Tomorrow,/);
+    await press(/^Uploads close \w{3}, /);
+    await waitFor(() => expect(screen.getByLabelText(/^Uploads close, \w/)).toBeTruthy());
+    expect(screen.queryByLabelText('Uploads close, When it opens')).toBeNull();
+    expect(saveDisabled()).toBe(false);
+  });
+
+  it('renames a capsule whose date has passed without asking for a new one', async () => {
+    mockLoad = { data: { ...mockRow, unlock_mode: 'both', unlock_at: '2020-06-01T16:00:00.000Z' }, error: null };
+    await open();
+    await loaded();
+    await rename('Cabin');
+    await press('Save changes');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Cabin', unlock_at: '2020-06-01T16:00:00.000Z' }), { count: 'exact' });
   });
 
   it('rejects an empty name without saving', async () => {
@@ -153,7 +215,7 @@ describe('EditCapsuleScreen', () => {
     await waitFor(() => expect(screen.getByText('Couldn’t load this capsule')).toBeTruthy());
     expect(navigation.goBack).not.toHaveBeenCalled();
     mockLoad = { data: mockRow, error: null };
-    await act(async () => { await fireEvent.press(screen.getByText('Retry')); });
+    await act(async () => { await fireEvent.press(screen.getByText('Try again')); });
     await loaded();
   });
 });

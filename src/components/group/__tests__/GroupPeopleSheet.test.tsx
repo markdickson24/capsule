@@ -41,7 +41,7 @@ it('asks before removing, and puts the person back when it fails', async () => {
 
   await act(async () => { await fireEvent.press(screen.getByLabelText('Remove')); });
   expect(mockDelete).toHaveBeenCalled();
-  expect(error).toHaveBeenCalledWith("Couldn't remove that member — try again.");
+  expect(error).toHaveBeenCalledWith("Couldn't remove that person. Try again.");
   expect(screen.getByText('Sam Okafor')).toBeTruthy();
   expect(screen.getByText('People · 2')).toBeTruthy();
 });

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import CapsuleCover from '../CapsuleCover';
 import PersonAvatar from '../profile/PersonAvatar';
 import PressableScale from '../PressableScale';
+import MainButton from '../MainButton';
 import { AlertCircle } from '../PeopleIcons';
 import { fetchJoinCover } from '../../lib/joinCapsule';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { CARD, GRADIENT_SHADE, JoinPreview, memberLine, openingLine, PHOTO_FADE } from '../../lib/joinPreview';
 
 const FADE_COLORS = PHOTO_FADE.alphas.map(a => `rgba(0,0,0,${a})`) as [string, string, ...string[]];
@@ -36,7 +38,7 @@ export default function JoinCard({ preview }: { preview: JoinPreview }) {
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.shade]} />
       )}
-      <Text style={styles.eyebrow} {...scale}>{member ? 'Already a member' : 'You’ve been invited to join'}</Text>
+      <Text style={styles.eyebrow} {...scale}>{member ? 'You’re already in' : 'You’ve been invited to join'}</Text>
       <Text style={styles.title} numberOfLines={2} {...scale}>{preview.title}</Text>
       {opening ? <Text style={styles.opening} {...scale}>{opening}</Text> : null}
       {member ? (
@@ -57,7 +59,7 @@ export function JoinError({ message }: { message: string }) {
   return (
     <View style={styles.error} accessibilityLiveRegion="polite">
       <AlertCircle size={18} color="#FF3B30" />
-      <Text style={styles.errorText}>{message}</Text>
+      <Text style={styles.errorText} maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text>
     </View>
   );
 }
@@ -76,7 +78,7 @@ export function JoinButtons({ member, joining, full, onAccept, onOpen, onDismiss
   return (
     <View style={styles.buttons}>
       <JoinPill
-        label={member ? 'Open capsule' : 'Accept invite'}
+        label={member ? 'Open capsule' : 'Join capsule'}
         onPress={member ? onOpen : onAccept}
         busy={joining}
         disabled={off}
@@ -89,7 +91,7 @@ export function JoinButtons({ member, joining, full, onAccept, onOpen, onDismiss
         accessibilityRole="button"
         accessibilityState={{ disabled: joining }}
       >
-        <Text style={styles.textButtonLabel}>{member ? 'Done' : 'Cancel'}</Text>
+        <Text style={styles.textButtonLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>{member ? 'Done' : 'Not now'}</Text>
       </PressableScale>
     </View>
   );
@@ -103,16 +105,8 @@ export function JoinPill({ label, onPress, busy = false, disabled = false, dim =
   dim?: boolean;
 }) {
   return (
-    <PressableScale
-      style={[styles.pill, dim && styles.dim]}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled, busy }}
-    >
-      {busy ? <ActivityIndicator color="#0A0A0A" /> : <Text style={styles.pillLabel}>{label}</Text>}
-    </PressableScale>
+    // The style's opacity wins over MainButton's: only `dim` dims.
+    <MainButton label={label} onPress={onPress} loading={busy} disabled={disabled} style={dim ? styles.dim : styles.solid} />
   );
 }
 
@@ -132,9 +126,8 @@ const styles = StyleSheet.create({
   error: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 16, paddingHorizontal: 4 },
   errorText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: '#FF3B30' },
   buttons: { marginTop: 12, gap: 6 },
-  pill: { height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.4 },
-  pillLabel: { fontSize: 17, fontWeight: '700', color: '#0A0A0A' },
+  solid: { opacity: 1 },
   textButton: { height: 48, alignItems: 'center', justifyContent: 'center' },
   textButtonLabel: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
 });

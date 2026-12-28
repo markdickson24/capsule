@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, Platform, Animated, Share } from 'react-native';
+import { inviteText } from '../../lib/inviteText';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -9,7 +10,7 @@ import { supabase, getFreshSession } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList } from '../../types/navigation';
 import { MOMENTS, GENERAL_MOMENT, Moment } from '../../lib/onboardingMoments';
-import { displayTitle, momentAfterTyping } from '../../lib/onboardingFlow';
+import { displayTitle, momentAfterTyping, prefillName } from '../../lib/onboardingFlow';
 import { pickDefaults } from '../../lib/awardPool';
 import { cache } from '../../lib/cache';
 import { haptics } from '../../lib/haptics';
@@ -37,19 +38,6 @@ type Step = 1 | 2 | 3 | 4;
 // check this to know the native prompt is still unspent.
 const NOTIF_REPRIME_PREFIX = 'cap_notif_reprime:';
 
-function formatCountdown(d: Date): string {
-  const ms = d.getTime() - Date.now();
-  if (ms <= 0) return 'any moment now';
-  const mins = Math.floor(ms / 60_000);
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-  if (days >= 2) return `in ${days} days`;
-  if (days === 1) return 'in 1 day';
-  if (hours >= 2) return `in ${hours} hours`;
-  if (hours === 1) return 'in 1 hour';
-  return `in ${Math.max(1, mins)} minute${mins === 1 ? '' : 's'}`;
-}
-
 export default function OnboardingScreen({ navigation }: Props) {
   const [step, setStep] = useState<Step>(1);
   const [saving, setSaving] = useState(false);
@@ -76,7 +64,7 @@ export default function OnboardingScreen({ navigation }: Props) {
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => {
-        const fetchedName = data?.display_name;
+        const fetchedName = prefillName(data?.display_name, session.user.email);
         if (fetchedName) {
           setDisplayName(prev => prev || fetchedName);
         }
@@ -224,7 +212,7 @@ export default function OnboardingScreen({ navigation }: Props) {
     try {
       return await uploadAvatar(avatarUri);
     } catch {
-      toast.error("Couldn't upload your photo — add it later from Profile.");
+      toast.error("Couldn't upload your photo. Add it later from Profile.");
       return null;
     }
   }
@@ -248,7 +236,7 @@ export default function OnboardingScreen({ navigation }: Props) {
       .eq('id', userId);
 
     if (updateError) {
-      setError('Could not save your profile. Please try again.');
+      setError("Couldn't save your profile. Try again.");
       return false;
     }
     sessionStore.markOnboarded(userId);
@@ -261,7 +249,7 @@ export default function OnboardingScreen({ navigation }: Props) {
 
   // ── Step transitions ──────────────────────────────────────────────────────
   function goStep2() {
-    if (!displayName.trim()) { setError('Please enter a display name.'); return; }
+    if (!displayName.trim()) { setError('Enter a display name.'); return; }
     if (displayName.trim().length > 30) { setError('Display name must be 30 characters or less.'); return; }
     setError('');
     transitionToStep(2);
@@ -321,8 +309,8 @@ export default function OnboardingScreen({ navigation }: Props) {
     setError('');
     const finalTitle = title.trim() || moment.titleSeed;
     if (finalTitle.length > 100) { setError('Name must be 100 characters or less.'); return; }
-    if (!unlockDate) { setError('Pick a date for the unlock.'); return; }
-    if (unlockDate <= new Date()) { setError('The unlock date must be in the future.'); return; }
+    if (!unlockDate) { setError('Pick an opening date.'); return; }
+    if (unlockDate <= new Date()) { setError('The opening date must be in the future.'); return; }
 
     const session = sessionStore.get();
     const user = session?.user;
@@ -357,11 +345,11 @@ export default function OnboardingScreen({ navigation }: Props) {
           currentUserIsHost: true,
           guestMessage: '',
           title: "You've reached 3 capsules",
-          ownerMessage: 'Capsule Pro unlocks unlimited active capsules.',
+          ownerMessage: 'Capsule Pro gives you unlimited active capsules.',
         });
         return;
       }
-      setError('Could not create your capsule. Please try again.');
+      setError("Couldn't create your capsule. Try again.");
       return;
     }
 
@@ -420,9 +408,7 @@ export default function OnboardingScreen({ navigation }: Props) {
   async function invitePeople() {
     if (!createdCapsuleId) return;
     try {
-      await Share.share({
-        message: `Join my Capsule "${title}" — add your photos before it locks! https://getcapsuleapp.com/join/${createdCapsuleId}`,
-      });
+      await Share.share({ message: inviteText(title.trim(), createdCapsuleId, false) });
     } catch {
       // Web (or share unavailable): land them in the capsule, where the full
       // invite UI (QR + search) lives.
@@ -446,6 +432,7 @@ export default function OnboardingScreen({ navigation }: Props) {
       <Animated.View style={[styles.fill, { opacity: stepOpacity, transform: [{ translateX: stepTranslate }] }]}>
         {step === 1 && (
           <NameStep
+            userId={sessionStore.get()?.user.id ?? ''}
             name={displayName}
             onName={setDisplayName}
             avatarUri={avatarUri}
@@ -480,7 +467,6 @@ export default function OnboardingScreen({ navigation }: Props) {
           <SealedStep
             title={displayTitle(title, moment)}
             unlockDate={unlockDate}
-            opensIn={formatCountdown(unlockDate)}
             nudge={moment.nudge}
             seal={sealAnim}
             onInvite={invitePeople}

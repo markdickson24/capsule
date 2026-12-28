@@ -70,4 +70,8 @@ assert.ok(RETRY_MIN_VIDEO_BITRATE < MIN_VIDEO_BITRATE);
 assert.equal(videoRetryPlan(bitrate120, 0), null);
 assert.equal(videoRetryPlan(0, 56 * MB), null);
 
+// A library video that needs no shrinking is still re-encoded to drop its GPS tag
+const stripped = videoCompressionPlan({ width: 1080, height: 1920, durationSec: 10 }, 5 * MB, true);
+assert.deepEqual(stripped, { maxDimension: MAX_VIDEO_DIMENSION, videoBitrate: videoBitrateFor(10) });
+
 console.log('videoCompression: all assertions passed');

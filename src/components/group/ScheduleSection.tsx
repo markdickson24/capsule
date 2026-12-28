@@ -51,7 +51,7 @@ export default function ScheduleSection({ draft, saved, people, now, mode, pause
       <RepeatTabs value={draft.recurrence} onChange={onRecurrence} />
       <Text style={styles.sentence} maxFontSizeMultiplier={1.2}>
         {scheduleSentence(draft).map((part, i) => (
-          <Text key={i} style={part.accent && { color: accentColor }}>{part.text}</Text>
+          <Text key={i} style={part.accent && { color: accentColor }} maxFontSizeMultiplier={1.2}>{part.text}</Text>
         ))}
       </Text>
       {repeats && (

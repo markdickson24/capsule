@@ -1,4 +1,4 @@
-import { capsuleQuery, signMedia } from '../capsuleFetch';
+import { capsuleQuery, signForExport, signMedia } from '../capsuleFetch';
 
 let mockPage: (from: number, to: number) => { data: any[] | null; error: unknown };
 const mockOrders: unknown[] = [];
@@ -57,4 +57,15 @@ test('keys are signed 500 at a time, and one failed chunk loses only itself', as
   expect(map['c/0.jpg']).toBe('https://x/c/0.jpg');
   expect(map['c/1199.jpg']).toBe('https://x/c/1199.jpg');
   expect(map['c/500.jpg']).toBeUndefined();
+});
+
+test('export links are matched by position, and a key with no link is left out', async () => {
+  mockSign.mockReset().mockResolvedValue({ data: [{ signedUrl: 'u1' }, { signedUrl: null }, { signedUrl: 'u3' }], error: null });
+  expect(await signForExport(['a', 'b', 'c'])).toEqual({ a: 'u1', c: 'u3' });
+  expect(mockSign).toHaveBeenCalledWith(['a', 'b', 'c'], 3600);
+});
+
+test('a failed export signing request throws rather than looking like missing files', async () => {
+  mockSign.mockReset().mockResolvedValue({ data: null, error: new Error('boom') });
+  await expect(signForExport(['a'])).rejects.toThrow('boom');
 });

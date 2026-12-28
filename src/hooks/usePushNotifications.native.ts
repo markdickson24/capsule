@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
@@ -17,61 +17,77 @@ if (Platform.OS !== 'web') {
   });
 }
 
+type TapData = Record<string, string> | undefined;
+
+const TAP_WAIT_MS = 90_000;
+let waitingTap: ReturnType<typeof setInterval> | undefined;
+
+function cancelWaitingTap() {
+  clearInterval(waitingTap);
+  waitingTap = undefined;
+}
+
+function tapTarget(data: TapData): [string, object] | null {
+  if (data?.capsuleId) return ['CapsuleDetail', { capsuleId: data.capsuleId }];
+  if (data?.groupId) return ['GroupDetail', { groupId: data.groupId }];
+  if (data?.screen === 'Notifications') return ['Tabs', { screen: 'Notifications' }];
+  return null;
+}
+
+// The session may still be restoring when a tap arrives, and isReady() is also
+// true for a navigator without the target route, where navigate() is dropped. So
+// wait for the route itself. A newer tap replaces a waiting one.
+function openFromTap(data: TapData) {
+  const target = tapTarget(data);
+  if (!target) return;
+  cancelWaitingTap();
+  const [name, params] = target;
+  const open = () => {
+    if (!navigationRef.isReady()) return false;
+    if (!(navigationRef.getRootState()?.routeNames as string[] | undefined)?.includes(name)) return false;
+    (navigationRef.navigate as (name: string, params: object) => void)(name, params);
+    return true;
+  };
+  if (open()) return;
+  const deadline = Date.now() + TAP_WAIT_MS;
+  waitingTap = setInterval(() => {
+    if (open()) cancelWaitingTap();
+    else if (Date.now() >= deadline) {
+      cancelWaitingTap();
+      console.warn('[PushNotifications] gave up waiting to open a tapped notification');
+    }
+  }, 150);
+}
+
 export function usePushNotifications(userId?: string) {
   useEffect(() => {
     if (!userId) return;
     registerToken(userId);
   }, [userId]);
 
+  // A waiting tap belongs to whoever was signed in. undefined -> user is the
+  // session being restored, so it survives that.
+  const tapOwner = useRef(userId);
+  useEffect(() => {
+    if (tapOwner.current && tapOwner.current !== userId) cancelWaitingTap();
+    tapOwner.current = userId;
+  }, [userId]);
+
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
     const sub = Notifications.addNotificationResponseReceivedListener(response => {
-      const data = response.notification.request.content.data as Record<string, string>;
-      if (!navigationRef.isReady()) return;
-      if (data?.capsuleId) {
-        navigationRef.navigate('CapsuleDetail', { capsuleId: data.capsuleId });
-      } else if (data?.groupId) {
-        navigationRef.navigate('GroupDetail', { groupId: data.groupId });
-      } else if (data?.screen === 'Notifications') {
-        navigationRef.navigate('Tabs', { screen: 'Notifications' });
-      }
+      openFromTap(response.notification.request.content.data as TapData);
     });
 
     Notifications.getLastNotificationResponseAsync().then(response => {
-      if (!response) return;
-      const data = response.notification.request.content.data as Record<string, string>;
-      const navigate = () => {
-        if (data?.capsuleId) {
-          navigationRef.navigate('CapsuleDetail', { capsuleId: data.capsuleId });
-        } else if (data?.groupId) {
-          navigationRef.navigate('GroupDetail', { groupId: data.groupId });
-        } else if (data?.screen === 'Notifications') {
-          navigationRef.navigate('Tabs', { screen: 'Notifications' });
-        }
-      };
-      if (navigationRef.isReady()) {
-        navigate();
-      } else {
-        // Bounded poll (mirrors useDeepLinks' navigateWhenReady-style waits) —
-        // a cold-launch tap that never sees navigationRef become ready must
-        // not leak a forever-running interval.
-        let attempts = 0;
-        const maxAttempts = 50; // ~5s at 100ms
-        const interval = setInterval(() => {
-          attempts++;
-          if (navigationRef.isReady()) {
-            clearInterval(interval);
-            navigate();
-          } else if (attempts >= maxAttempts) {
-            clearInterval(interval);
-            console.warn('[PushNotifications] gave up waiting for navigationRef to be ready');
-          }
-        }, 100);
-      }
+      if (response) openFromTap(response.notification.request.content.data as TapData);
     });
 
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      cancelWaitingTap();
+    };
   }, []);
 }
 
@@ -111,40 +127,36 @@ async function registerToken(userId: string) {
 }
 
 /**
- * Clears this user's push token. Call sites must run this BEFORE
- * supabase.auth.signOut(), never from useAuth's SIGNED_OUT handler — by the
- * time that event fires the client's session is already gone, so the UPDATE
- * would run unauthenticated and RLS would silently reject it (0 rows
- * affected, no error). Without this, a shared/handed-off device keeps the
- * departing user's Expo push token on their `users` row; permission is
- * device/OS-scoped rather than account-scoped, so the next user who signs in
- * on the same device re-registers the SAME token with no new prompt
- * (`registerToken` above only checks `getPermissionsAsync`), and the
- * departing user's capsule-title pushes keep arriving on the new user's
- * screen. Best-effort: a failure here is no worse than the pre-existing bug.
+ * Clears this user's push token. Only signOutThisDevice calls it, right AFTER a
+ * successful sign-out (a failed one must leave the account its notifications),
+ * so it carries the session's last access token: the client has none by then,
+ * and RLS would match no rows. Without this, a shared phone keeps showing the
+ * departing account's pushes to the next one, which registers the same token
+ * with no new prompt. Best-effort.
  *
- * Only ProfileScreen's Sign Out button calls this — NOT the delete-account
- * flow. `delete_my_account` destroys the auth user, so by the time its
- * `onDeleted` callback runs the JWT is already dead and this UPDATE would be
- * a guaranteed-zero-rows unauthenticated call for no benefit (the row itself
- * is typically already gone too, per the RPC's cascade). See the reverted
- * da38749/14db716 history for why that call site was removed rather than
- * kept as a "harmless" no-op.
+ * Not for account deletion: the row is gone with the account.
  */
-export async function clearPushToken(userId: string): Promise<void> {
+export async function clearPushToken(userId: string, accessToken: string): Promise<void> {
   try {
     await supabase
       .from('users')
       .update({ push_token: null })
-      .eq('id', userId);
+      .eq('id', userId)
+      .setHeader('Authorization', `Bearer ${accessToken}`);
   } catch (e) {
     console.warn('[PushNotifications] clearPushToken failed:', e);
   }
 }
 
+/** True while the system prompt is still unspent. */
+export async function canAskForPush(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  return (await Notifications.getPermissionsAsync()).status === 'undetermined';
+}
+
 /**
  * The one place the native permission prompt is allowed to fire. Called from
- * the Onboarding "Don't miss it" primer (and any future contextual re-ask).
+ * the Onboarding "Don't miss it" primer and PushPrimer on Home.
  * Returns whether pushes ended up enabled; registers the token on grant.
  */
 export async function requestPushPermission(userId: string): Promise<boolean> {

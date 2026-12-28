@@ -1,7 +1,9 @@
 import React from 'react';
-import { Modal, View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import LoadingBrand from './LoadingBrand';
+import { View, Text, StyleSheet } from 'react-native';
+import Sheet from './capsule/Sheet';
+import MainButton from './MainButton';
 import { useTheme } from '../context/ThemeContext';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../lib/uiTokens';
 
 export default function ExportProgressModal({
   visible, done, total, onCancel,
@@ -9,42 +11,31 @@ export default function ExportProgressModal({
   const { accentColor } = useTheme();
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <LoadingBrand size="small" color={accentColor} />
-          <Text style={styles.title}>Preparing your download…</Text>
-          {total > 0 ? (
-            <>
-              <View style={styles.track}>
-                <View style={[styles.fill, { width: `${pct}%`, backgroundColor: accentColor }]} />
-              </View>
-              <Text style={styles.sub}>{done} / {total}</Text>
-            </>
-          ) : null}
-          {onCancel ? (
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onCancel}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel export"
-            >
-              <Text style={styles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      </View>
-    </Modal>
+    <Sheet
+      visible={visible}
+      locked
+      onClose={() => {}}
+      // Its own header: the title row's close button would do nothing here.
+      header={<Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">Preparing your download…</Text>}
+    >
+      {total > 0 ? (
+        <>
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${pct}%`, backgroundColor: accentColor }]} />
+          </View>
+          <Text style={styles.sub} maxFontSizeMultiplier={MAX_FONT_SCALE}>{done} of {total}</Text>
+        </>
+      ) : null}
+      {onCancel ? (
+        <MainButton label="Cancel" tone="secondary" onPress={onCancel} accessibilityLabel="Cancel export" />
+      ) : null}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center' },
-  card: { backgroundColor: '#1A1A1A', borderRadius: 16, padding: 28, alignItems: 'center', gap: 12, minWidth: 240 },
-  title: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
-  track: { width: '100%', height: 4, borderRadius: 2, backgroundColor: '#2A2A2A', overflow: 'hidden' },
+  title: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
+  track: { height: 4, borderRadius: 2, backgroundColor: '#2A2A2A', overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 2 },
-  sub: { color: '#888888', fontSize: 13 },
-  cancelBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 24, marginTop: 4 },
-  cancelText: { color: '#888888', fontSize: 15, fontWeight: '600' },
+  sub: { color: TEXT_GREY, fontSize: 13, textAlign: 'center' },
 });

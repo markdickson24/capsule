@@ -12,6 +12,8 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
     <PressableScale
       style={[styles.chip, on && { backgroundColor: `${accentColor}29`, borderColor: accentColor }]}
       haptic={false}
+      // Half the gap between chips: seven across is a touch under 44 wide.
+      hitSlop={{ left: 4, right: 4 }}
       onPress={() => { haptics.selection(); onPress(); }}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -105,7 +107,7 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
   grid: { gap: 2 },
   week: { flexDirection: 'row' },
-  cell: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center' },
+  cell: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
   day: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   dayText: { fontSize: 15, fontWeight: '500', color: '#FFFFFF' },
 });

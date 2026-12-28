@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useTheme } from '../../context/ThemeContext';
+import MainButton from '../MainButton';
+import { hitSlopFor, MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { Close } from '../capsule/CapsuleIcons';
 
 /** A pending invite or friend request: who or what, and yes or no. */
@@ -16,7 +17,6 @@ export default function NeedsAnswerCard({
   acceptLabel: string;
   declineLabel: string;
 }) {
-  const { accentColor, onAccentColor } = useTheme();
   return (
     <View style={styles.card}>
       <TouchableOpacity
@@ -28,24 +28,21 @@ export default function NeedsAnswerCard({
       >
         {picture}
         <View style={styles.text}>
-          <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3}>{title}</Text>
+          <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE}>{title}</Text>
           <Text style={styles.sub} numberOfLines={1} maxFontSizeMultiplier={1.3}>{subtitle}</Text>
         </View>
       </TouchableOpacity>
       <View style={styles.actions}>
-        <TouchableOpacity
-          style={[styles.accept, { backgroundColor: accentColor }]}
+        <MainButton
+          label="Accept"
+          style={styles.accept}
           onPress={onAccept}
-          hitSlop={{ top: 4, bottom: 4 }}
-          accessibilityRole="button"
           accessibilityLabel={acceptLabel}
-        >
-          <Text style={[styles.acceptText, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>Accept</Text>
-        </TouchableOpacity>
+        />
         <TouchableOpacity
           style={styles.decline}
           onPress={onDecline}
-          hitSlop={4}
+          hitSlop={hitSlopFor(36)}
           accessibilityRole="button"
           accessibilityLabel={declineLabel}
         >
@@ -67,7 +64,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', lineHeight: 21, color: '#FFFFFF' },
   sub: { fontSize: 13, fontWeight: '500', lineHeight: 17, color: '#888888' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  accept: { minHeight: 36, borderRadius: 12, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
-  acceptText: { fontSize: 14, fontWeight: '700' },
+  accept: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16 },
   decline: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#242424', alignItems: 'center', justifyContent: 'center' },
 });

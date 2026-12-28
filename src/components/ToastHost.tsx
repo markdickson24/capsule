@@ -1,13 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { AlertCircle } from './PeopleIcons';
+import { CheckCircleIcon } from './OutlineIcons';
 import { useTheme } from '../context/ThemeContext';
 import { toast, Toast } from '../lib/toast';
 import { useOpeningHeld } from './brand/useOpeningHeld';
 
 const VISIBLE_MS = 2500;
 const ERROR_COLOR = '#FF3B30';
+
+// Module-level: an open Sheet mounts a second host, and only one should speak.
+let announcedId = 0;
+
+const spoken = (t: Toast) => (t.kind === 'error' ? `Error: ${t.message}` : t.message);
 
 // Renders the current global toast as an auto-dismissing pill above the tab bar.
 // Mounted once inside NavigationContainer so it persists across screen changes.
@@ -23,6 +29,13 @@ export default function ToastHost() {
   const held = useOpeningHeld();
 
   useEffect(() => toast.subscribe(() => setActive(toast.get())), []);
+
+  useEffect(() => {
+    // Android speaks through the live region below.
+    if (!active || held || Platform.OS !== 'ios' || announcedId === active.id) return;
+    announcedId = active.id;
+    AccessibilityInfo.announceForAccessibility(spoken(active));
+  }, [active?.id, held]);
 
   useEffect(() => {
     if (!active || held) return;
@@ -74,11 +87,18 @@ export default function ToastHost() {
         ]}
       >
         {active.kind === 'error' ? (
-          <Ionicons name="alert-circle" size={19} color={ERROR_COLOR} />
+          <AlertCircle size={19} color={ERROR_COLOR} />
         ) : (
-          <Ionicons name="checkmark-circle" size={19} color={accentColor} />
+          <CheckCircleIcon size={19} color={accentColor} />
         )}
-        <Text style={styles.text}>{active.message}</Text>
+        <Text
+          style={styles.text}
+          accessibilityLabel={spoken(active)}
+          accessibilityLiveRegion="polite"
+          maxFontSizeMultiplier={1.3}
+        >
+          {active.message}
+        </Text>
         {active.action && (
           <TouchableOpacity
             onPress={() => {
@@ -86,8 +106,9 @@ export default function ToastHost() {
               dismissNow();
             }}
             hitSlop={8}
+            accessibilityRole="button"
           >
-            <Text style={[styles.actionText, { color: accentColor }]}>{active.action.label}</Text>
+            <Text style={[styles.actionText, { color: accentColor }]} maxFontSizeMultiplier={1.3}>{active.action.label}</Text>
           </TouchableOpacity>
         )}
       </Animated.View>

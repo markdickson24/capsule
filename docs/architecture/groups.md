@@ -11,7 +11,7 @@ Server side: `20261224120000_groups_rework.sql`. Tier 0: `src/lib/groupsRework.t
 ### Schema
 
 - `groups`: id, name, `created_by` → `users(id)` **on delete cascade**, `recurrence_interval` (`weekly`/`monthly`/`yearly`/`manual`), `unlock_duration_hours`, `next_capsule_at`, `last_capsule_at`, `created_at`, `anchor_weekday`/`anchor_day_of_month`/`anchor_month`/`anchor_day`/`anchor_hour`/`anchor_minute`, `recurrence_paused_at`, `reminder_lead_hours`, `next_reminder_sent_at`, and:
-  - `time_zone`: the zone the anchors are wall clock in. Null = UTC (groups made before zones).
+  - `time_zone`: the zone the anchors are wall clock in. Null = UTC (groups made before zones); the forms show such a schedule in the device's zone but preview its openings in UTC, as the server fires them, until it is changed.
   - `invite_code`: unique, `^[a-z0-9-]{3,32}$`, 12 random hex characters by default.
   - `member_limit`, `photo_limit`: raised limits for a dorm group; null follows the capsule owner's tier.
   - `owner_early_look`: the group's creator may see and take down photos before they open.
@@ -56,7 +56,7 @@ A group capsule's members are **joined, not invited**: joining a group is standi
 
 ### Limits
 
-A capsule in a group with `member_limit` or `photo_limit` uses those instead of the owner's tier, whoever owns it (`enforce_member_limit`, `enforce_photo_limit`; `capsuleCap` in `tierLimits.ts` on the client). A full dorm capsule says "This capsule is full." and nothing is sold. A group is **large** (`group_is_large`) with `member_limit` over 50 or more than 50 members, which quiets its notifications (see crons-and-notifications).
+A capsule in a group with `member_limit` or `photo_limit` uses those instead of the owner's tier, whoever owns it (`enforce_member_limit`, `enforce_photo_limit`; `capsuleCap` in `tierLimits.ts` on the client). A full dorm capsule says "This capsule is full." and nothing is sold. A hand-started capsule for a group bigger than its cap takes people up to the cap and leaves the rest out; they are not told. A group is **large** (`group_is_large`) with `member_limit` over 50 or more than 50 members, which quiets its notifications (see crons-and-notifications).
 
 ### Early look and removal
 
@@ -95,7 +95,7 @@ With `owner_early_look` on, someone who **both created the group and owns the ca
 
 ### Reminders
 
-`reminder_lead_hours` (null = off; 24/72/168) and `next_reminder_sent_at` (dedupe stamp, cleared whenever `next_capsule_at` moves). The cron's reminder pass sends `group_capsule_upcoming` rows (`capsule_id` null, `group_id` set) and pushes; a tap opens `GroupDetail`. Most are not sent today: see the cron's known issue in crons-and-notifications.
+`reminder_lead_hours` (null = off; 24/72/168) and `next_reminder_sent_at` (dedupe stamp, cleared whenever `next_capsule_at` moves). The cron's reminder pass sends `group_capsule_upcoming` rows (`capsule_id` null, `group_id` set) and pushes; a tap opens `GroupDetail`. Only sent while a scheduled capsule is collecting.
 
 ### Setting up a dorm group
 

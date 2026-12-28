@@ -3,6 +3,7 @@ import { render, fireEvent, waitFor, screen, within } from '@testing-library/rea
 import { AllProviders } from '../../../../test/renderWithProviders';
 import { sessionStore } from '../../../lib/sessionStore';
 import CapsuleDetailScreen from '../CapsuleDetailScreen';
+import { momentLabel } from '../../../lib/relive';
 
 // Regression test for: tapping a thumbnail inside MediaGalleryModal (reached
 // by a long-press on a photo) never presented the full-screen viewer on iOS. RN presents a Modal from
@@ -196,9 +197,8 @@ describe('CapsuleDetailScreen gallery -> viewer handoff', () => {
     await fireEvent.press(screen.getByTestId('capsule-thumb-0'));
     const viewer = await waitFor(() => screen.getByTestId('media-viewer'));
     // Neighbouring slides are mounted too, but the date in the top bar belongs to the current one.
-    const day = (n: number) => new Date(MEDIA_ROWS[n - 1].uploaded_at)
-      .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    expect(within(viewer).getByText(day(4))).toBeTruthy();
-    expect(within(viewer).queryByText(day(1))).toBeNull();
+    const time = (n: number) => momentLabel(MEDIA_ROWS[n - 1].uploaded_at, []);
+    expect(within(viewer).getByText(time(4))).toBeTruthy();
+    expect(within(viewer).queryByText(time(1))).toBeNull();
   });
 });

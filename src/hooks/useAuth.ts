@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import { supabase } from '../lib/supabase';
@@ -12,6 +12,10 @@ import { uploadQueue } from '../lib/uploadQueue';
 import { resetSharedCovers } from '../lib/sharedCovers';
 import { clearWidgetStore } from '../../modules/expo-live-activity/widgetStore';
 import { resetCachedFetchState } from './useCachedFetch';
+import { fromAuthEvent, fromGetSession, LaunchAnswer } from '../lib/launchSession';
+
+/** How long a launch waits before saying it can't connect. */
+const SLOW_AFTER_MS = 6000;
 
 export function useAuth() {
   // On web, `sessionStore` has already done a synchronous localStorage read at
@@ -20,61 +24,54 @@ export function useAuth() {
   // _initialize() waits on a token refresh, and the spinner would never clear.
   const initial = sessionStore.get();
   const [session, setSession] = useState<Session | null>(initial);
-  const [loading, setLoading] = useState(Platform.OS !== 'web');
-  // False while "no session" may only mean "not restored yet": `loading` also
-  // ends on a timeout. Gates what would wipe widgets and Live Activities.
+  // False while "no session" may only mean "not restored yet". Gates what would
+  // wipe widgets and Live Activities.
   const [sessionKnown, setSessionKnown] = useState(initial !== null);
+  const [slow, setSlow] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+  const asking = useRef<Promise<void> | null>(null);
+  // No timeout to Welcome: a slow or offline restore is not a sign-out.
+  const loading = Platform.OS !== 'web' && !sessionKnown && !gaveUp;
+
+  const apply = useCallback((answer: LaunchAnswer<Session> | undefined) => {
+    if (!answer) return;
+    const s = answer.session;
+    sessionStore.set(s);
+    setSession(s);
+    setSessionKnown(true);
+    // Attach the user (id only) to Sentry so events are grouped per user;
+    // cleared to null on sign-out. Runs on every real session update.
+    setSentryUser(s?.user.id ?? null);
+  }, []);
+
+  // Also the Try again button. One call at a time: auth-js can hold its lock for
+  // ~30s, and further calls would only queue behind it.
+  const retry = useCallback(() => {
+    asking.current ??= supabase.auth.getSession()
+      .then(({ data, error }) => apply(fromGetSession(data.session, error)))
+      .catch(err => reportError(err, { where: 'useAuth.getSession' }))
+      .finally(() => { asking.current = null; });
+    return asking.current;
+  }, [apply]);
+
+  // Shows the sign-in screens without touching the stored session, which may
+  // still be restored later.
+  const showSignIn = useCallback(() => setGaveUp(true), []);
 
   useEffect(() => {
-    let settled = Platform.OS === 'web';
-    const settle = (s: Session | null) => {
-      sessionStore.set(s);
-      setSession(s);
-      if (s) setSessionKnown(true);
-      // Attach the user (id only) to Sentry so events are grouped per user;
-      // cleared to null on sign-out. Runs on every real session update.
-      setSentryUser(s?.user.id ?? null);
-      if (!settled) {
-        settled = true;
-        clearTimeout(timeout);
-        setLoading(false);
-      }
-    };
+    const slowTimer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
 
-    // Native safety net: if SecureStore-backed init lags, don't block forever.
-    // This only releases the loading spinner — it must NOT write a null
-    // session (via setSession/sessionStore.set), or a signed-in user whose
-    // restore is merely slow gets flashed to the Welcome/Auth screen. The
-    // still-in-flight getSession() call and/or onAuthStateChange below keep
-    // calling `settle` with the real session once it lands; `settle` always
-    // applies session state regardless of `settled`, so late arrival still
-    // swaps AuthNavigator for AppNavigator — only the loading-flip is guarded.
-    const settleLoadingOnly = () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timeout);
-        setLoading(false);
-      }
-    };
-
-    const timeout = setTimeout(settleLoadingOnly, 1500);
-
-    supabase.auth.getSession()
-      .then(({ data: { session }, error }) => {
-        settle(session);
-        // An error (offline with an expired token) is not "signed out".
-        if (!error) setSessionKnown(true);
-      })
-      .catch(() => settle(sessionStore.get()));
+    retry();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      settle(session);
-      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+      // A restore that only succeeds later arrives as TOKEN_REFRESHED alone.
+      const restored = event === 'TOKEN_REFRESHED' && !sessionStore.get();
+      apply(fromAuthEvent(event, session));
+      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || restored) {
         // Warm the block list so content is filtered before screens mount.
         if (session) blockStore.refresh();
       }
       if (event === 'SIGNED_OUT') {
-        setSessionKnown(true);
         cache.clear();
         blockStore.clear();
         // A shared/handed-off device: don't let the next signed-in user drain
@@ -105,10 +102,10 @@ export function useAuth() {
     });
 
     return () => {
-      clearTimeout(timeout);
+      clearTimeout(slowTimer);
       subscription.unsubscribe();
     };
-  }, []);
+  }, [apply, retry]);
 
-  return { session, loading, sessionKnown };
+  return { session, loading, sessionKnown, slow: slow && !sessionKnown, retry, showSignIn };
 }

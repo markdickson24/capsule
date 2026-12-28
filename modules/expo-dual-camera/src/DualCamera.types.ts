@@ -41,11 +41,11 @@ export type DualVideoResult = {
 
 /** Imperative handle exposed by <DualCameraView ref={...} />. */
 export type DualCameraViewRef = {
-  /** Capture both lenses and composite into a single JPEG. Rejects if the session isn't ready. */
+  /** Capture both lenses and composite into a single JPEG. Rejects if the session isn't ready, or with code ERR_VIEW_GONE if the view unmounts first. */
   capturePhoto: () => Promise<DualCaptureResult>;
   /**
-   * Start dual-camera video recording. Resolves when recording ends (via stopRecording or
-   * maxDuration). Rejects if the session isn't ready or a recording is already in progress.
+   * Start dual-camera video recording. Resolves when recording ends (via stopRecording,
+   * maxDuration, or early when the app resigns active or the camera is interrupted). Rejects if the session isn't ready or a recording is already in progress.
    */
   recordAsync: (options?: { maxDuration?: number }) => Promise<DualVideoResult>;
   /** Stop an in-progress recording. The recordAsync promise resolves with the output URI. */

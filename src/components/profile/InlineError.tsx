@@ -3,6 +3,7 @@ import { AccessibilityInfo, StyleProp, StyleSheet, Text, View, ViewStyle } from 
 import { useTheme } from '../../context/ThemeContext';
 import PressableScale from '../PressableScale';
 import { AlertCircle } from '../PeopleIcons';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 /** A failed action or load, with a way to repeat exactly that. */
 export default function InlineError({ message, onRetry, style }: {
@@ -15,7 +16,7 @@ export default function InlineError({ message, onRetry, style }: {
   return (
     <View style={[styles.card, style]} accessibilityLiveRegion="polite">
       <AlertCircle size={20} color="#FF3B30" />
-      <Text style={styles.text}>{message}</Text>
+      <Text style={styles.text} maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text>
       <PressableScale
         style={styles.retry}
         hitSlop={8}

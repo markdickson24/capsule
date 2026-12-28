@@ -5,13 +5,12 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList } from '../../types/navigation';
-import { useTheme } from '../../context/ThemeContext';
 import SkeletonBox, { SkeletonCircle } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import ReportModal from '../../components/ReportModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import ProBadge from '../../components/ProBadge';
-import PressableScale from '../../components/PressableScale';
+import MainButton from '../../components/MainButton';
 import { capsuleMorph, type MorphOrigin } from '../../components/CapsuleMorph';
 import CircleButton from '../../components/profile/CircleButton';
 import PersonAvatar from '../../components/profile/PersonAvatar';
@@ -29,10 +28,11 @@ import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { haptics } from '../../lib/haptics';
 import { reportError } from '../../lib/sentry';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { capsuleOrder, firstName, togetherCount, type CapsuleTiming } from '../../lib/publicProfile';
 import {
-  getFriendStatus, sendFriendRequest, acceptFriendRequest, removeFriendship,
-  type FriendStatus,
+  getFriendStatus, sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest,
+  removeFriendship, type FriendResult, type FriendStatus,
 } from '../../lib/friends';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'PublicProfile'>;
@@ -43,16 +43,15 @@ type SharedCapsule = CapsuleTiming & { title: string; owner_id: string; cover_ke
 type Action = 'add' | 'cancel' | 'accept' | 'decline' | 'unfriend' | 'unblock';
 
 /** What each action shows while it saves, and what it says when it doesn't. */
-const ACTIONS: Record<Exclude<Action, 'unblock'>, { next: FriendStatus; run: typeof removeFriendship; failed: string }> = {
+const ACTIONS: Record<Exclude<Action, 'unblock'>, { next: FriendStatus; run: (otherId: string) => Promise<FriendResult>; failed: string }> = {
   add: { next: 'outgoing', run: sendFriendRequest, failed: 'Couldn’t send your request.' },
-  cancel: { next: 'none', run: removeFriendship, failed: 'Couldn’t cancel your request.' },
+  cancel: { next: 'none', run: cancelFriendRequest, failed: 'Couldn’t cancel your request.' },
   accept: { next: 'friends', run: acceptFriendRequest, failed: 'Couldn’t accept the request.' },
-  decline: { next: 'none', run: removeFriendship, failed: 'Couldn’t decline the request.' },
+  decline: { next: 'none', run: declineFriendRequest, failed: 'Couldn’t decline the request.' },
   unfriend: { next: 'none', run: removeFriendship, failed: 'Couldn’t unfriend them.' },
 };
 
 export default function PublicProfileScreen({ route, navigation }: Props) {
-  const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { userId } = route.params;
@@ -75,6 +74,8 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
   const busyRef = useRef(false);
   const blockingRef = useRef(false);
   const mounted = useRef(true);
+  const shownId = useRef(userId);
+  shownId.current = userId;
   const isBlocked = useBlockedUsers().has(userId);
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
   const covers = useCapsuleCovers(shared);
@@ -142,12 +143,23 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
     } else {
       const before = friendStatus;
       setFriendStatus(ACTIONS[action].next); // optimistic
-      ({ error } = await ACTIONS[action].run(userId));
-      if (error) setFriendStatus(before);
-      // My profile's friend count changed.
-      else if (action === 'accept' || action === 'unfriend') cache.invalidate('profile');
+      const result = await ACTIONS[action].run(userId);
+      error = result.error;
+      const { status } = result;
+      // My profile's friend count may have changed.
+      if (!error && (status === 'friends' || action === 'unfriend' || (action === 'accept' && !status))) {
+        cache.invalidate('profile');
+      }
+      if (shownId.current === userId) {
+        if (error) setFriendStatus(before);
+        else if (status) {
+          setFriendStatus(status);
+          if (action === 'accept' && status === 'none') toast.error('That request is no longer there.');
+        }
+      }
     }
-    if (error) {
+    // The screen may have moved to someone else while this saved.
+    if (error && shownId.current === userId) {
       haptics.error();
       setFailedAction(action);
     }
@@ -161,7 +173,7 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
     setBlocking(true);
     const { error } = await blockStore.block(userId);
     blockingRef.current = false;
-    if (error) toast.error('Couldn’t block them — try again.');
+    if (error) toast.error('Couldn’t block them. Try again.');
     if (!mounted.current) return;
     setBlocking(false);
     setShowBlockConfirm(false);
@@ -221,10 +233,10 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
   const friends = friendStatus === 'friends';
   const now = Date.now();
   const invite = (dark: boolean, style?: StyleProp<ViewStyle>) => (
-    <Button
+    <MainButton
       label="Invite to capsule"
-      color={dark ? '#FFFFFF' : '#0A0A0A'}
-      style={[dark ? styles.dark : styles.white, style]}
+      tone={dark ? 'secondary' : 'primary'}
+      style={style}
       onPress={() => setShowInvite(true)}
     />
   );
@@ -235,9 +247,9 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
       <View style={styles.stack}>
         <View style={styles.notice}>
           <Ban size={22} color="#888888" />
-          <Text style={styles.noticeText}>You blocked this user. You won’t see their photos or reactions.</Text>
+          <Text style={styles.noticeText} maxFontSizeMultiplier={MAX_FONT_SCALE}>You blocked this user. You won’t see their photos or reactions.</Text>
         </View>
-        <Button label="Unblock" style={styles.dark} onPress={() => act('unblock')} disabled={busy} />
+        <MainButton label="Unblock" tone="secondary" onPress={() => act('unblock')} disabled={busy} />
       </View>
     );
   } else if (statusFailed) {
@@ -258,15 +270,13 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
             <Text style={styles.requestTitle} maxFontSizeMultiplier={1.3}>Wants to be friends</Text>
             <Text style={styles.requestSub} maxFontSizeMultiplier={1.3}>Accept or decline</Text>
           </View>
-          <PressableScale
-            style={[styles.accept, { backgroundColor: accentColor }]}
+          <MainButton
+            label="Accept"
+            style={styles.accept}
             onPress={() => act('accept')}
             disabled={busy}
-            accessibilityRole="button"
             accessibilityLabel="Accept friend request"
-          >
-            <Text style={[styles.label, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>Accept</Text>
-          </PressableScale>
+          />
           <CircleButton label="Decline friend request" color="#242424" onPress={() => act('decline')} disabled={busy}>
             <Close size={20} color="#FFFFFF" />
           </CircleButton>
@@ -288,20 +298,19 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
     buttons = (
       <View style={styles.pair}>
         {friendStatus === 'none' ? (
-          <Button
+          <MainButton
             label="Add friend"
-            color={onAccentColor}
-            style={[styles.fill, { backgroundColor: accentColor }]}
+            style={styles.fill}
             onPress={() => act('add')}
             disabled={busy}
           />
         ) : (
-          <Button
+          <MainButton
             label="Requested"
+            tone="secondary"
             accessibilityLabel="Cancel friend request"
             icon={<Clock size={20} color="#888888" />}
-            labelStyle={styles.statusText}
-            style={[styles.fill, styles.requested]}
+            style={styles.fill}
             onPress={() => act('cancel')}
             disabled={busy}
           />
@@ -322,7 +331,7 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
               <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3} accessibilityRole="header">{name}</Text>
               {profile.subscription_tier === 'pro' && <ProBadge plain />}
             </View>
-            {profile.bio ? <Text style={styles.bio} numberOfLines={3}>{profile.bio}</Text> : null}
+            {profile.bio ? <Text style={styles.bio} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={3}>{profile.bio}</Text> : null}
           </View>
         </View>
 
@@ -344,8 +353,8 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
         ) : shared.length > 0 ? (
           <>
             <View style={styles.heading}>
-              <Text style={styles.headingText} accessibilityRole="header">{friends ? 'You two' : 'Capsules together'}</Text>
-              {friends && <Text style={styles.count}>{togetherCount(shared.length)}</Text>}
+              <Text style={styles.headingText} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{friends ? 'You two' : 'Capsules together'}</Text>
+              {friends && <Text style={styles.count} maxFontSizeMultiplier={MAX_FONT_SCALE}>{togetherCount(shared.length)}</Text>}
             </View>
             <View style={styles.grid}>
               {shared.map(c => (
@@ -363,8 +372,8 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
           </>
         ) : !isOwnProfile ? (
           <View style={styles.empty}>
-            <Text style={styles.headingText}>No capsules together yet</Text>
-            <Text style={styles.emptyText}>Capsules you’re both in will show here.</Text>
+            <Text style={styles.headingText} maxFontSizeMultiplier={MAX_FONT_SCALE}>No capsules together yet</Text>
+            <Text style={styles.emptyText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Capsules you’re both in will show here.</Text>
           </View>
         ) : null}
       </ScrollView>
@@ -395,7 +404,7 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
       <ConfirmModal
         visible={showBlockConfirm}
         title="Block this user?"
-        message="They won't be able to appear in your invites, and you won't see their photos or reactions. They won't be notified."
+        message="You won't see their photos or reactions, and they won't show up when you invite people. They won't be notified."
         confirmLabel="Block"
         destructive
         loading={blocking}
@@ -406,42 +415,11 @@ export default function PublicProfileScreen({ route, navigation }: Props) {
   );
 }
 
-function Button({ label, accessibilityLabel = label, icon, color = '#FFFFFF', labelStyle, style, onPress, disabled }: {
-  label: string;
-  accessibilityLabel?: string;
-  icon?: React.ReactNode;
-  color?: string;
-  labelStyle?: object;
-  style: StyleProp<ViewStyle>;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <PressableScale
-      style={[styles.button, style]}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-    >
-      {icon}
-      <Text
-        style={[styles.label, { color }, labelStyle]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        maxFontSizeMultiplier={1.3}
-      >
-        {label}
-      </Text>
-    </PressableScale>
-  );
-}
-
 function ButtonsSkeleton() {
   return (
     <View style={styles.pair}>
-      <SkeletonBox height={52} borderRadius={16} style={styles.fill} />
-      <SkeletonBox height={52} borderRadius={16} style={styles.fill} />
+      <SkeletonBox height={52} borderRadius={26} style={styles.fill} />
+      <SkeletonBox height={52} borderRadius={26} style={styles.fill} />
     </View>
   );
 }
@@ -460,17 +438,9 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   pair: { flexDirection: 'row', gap: 8 },
   fill: { flex: 1 },
-  button: {
-    height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderRadius: 16, paddingHorizontal: 12,
-  },
-  label: { flexShrink: 1, fontSize: 17, fontWeight: '700' },
-  white: { backgroundColor: '#FFFFFF', borderRadius: 26 },
-  dark: { backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A' },
-  requested: { backgroundColor: '#1A1A1A' },
   status: {
     width: 130, height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: '#1A1A1A', borderRadius: 16,
+    backgroundColor: '#1A1A1A', borderRadius: 26,
   },
   statusText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
   request: {
@@ -480,7 +450,7 @@ const styles = StyleSheet.create({
   requestText: { flex: 1, gap: 2 },
   requestTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   requestSub: { fontSize: 13, fontWeight: '500', color: '#888888' },
-  accept: { height: 44, paddingHorizontal: 18, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  accept: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18 },
   notice: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: '#1A1A1A', borderRadius: 16, padding: 16,

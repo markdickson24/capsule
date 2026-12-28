@@ -9,8 +9,9 @@ export type CapsuleTiming = {
   unlocked_at?: string | null;
 };
 
+import { dayText, shortDayText } from './dateText';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const TOGETHER = 'Opens when you’re together';
 
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : NaN);
@@ -27,12 +28,9 @@ function openedAt(c: CapsuleTiming): string | null {
   return c.unlocked_at ?? (c.unlock_mode === 'proximity' ? null : c.unlock_at);
 }
 
-/** "Dec 27", with the year once it is 11 months away and the day alone could mislead. */
+/** "Dec 27", with the year only when it isn't this one. */
 export function dayLabel(d: Date, now: number): string {
-  const today = new Date(now);
-  const far = d >= new Date(today.getFullYear(), today.getMonth() + 11, today.getDate());
-  const year = far ? `, ${d.getFullYear()}` : '';
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
+  return shortDayText(d, now);
 }
 
 /** Under the title on a shared capsule's tile. */
@@ -45,15 +43,15 @@ export function tileSub(c: CapsuleTiming, now: number): string {
   }
   if (waitsForPeople(c, now)) return TOGETHER;
   // Due, but the status hasn't flipped yet.
-  if (ms(c.unlock_at) <= now) return 'Unlocking…';
+  if (ms(c.unlock_at) <= now) return 'Opening…';
   const d = new Date(c.unlock_at);
-  return `Opens ${WEEKDAYS[d.getDay()]}, ${dayLabel(d, now)}`;
+  return `Opens ${dayText(d, now)}`;
 }
 
 /** Under the title in the invite list. */
 export function inviteSub(c: CapsuleTiming, now: number): string {
   if (waitsForPeople(c, now)) return TOGETHER;
-  if (ms(c.unlock_at) <= now) return 'Unlocking…';
+  if (ms(c.unlock_at) <= now) return 'Opening…';
   const d = new Date(c.unlock_at);
   const today = new Date(now);
   if (d.toDateString() === today.toDateString()) return 'Opens today';

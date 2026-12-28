@@ -17,6 +17,8 @@ import PreviewCard from '../../components/create/PreviewCard';
 import SealedView from '../../components/create/SealedView';
 import StepTransition, { type Step } from '../../components/create/StepTransition';
 import type { CreateDraft, FieldErrors, PatchDraft } from '../../components/create/types';
+import UploadDateSheet from '../../components/create/UploadDateSheet';
+import { useAfterClose } from '../../components/capsule/SheetAfterClose';
 import ConfirmModal from '../../components/ConfirmModal';
 import { capsuleMorph } from '../../components/CapsuleMorph';
 import { useEntitlements } from '../../hooks/useEntitlements';
@@ -26,8 +28,8 @@ import { getGroup, getGroupMembers } from '../../lib/groups';
 import { paletteFor } from '../../lib/homeCapsules';
 import { EASE_OUT } from '../../lib/motion';
 import { proGateHit } from '../../lib/proGate';
-import { submitCapsule } from '../../lib/submitCapsule';
-import { limitsForTier } from '../../lib/tierLimits';
+import { submitCapsule, type LostAttempt } from '../../lib/submitCapsule';
+import { limitsForTier, unsyncedPlan } from '../../lib/tierLimits';
 import { toast } from '../../lib/toast';
 import { isLiveActivitySupported } from '../../../modules/expo-live-activity';
 
@@ -69,7 +71,10 @@ export default function CreateScreen() {
   const [draft, setDraft] = useState(initial);
   const [step, setStep] = useState<Step>('moment');
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [sheet, setSheet] = useState<'date' | 'options' | 'group' | null>(null);
+  const [sheet, setSheet] = useState<'date' | 'start' | 'close' | 'options' | 'group' | null>(null);
+  /** The open date sheet came from More options, which returns once it's gone. */
+  const fromOptions = useRef(false);
+  const reopen = useAfterClose(() => setSheet(null));
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sealed, setSealed] = useState<Sealed | null>(null);
@@ -78,6 +83,8 @@ export default function CreateScreen() {
   // Refs, because a second tap lands before the next render.
   const busy = useRef(false);
   const leaving = useRef(false);
+  /** A create whose reply never came, so a retry doesn't make a second one. */
+  const lost = useRef<LostAttempt | null>(null);
   const steppedAt = useRef(0);
   /** The date a group's schedule set, so removing the group can take it back. */
   const groupDate = useRef(params?.groupUnlockHours ? initial.unlockAt : null);
@@ -126,7 +133,7 @@ export default function CreateScreen() {
       currentUserIsHost: true,
       guestMessage: '',
       title: 'This capsule is full',
-      ownerMessage: 'Capsule Pro raises the limit to 50 members.',
+      ownerMessage: 'With Capsule Pro a capsule holds up to 50 people.',
     });
   }
 
@@ -163,7 +170,7 @@ export default function CreateScreen() {
       const members = await getGroupMembers(d.group.id).catch(() => []);
       if (!members.length) { fail(GROUP_FAILED); return; }
     }
-    const result = await submitCapsule(d, { isPro, entitlementsLoading, pendingMedia });
+    const result = await submitCapsule(d, { isPro, entitlementsLoading, pendingMedia, lost });
     if (!result.ok) {
       if (result.reason === 'error') { fail(result.message); return; }
       busy.current = false;
@@ -172,7 +179,9 @@ export default function CreateScreen() {
         currentUserIsHost: true,
         guestMessage: '',
         title: "You've reached 3 capsules",
-        ownerMessage: 'Capsule Pro unlocks unlimited active capsules.',
+        ownerMessage: 'With Capsule Pro you can have as many active capsules as you like.',
+        // The server refused, so its record of this person says free.
+        plan: unsyncedPlan('free', true, isPro, entitlementsLoading),
       });
       return;
     }
@@ -231,8 +240,14 @@ export default function CreateScreen() {
     setErrors({});
   }
 
+  function closeDateSheet() {
+    if (!fromOptions.current) { setSheet(null); return; }
+    fromOptions.current = false;
+    reopen.closeThen(() => setSheet('options'));
+  }
+
   function openSealed(card: any, face: React.ReactNode) {
-    // Done sits where Skip was, so a second tap on Skip would land on it.
+    // A tap that lands as Sealed appears was meant for the step before.
     if (!sealed || leaving.current || tooSoon()) return;
     leaving.current = true;
     const { capsuleId, coverKey, draft: d } = sealed;
@@ -326,10 +341,6 @@ export default function CreateScreen() {
             steps={steps}
             leading={step === 'moment' ? 'close' : 'back'}
             onLeading={onLeading}
-            trailing={step === 'people' && !count ? {
-              label: 'Skip',
-              onPress: () => { if (!busy.current && !tooSoon()) lock({ ...draft, invitees: [] }); },
-            } : undefined}
           />
           {/* No edits or sheets while saving: a sheet would collide with the paywall. */}
           <View style={styles.fill} pointerEvents={saving ? 'none' : 'auto'}>
@@ -378,13 +389,28 @@ export default function CreateScreen() {
 
       <DateSheet
         visible={sheet === 'date'}
-        onClose={() => setSheet(null)}
+        onClose={closeDateSheet}
+        onClosed={reopen.flush}
         draft={draft}
         onDone={({ unlockMode, unlockAt, unlockPicked, eventDay }) => {
           patch({ unlockMode, unlockAt, unlockPicked, eventDay });
-          setSheet(null);
+          closeDateSheet();
         }}
       />
+      {(['start', 'close'] as const).map(kind => (
+        <UploadDateSheet
+          key={kind}
+          kind={kind}
+          visible={sheet === kind}
+          onClose={closeDateSheet}
+          onClosed={reopen.flush}
+          draft={draft}
+          onDone={date => {
+            patch(kind === 'start' ? { startAt: date } : { closeAt: date });
+            closeDateSheet();
+          }}
+        />
+      ))}
       <OptionsSheet
         visible={sheet === 'options'}
         onClose={() => setSheet(null)}
@@ -392,6 +418,7 @@ export default function CreateScreen() {
         patch={patch}
         errors={errors}
         liveSupported={isLiveActivitySupported()}
+        onOpenDate={which => { fromOptions.current = true; setSheet(which); }}
       />
       <GroupPickerSheet visible={sheet === 'group'} onClose={() => setSheet(null)} onPick={pickGroup} />
       <ConfirmModal

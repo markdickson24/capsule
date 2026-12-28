@@ -17,15 +17,9 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests
 
-# The /join/* Netlify Edge Function (netlify/edge-functions/join.ts) returns an
-# HTML page whose whole job is an INLINE <script> that bounces to
-# capsule://join/<id>. The sitewide script-src 'self' above would block it and
-# silently break every invite link and QR code, so scope a policy for that path.
-# More specific paths win for the same header name in _headers.
-/join/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
-
-# Same for the group poster page (netlify/edge-functions/group.ts): one inline script.
+# The group poster page (netlify/edge-functions/group.ts) has one INLINE <script>,
+# which the sitewide script-src 'self' above would block, so scope a policy for that
+# path. More specific paths win for the same header name in _headers.
 /g/*
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
 

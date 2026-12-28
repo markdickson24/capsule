@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   MOMENTS, eventQuestion, suggestDates, initialDraft, withMoment, withEventDay, validateDraft,
-  isDirty, opensLine, shortOpens, optionsSummary, inviteLimit, firstDeadline,
+  isDirty, opensLine, shortOpens, optionsSummary, inviteLimit, votingHoursFromDays,
+  uploadDateProblem, uploadSuggestions,
 } from './createFlow';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
@@ -70,14 +71,14 @@ assert.equal(v({ title: 'a'.repeat(100) }), null);
 assert.deepEqual(v({ title: 'a'.repeat(101) }), { title: 'Name must be 100 characters or less.' });
 assert.equal(v({ note: 'a'.repeat(500) }), null);
 assert.deepEqual(v({ note: 'a'.repeat(501) }), { note: 'Description must be 500 characters or less.' });
-assert.deepEqual(v({ unlockAt: new Date(NaN) }), { unlockAt: 'Set a valid unlock date.' });
-assert.deepEqual(v({ unlockAt: now }), { unlockAt: 'Unlock date must be in the future.' });
-assert.deepEqual(v({ startAt: at(2027, 1, 1) }), { startAt: 'Start date must be before the unlock date.' });
-assert.deepEqual(v({ closeAt: at(2027, 1, 1) }), { closeAt: 'Uploads deadline must be before the unlock date.' });
+assert.deepEqual(v({ unlockAt: new Date(NaN) }), { unlockAt: 'Set a valid opening date.' });
+assert.deepEqual(v({ unlockAt: now }), { unlockAt: 'Opening date must be in the future.' });
+assert.deepEqual(v({ startAt: at(2027, 1, 1) }), { startAt: 'Start date must be before the opening date.' });
+assert.deepEqual(v({ closeAt: at(2027, 1, 1) }), { closeAt: 'Uploads deadline must be before the opening date.' });
 assert.deepEqual(v({ startAt: at(2026, 12, 30), closeAt: at(2026, 12, 28) }),
   { startAt: 'Start date must be before the uploads deadline.' });
-assert.deepEqual(v({ votingHours: 0 }), { votingHours: 'Voting window must be between 1 and 720 hours.' });
-assert.deepEqual(v({ votingHours: 721 }), { votingHours: 'Voting window must be between 1 and 720 hours.' });
+assert.deepEqual(v({ votingHours: 0 }), { votingHours: 'Voting must stay open for 1 hour to 30 days.' });
+assert.deepEqual(v({ votingHours: 721 }), { votingHours: 'Voting must stay open for 1 hour to 30 days.' });
 // Only the first failure, title before note before dates.
 assert.deepEqual(Object.keys(v({ title: '', note: 'a'.repeat(501), unlockAt: now })!), ['title']);
 assert.deepEqual(Object.keys(v({ note: 'a'.repeat(501), unlockAt: now })!), ['note']);
@@ -96,12 +97,12 @@ assert.equal(isDirty({ ...base, unlockAt: at(2027, 1, 1) }, base), true);
 
 // The Opens card: a suggestion's caption, else the distance in days.
 const wed = withEventDay(base, at(2026, 12, 26), now);
-assert.deepEqual(opensLine(wed, now), { title: 'Sunday, Dec 27 · 9:00 AM', sub: 'The morning after the wedding' });
+assert.deepEqual(opensLine(wed, now), { title: 'Sun, Dec 27 at 9:00 AM', sub: 'The morning after the wedding' });
 assert.deepEqual(opensLine({ ...wed, unlockAt: at(2026, 12, 29, 0, 5) }, now),
-  { title: 'Tuesday, Dec 29 · 12:05 AM', sub: 'In 7 days' });
+  { title: 'Tue, Dec 29 at 12:05 AM', sub: 'In 1 week' });
 assert.equal(opensLine({ ...wed, unlockAt: at(2026, 12, 23, 15) }, now).sub, 'Tomorrow');
 // Next year's date says so.
-assert.equal(opensLine({ ...wed, unlockAt: at(2027, 12, 26, 19) }, now).title, 'Sunday, Dec 26, 2027 · 7:00 PM');
+assert.equal(opensLine({ ...wed, unlockAt: at(2027, 12, 26, 19) }, now).title, 'Sun, Dec 26, 2027 at 7:00 PM');
 assert.deepEqual(opensLine({ ...wed, unlockMode: 'proximity' }, now),
   { title: 'When you’re together', sub: 'Opens once everyone is in the same place' });
 assert.equal(opensLine({ ...wed, unlockMode: 'both' }, now).sub, 'Then once you’re all together');
@@ -110,15 +111,15 @@ assert.equal(opensLine({ ...wed, unlockMode: 'both' }, now).sub, 'Then once you�
 const year = new Date().getFullYear();
 const soon = at(year, 12, 27, 9);
 assert.equal(shortOpens({ ...wed, unlockAt: soon }),
-  `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][soon.getDay()]}, Dec 27 · 9:00 AM`);
-assert.match(shortOpens({ ...wed, unlockAt: at(year + 5, 6, 1, 19) }), new RegExp(`Jun 1, ${year + 5} · 7:00 PM$`));
+  `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][soon.getDay()]}, Dec 27 at 9:00 AM`);
+assert.match(shortOpens({ ...wed, unlockAt: at(year + 5, 6, 1, 19) }), new RegExp(`Jun 1, ${year + 5} at 7:00 PM$`));
 assert.equal(shortOpens({ ...wed, unlockMode: 'proximity' }), 'When you’re together');
 
 // More options row; the countdown is only mentioned where the device can show it.
-assert.equal(optionsSummary(base, true), 'Surprise · Live countdown · 48h voting');
+assert.equal(optionsSummary(base, true), 'Surprise · Live countdown · 2 days voting');
 assert.equal(optionsSummary({ ...base, surprise: false, liveActivity: false }, true),
-  'Surprise off · Live countdown off · 48h voting');
-assert.equal(optionsSummary(base, false), 'Surprise · 48h voting');
+  'Surprise off · Live countdown off · 2 days voting');
+assert.equal(optionsSummary(base, false), 'Surprise · 2 days voting');
 
 // Free: 10 people including the owner.
 assert.equal(inviteLimit(10), 9);
@@ -135,16 +136,81 @@ assert.equal(inviteLimit(10), 9);
   assert.deepEqual(kept.unlockAt, picked);
 }
 
-// Switching the deadline on: the picker offers a month out, past a wedding that opens in five days
+// The custom voting field: "3" is three days; 30 is the longest.
+assert.equal(votingHoursFromDays('3'), 72);
+assert.equal(votingHoursFromDays('1'), 24);
+assert.equal(votingHoursFromDays('30'), 720);
+// Cleared, zero, too long, or a point typed on a tablet keyboard: keep the old value.
+// Typing 45 used to save the 4 typed on the way and ignore the rest.
+assert.equal(votingHoursFromDays('31'), 720);
+assert.equal(votingHoursFromDays('45'), 720);
+assert.equal(votingHoursFromDays('100'), 720);
+for (const bad of ['', '0', '1.5', '-2', 'two']) assert.equal(votingHoursFromDays(bad), null);
+
+// Upload dates for a capsule made Tue Dec 22 at 3pm that opens in a month.
 {
   const t0 = at(2026, 12, 22, 15);
-  const month = at(2027, 1, 22, 15);
-  assert.equal(firstDeadline({ ...wed, unlockAt: at(2026, 12, 27, 9) }, month, t0).getTime(), at(2026, 12, 26, 9).getTime());
-  // Opens tonight: a day before is already gone, so half way
-  assert.equal(firstDeadline({ ...wed, unlockAt: at(2026, 12, 22, 19) }, month, t0).getTime(), at(2026, 12, 22, 17).getTime());
-  // Opens in a year, or whenever they're together: the picker's default stands
-  assert.equal(firstDeadline({ ...wed, unlockAt: at(2027, 12, 22, 9) }, month, t0), month);
-  assert.equal(firstDeadline({ ...wed, unlockMode: 'proximity', unlockAt: at(2026, 12, 27, 9) }, month, t0), month);
+  const d = { ...wed, unlockAt: at(2027, 1, 22, 19), startAt: null, closeAt: null };
+  const list = (kind: 'start' | 'close', draft = d, when = t0) =>
+    uploadSuggestions(kind, draft, when).map(s => [s.label, s.date]);
+  const why = (kind: 'start' | 'close', value: Date | null, draft: Parameters<typeof uploadDateProblem>[2] = d) =>
+    uploadDateProblem(kind, value, draft, t0);
+
+  // Planning ahead of a trip.
+  assert.deepEqual(list('start'), [
+    ['Tomorrow', at(2026, 12, 23, 12)], ['This weekend', at(2026, 12, 26, 12)],
+    ['In 3 days', at(2026, 12, 25, 12)], ['In a week', at(2026, 12, 29, 12)],
+  ]);
+  // Setting a deadline.
+  assert.deepEqual(list('close'), [
+    ['Tomorrow', at(2026, 12, 23, 12)], ['In 3 days', at(2026, 12, 25, 12)],
+    ['In a week', at(2026, 12, 29, 12)], ['In a month', at(2027, 1, 22, 12)],
+  ]);
+  // On a Saturday afternoon "This weekend" has passed.
+  assert.equal(list('start', d, at(2026, 12, 26, 15)).some(([label]) => label === 'This weekend'), false);
+  // Opens tomorrow evening: only tomorrow noon is on offer.
+  assert.deepEqual(list('close', { ...d, unlockAt: at(2026, 12, 23, 19) }), [['Tomorrow', at(2026, 12, 23, 12)]]);
+
+  // "Right away" and "When it opens" are always allowed.
+  assert.equal(why('start', null), null);
+  assert.equal(why('close', null), null);
+  // The same minute as the opening is too late, whatever the seconds say.
+  assert.equal(why('close', new Date(d.unlockAt.getTime() + 30_000)), 'Pick a time before it opens.');
+  // A start picked past the opening.
+  assert.equal(why('start', at(2027, 2, 1, 12)), 'Pick a time before it opens.');
+  // Opens when together: the placeholder date limits nothing.
+  assert.equal(why('close', at(2027, 2, 1, 12), { ...d, unlockMode: 'proximity' }), null);
+  // Uploads can't open at or after they close, nor close at or before they open.
+  const noon = at(2026, 12, 25, 12);
+  assert.equal(why('start', noon, { ...d, closeAt: noon }), 'Pick a time before uploads close.');
+  assert.equal(why('close', noon, { ...d, startAt: noon }), 'Pick a time after uploads open.');
+  // Today tapped on the calendar (noon) at 3pm.
+  assert.equal(why('close', at(2026, 12, 22, 12)), 'That time has already passed.');
+  // Editing a capsule whose deadline has passed: leaving it as it is stays allowed.
+  assert.equal(why('close', at(2026, 12, 20, 12), { ...d, closeAt: at(2026, 12, 20, 12) }), null);
+  // A start in the past only means uploads are open.
+  assert.equal(why('start', at(2026, 12, 20, 12)), null);
 }
+
+// A deadline picked earlier today made a capsule nobody could ever upload to.
+assert.deepEqual(v({ closeAt: at(2026, 12, 22, 9) }), { closeAt: 'Uploads deadline must be in the future.' });
+assert.deepEqual(v({ closeAt: now }), { closeAt: 'Uploads deadline must be in the future.' });
+assert.deepEqual(v({ unlockMode: 'proximity', closeAt: at(2026, 12, 1) }),
+  { closeAt: 'Uploads deadline must be in the future.' });
+
+// Edit: a Together + date capsule whose date has passed can still be renamed,
+// and so can one whose uploads deadline has passed.
+const edit = (patch: object, unlockChanged: boolean) =>
+  validateDraft({ ...ok, ...patch }, now, { unlockChanged });
+assert.equal(edit({ unlockMode: 'both', unlockAt: at(2026, 12, 1) }, false), null);
+assert.equal(edit({ unlockAt: at(2026, 12, 1) }, false), null);
+assert.equal(edit({ closeAt: at(2026, 12, 1) }, false), null);
+// A new past date, or a new mode over a stale one, still needs a future date.
+assert.deepEqual(edit({ unlockAt: at(2026, 12, 1) }, true), { unlockAt: 'Opening date must be in the future.' });
+// The other ordering checks stay.
+assert.deepEqual(edit({ unlockAt: at(2026, 12, 1), closeAt: at(2026, 12, 2) }, false),
+  { closeAt: 'Uploads deadline must be before the opening date.' });
+assert.deepEqual(edit({ unlockAt: at(2026, 12, 1), startAt: at(2026, 12, 2) }, false),
+  { startAt: 'Start date must be before the opening date.' });
 
 console.log('createFlow: all assertions passed');

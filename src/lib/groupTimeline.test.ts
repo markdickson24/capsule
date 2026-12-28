@@ -53,6 +53,9 @@ assert.equal(capsuleName('Lake weekend', 'Sunday Hikers', true), 'Lake weekend')
 assert.equal(capsulePhase(capsule('a', { contribution_start_at: iso(2027, 1, 1), unlock_mode: 'proximity' }), now), 'notStarted');
 assert.equal(capsulePhase(capsule('a', { unlock_mode: 'proximity' }), now), 'together');
 assert.equal(capsulePhase(capsule('a', { unlock_mode: 'both', contribution_start_at: iso(2026, 1, 1) }), now), 'locked');
+// Past its date a "both" capsule only waits for people; it isn't unlocking.
+assert.equal(capsulePhase(capsule('a', { unlock_mode: 'both', unlock_at: iso(2026, 1, 1) }), now), 'together');
+assert.equal(capsulePhase(capsule('a', { unlock_at: iso(2026, 1, 1) }), now), 'locked');
 assert.equal(capsulePhase(capsule('a', { status: 'unlocked' }), now), 'opened');
 
 type Input = Parameters<typeof timelineItems<TimelineCapsule>>[0];

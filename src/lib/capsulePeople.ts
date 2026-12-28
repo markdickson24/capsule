@@ -25,16 +25,14 @@ export function sortPeople(people: Person[]): Person[] {
   return [...people].sort((a, b) => rank(a) - rank(b));
 }
 
-export function peopleSummary(people: Person[]): string {
+/** The one count on the People sheet. Invites hold a spot, like the member cap. */
+export function peopleLine(people: Person[], limit: number | null): string {
   const joined = people.filter(p => p.joined).length;
   const invited = people.length - joined;
-  return invited > 0 ? `${joined} in · ${invited} invited` : `${joined} in`;
-}
-
-/** Invites hold a spot too, like the member cap. Null when there is no limit. */
-export function spotsLine(taken: number, limit: number | null): string | null {
-  if (limit === null || !Number.isFinite(limit)) return null;
-  return `${taken} of ${limit} spots taken`;
+  const count = limit !== null && Number.isFinite(limit)
+    ? `${people.length} of ${limit}`
+    : `${joined} ${joined === 1 ? 'person' : 'people'}`;
+  return invited > 0 ? `${count} · ${invited} invited` : count;
 }
 
 /** Members plus this session's invites, counted once even after a reload. */

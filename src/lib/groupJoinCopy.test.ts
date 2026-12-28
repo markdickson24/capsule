@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { opensTitle, peopleLine, joinRows } from './groupJoinCopy';
+import { opensTitle, peopleLine, joinRows, GROUP_LOOKUP_ERRORS } from './groupJoinCopy';
+import { LOOKUP_ERRORS } from './joinPreview';
 
 const zone = 'America/New_York';
 const now = Date.parse('2026-12-24T12:00:00Z');
@@ -33,5 +34,9 @@ for (const [recurrence, add, last] of [
   const rows = joinRows({ recurrence, opensAt: null, hasLast: true }, now, zone);
   assert.deepEqual([rows[0].title, rows[1].title], [add, last]);
 }
+
+// A lookup that never reached the server says the same for a group as for a capsule.
+assert.equal(GROUP_LOOKUP_ERRORS.connection?.title, 'Couldn’t load this invite');
+assert.equal(GROUP_LOOKUP_ERRORS.connection, LOOKUP_ERRORS.connection);
 
 console.log('groupJoinCopy: all assertions passed');

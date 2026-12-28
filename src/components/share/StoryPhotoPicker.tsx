@@ -6,6 +6,7 @@ import { haptics } from '../../lib/haptics';
 import type { StoryPhoto } from '../../lib/storyShare';
 import Sheet from '../capsule/Sheet';
 import PressableScale from '../PressableScale';
+import MainButton from '../MainButton';
 
 const MAX = 4;
 const GAP = 2;
@@ -76,17 +77,7 @@ export default function StoryPhotoPicker({ visible, multiple, photos, selected, 
           );
         }}
       />
-      {multiple && (
-        <PressableScale
-          style={[styles.done, { backgroundColor: accentColor }, draft.length < 2 && styles.off]}
-          onPress={() => onPick(draft)}
-          disabled={draft.length < 2}
-          accessibilityRole="button"
-          accessibilityLabel="Done"
-        >
-          <Text style={[styles.doneText, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>Done</Text>
-        </PressableScale>
-      )}
+      {multiple && <MainButton label="Done" onPress={() => onPick(draft)} disabled={draft.length < 2} />}
     </Sheet>
   );
 }
@@ -100,7 +91,4 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   badgeText: { fontSize: 13, fontWeight: '700' },
-  done: { height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  off: { opacity: 0.4 },
-  doneText: { fontSize: 16, fontWeight: '700' },
 });

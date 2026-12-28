@@ -8,11 +8,13 @@ import { haptics } from '../../lib/haptics';
 import { CapsuleAwards, SUGGEST_MAX, SUGGEST_MIN } from '../../hooks/useCapsuleAwards';
 import type { SuperlativeTargetType } from '../../types/database';
 import { ImageIcon, Users } from './CapsuleIcons';
-import { BigButton, styles as shared } from './AwardsParts';
+import { styles as shared } from './AwardsParts';
+import MainButton from '../MainButton';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 const TARGETS = [
   { value: 'person', label: 'Person', Icon: Users },
-  { value: 'media', label: 'Photo/Video', Icon: ImageIcon },
+  { value: 'media', label: 'Photo or video', Icon: ImageIcon },
 ] as const;
 
 /** The "Suggest an award" page. Mounted afresh for each push. */
@@ -64,7 +66,7 @@ export default function AwardsSuggest({ awards, onBusy, onDone }: {
         contentContainerStyle={[styles.fields, { paddingBottom: covered }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={shared.sub}>Members upvote suggestions; once enough people upvote, voting opens.</Text>
+        <Text style={shared.sub} maxFontSizeMultiplier={MAX_FONT_SCALE}>Voting opens once enough people upvote it.</Text>
         <TextInput
           ref={input}
           style={styles.input}
@@ -74,9 +76,10 @@ export default function AwardsSuggest({ awards, onBusy, onDone }: {
           placeholderTextColor={PLACEHOLDER_COLOR}
           maxLength={SUGGEST_MAX}
           accessibilityLabel="Award name"
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
         />
-        <Text style={styles.count}>{length}/{SUGGEST_MAX}</Text>
-        <Text style={shared.sub}>Award goes to a…</Text>
+        <Text style={styles.count} maxFontSizeMultiplier={MAX_FONT_SCALE}>{length}/{SUGGEST_MAX}</Text>
+        <Text style={shared.sub} maxFontSizeMultiplier={MAX_FONT_SCALE}>Award goes to a…</Text>
         <View style={styles.toggle}>
           {TARGETS.map(({ value, label: name, Icon }) => {
             const on = target === value;
@@ -96,10 +99,10 @@ export default function AwardsSuggest({ awards, onBusy, onDone }: {
             );
           })}
         </View>
-        {error ? <Text style={shared.error}>{error}</Text> : null}
+        {error ? <Text style={shared.error} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
       </ScrollView>
       <Animated.View style={{ transform: [{ translateY: lift }] }}>
-        <BigButton label="Add suggestion" onPress={submit} disabled={!valid} loading={submitting} />
+        <MainButton label="Add suggestion" onPress={submit} disabled={!valid} loading={submitting} />
       </Animated.View>
     </View>
   );

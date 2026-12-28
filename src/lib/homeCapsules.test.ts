@@ -99,7 +99,7 @@ assert.equal(ringStatus(left(4 * H + 12 * M), NOW).label, '4h 12m');
 assert.equal(ringStatus(left(H), NOW).label, '1h 0m');
 assert.equal(ringStatus(left(12 * M), NOW).label, '12m');
 assert.equal(ringStatus(left(30 * S), NOW).label, '<1m');
-assert.deepEqual(ringStatus(left(0), NOW), { label: 'Unlocking…', urgent: true });
+assert.deepEqual(ringStatus(left(0), NOW), { label: 'Opening…', urgent: true });
 assert.equal(ringStatus(cap({ contribution_start_at: at(3 * D + H) }), NOW).label, 'Starts 3d');
 assert.equal(ringStatus(cap({ contribution_start_at: at(4 * H) }), NOW).label, 'Starts 4h');
 assert.equal(ringStatus(cap({ contribution_start_at: at(12 * M) }), NOW).label, 'Starts 12m');
@@ -120,13 +120,13 @@ assert.equal(ringProgress(cap({ status: 'unlocked' }), NOW), 1);
 assert.equal(ringProgress(cap({ contribution_start_at: at(D) }), NOW), 0);
 
 // Row subtitles.
-assert.equal(rowSubtitle(cap(), NOW), 'Unlocks in 12 days');
-assert.equal(rowSubtitle(left(D), NOW), 'Unlocks in 1 day');
-assert.equal(rowSubtitle(left(4 * H + M), NOW), 'Unlocks in 4 hours');
-assert.equal(rowSubtitle(left(H), NOW), 'Unlocks in 1 hour');
-assert.equal(rowSubtitle(left(12 * M), NOW), 'Unlocks in 12 minutes');
-assert.equal(rowSubtitle(left(S), NOW), 'Unlocks in 1 minute');
-assert.equal(rowSubtitle(left(0), NOW), 'Unlocking…');
+assert.equal(rowSubtitle(cap(), NOW), 'Opens in 12 days');
+assert.equal(rowSubtitle(left(D), NOW), 'Opens in 1 day');
+assert.equal(rowSubtitle(left(4 * H + M), NOW), 'Opens in 4 hours');
+assert.equal(rowSubtitle(left(H), NOW), 'Opens in 1 hour');
+assert.equal(rowSubtitle(left(12 * M), NOW), 'Opens in 12 minutes');
+assert.equal(rowSubtitle(left(S), NOW), 'Opens in 1 minute');
+assert.equal(rowSubtitle(left(0), NOW), 'Opening…');
 assert.equal(rowSubtitle(cap({ contribution_start_at: at(3 * D) }), NOW), 'Starts in 3 days');
 assert.equal(rowSubtitle(cap({ status: 'unlocked', unlocked_at: new Date(2026, 10, 23, 12).toISOString() }), NOW), 'Opened Nov 23');
 assert.equal(rowSubtitle(cap({ status: 'unlocked', unlocked_at: new Date(2025, 10, 23, 12).toISOString() }), NOW), 'Opened Nov 23, 2025');
@@ -134,9 +134,9 @@ assert.equal(rowSubtitle(cap({ status: 'unlocked', unlock_mode: 'proximity' }), 
 
 // Hero date line.
 const sat = new Date(2026, 11, 19, 19, 0).toISOString();
-assert.equal(heroDateLine(cap({ unlock_at: sat, owner_preview_locked: true }), NOW), 'Sat, Dec 19 · 7:00 PM · Surprise mode');
-assert.equal(heroDateLine(cap({ unlock_at: sat }), NOW), 'Sat, Dec 19 · 7:00 PM');
-assert.equal(heroDateLine(cap({ unlock_at: new Date(2027, 0, 1, 0, 5).toISOString() }), NOW), 'Fri, Jan 1, 2027 · 12:05 AM');
+assert.equal(heroDateLine(cap({ unlock_at: sat, owner_preview_locked: true }), NOW), 'Sat, Dec 19 at 7:00 PM · Surprise mode');
+assert.equal(heroDateLine(cap({ unlock_at: sat }), NOW), 'Sat, Dec 19 at 7:00 PM');
+assert.equal(heroDateLine(cap({ unlock_at: new Date(2027, 0, 1, 0, 5).toISOString() }), NOW), 'Fri, Jan 1, 2027 at 12:05 AM');
 assert.equal(heroDateLine(cap({ unlock_mode: 'proximity', owner_preview_locked: true }), NOW), 'Surprise mode');
 assert.equal(heroDateLine(cap({ status: 'unlocked' }), NOW), null);
 

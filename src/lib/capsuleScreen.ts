@@ -1,13 +1,21 @@
 // Pure decisions behind the capsule screen. No react-native imports.
+import { dayAndTimeText, shortDayText } from './dateText';
 import { blockHeight, blockTiles, flipOrder, mosaicBlocks, MOSAIC_GAP } from './capsuleMosaic';
 
 export type AwardsPhaseName = 'none' | 'voting' | 'counting' | 'winners';
 
 export type MainKind =
   | 'add' | 'notStarted' | 'closed' | 'viewOnly'
-  | 'vote' | 'counting' | 'winners' | 'suggest';
+  | 'vote' | 'counting' | 'winners' | 'suggest' | 'noAwards' | 'relive';
 
-export type MainAction = { kind: MainKind; label: string; disabled: boolean; icon: 'camera' | 'trophy' | 'lock' };
+export type MainAction = {
+  kind: MainKind;
+  label: string;
+  disabled: boolean;
+  icon: 'camera' | 'trophy' | 'lock' | 'play';
+  /** Smaller text beside the label, like how far playback got. */
+  detail?: string;
+};
 
 export function mainAction(a: {
   opened: boolean;
@@ -25,9 +33,8 @@ export function mainAction(a: {
     if (a.phase === 'voting') return { kind: 'vote', label: 'Vote on awards', disabled: false, icon: 'trophy' };
     if (a.phase === 'counting') return { kind: 'counting', label: 'Counting votes', disabled: true, icon: 'trophy' };
     if (a.phase === 'winners') return { kind: 'winners', label: 'See winners', disabled: false, icon: 'trophy' };
-    // No awards at all: adding stays the main thing while the capsule takes
-    // uploads, otherwise the button is the way into suggesting one.
-    return a.canUpload ? add : suggest;
+    // Voting is over with no awards, so none can be suggested any more.
+    return a.canUpload ? add : { kind: 'noAwards', label: 'No awards', disabled: true, icon: 'trophy' };
   }
   if (a.canUpload) return add;
   if (a.notStarted) return { kind: 'notStarted', label: 'Not started yet', disabled: true, icon: 'lock' };
@@ -35,18 +42,10 @@ export function mainAction(a: {
   return { kind: 'closed', label: 'Uploads closed', disabled: true, icon: 'lock' };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY = 24 * 60 * 60 * 1000;
 
 /** "Sun, Dec 27 at 9:00 AM" in device-local time; the year only when it differs. */
-export function dayAndTime(iso: string, now: number): string {
-  const d = new Date(iso);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : `, ${d.getFullYear()}`;
-  const h = d.getHours();
-  const time = `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-  return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}${year} at ${time}`;
-}
+export const dayAndTime = (iso: string, now: number): string => dayAndTimeText(iso, now);
 
 export function chipText(a: {
   opened: boolean;
@@ -57,9 +56,7 @@ export function chipText(a: {
 }): string {
   if (a.opened) {
     if (!a.openedAt) return 'Opened';
-    const d = new Date(a.openedAt);
-    const year = d.getFullYear() === new Date(a.now).getFullYear() ? '' : `, ${d.getFullYear()}`;
-    return `Opened ${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
+    return `Opened ${shortDayText(a.openedAt, a.now)}`;
   }
   if (a.notStarted) return 'Not started yet';
   return a.surprise ? 'Locked · surprise mode' : 'Locked';

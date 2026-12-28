@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { cache } from '../lib/cache';
 import { sessionStore } from '../lib/sessionStore';
+import { reportError } from '../lib/sentry';
 
 // Module-level in-flight request registry, shared across every useCachedFetch
 // instance. Collapses N simultaneous callers of the same key (e.g. every
@@ -52,6 +53,11 @@ function fetchOnce<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
       }
       return result;
     })
+    // Here, not in the hook, so N consumers of one request report it once.
+    .catch(error => {
+      reportError(error, { where: 'useCachedFetch', extra: { key } });
+      throw error;
+    })
     .finally(() => {
       // Identity-guarded: if `force` (below) already discarded this entry
       // in favor of a newer request, a late-resolving old promise must not
@@ -66,9 +72,11 @@ export function useCachedFetch<T>(
   key: string,
   fetcher: () => Promise<T>,
   deps: unknown[] = [],
-): { data: T | null; loading: boolean; refresh: (force?: boolean) => Promise<void> } {
+): { data: T | null; loading: boolean; failed: boolean; refresh: (force?: boolean) => Promise<void> } {
   const [data, setData] = useState<T | null>(() => cache.get<T>(key));
   const [loading, setLoading] = useState(data === null);
+  // The last fetch threw. `data` keeps whatever it held before.
+  const [failed, setFailed] = useState(false);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   // Bumped on every doFetch call so a slow, superseded response can't
@@ -81,9 +89,12 @@ export function useCachedFetch<T>(
     // entry so a genuinely hung fetch doesn't just get silently re-awaited —
     // a retry tap must actually start a new request.
     if (force) inFlight.delete(key);
+    setFailed(false);
     try {
       const result = await fetchOnce(key, () => fetcherRef.current());
       if (id === callId.current) setData(result);
+    } catch {
+      if (id === callId.current) setFailed(true);
     } finally {
       if (id === callId.current) setLoading(false);
     }
@@ -98,6 +109,7 @@ export function useCachedFetch<T>(
         // first render; a stale/expired entry falls through to doFetch().
         setData(cached);
         setLoading(false);
+        setFailed(false);
       } else {
         setLoading(true);
         doFetch();
@@ -115,5 +127,5 @@ export function useCachedFetch<T>(
     });
   }, [key, doFetch]);
 
-  return { data, loading, refresh: doFetch };
+  return { data, loading, failed, refresh: doFetch };
 }

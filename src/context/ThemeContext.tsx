@@ -143,11 +143,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (cached?.accentGradient !== undefined) setAccentGradientState(parseGradient(cached.accentGradient));
 
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('users')
           .select('accent_color, home_layout, accent_gradient')
           .eq('id', userId)
           .single();
+        // Offline this returns an error rather than throwing; keep the cached look.
+        if (error) return;
         const accent = (data as any)?.accent_color;
         const layout = (data as any)?.home_layout;
         if (accent) setAccentColorState(accent);
@@ -193,7 +195,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       // State/local cache already updated, so the color still looks saved on
       // this device — but it won't survive a fresh sign-in elsewhere or a
       // cache-miss without this toast telling the user the write didn't land.
-      if (error) toast.error("Couldn't save your color — try again.");
+      if (error) toast.error("Couldn't save your color. Try again.");
     }
   }
 
@@ -203,7 +205,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (session) {
       writeCachedTheme(session.user.id, { accentColor, homeLayout: layout, accentGradient: accentGradient ? serializeGradient(accentGradient) : null });
       const { error } = await supabase.from('users').update({ home_layout: layout }).eq('id', session.user.id);
-      if (error) toast.error("Couldn't save your layout preference — try again.");
+      if (error) toast.error("Couldn't save your layout preference. Try again.");
     }
   }
 
@@ -218,7 +220,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const serialized = g ? serializeGradient(g) : null;
       writeCachedTheme(session.user.id, { accentColor: solid, homeLayout, accentGradient: serialized });
       const { error } = await supabase.from('users').update({ accent_gradient: serialized, accent_color: solid }).eq('id', session.user.id);
-      if (error) toast.error("Couldn't save your theme — try again.");
+      if (error) toast.error("Couldn't save your theme. Try again.");
     }
   }
 

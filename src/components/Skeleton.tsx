@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, memo } from 'react';
+import React, { useEffect, useRef, useState, memo } from 'react';
 import {
   View, Animated, Easing, StyleSheet, AccessibilityInfo,
   ViewStyle, Platform,
 } from 'react-native';
+import { reduceMotion } from '../lib/motion';
 
 const BASE_COLOR = '#1A1A1A';
 const HIGHLIGHT_COLOR = '#252525';
@@ -21,20 +22,19 @@ const SkeletonBox = memo(function SkeletonBox({
   style,
 }: SkeletonProps) {
   const opacity = useRef(new Animated.Value(0.5)).current;
-  const reducedMotion = useRef(false);
+  const [still, setStill] = useState(reduceMotion);
 
   useEffect(() => {
-    const sub = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      (v) => { reducedMotion.current = v; },
-    );
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => {
-      reducedMotion.current = v;
-    });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setStill);
+    AccessibilityInfo.isReduceMotionEnabled().then(setStill);
     return () => sub.remove();
   }, []);
 
   useEffect(() => {
+    if (still) {
+      opacity.setValue(1);
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
@@ -53,7 +53,7 @@ const SkeletonBox = memo(function SkeletonBox({
     );
     loop.start();
     return () => loop.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View
@@ -124,6 +124,37 @@ export function SkeletonCard({ style }: { style?: ViewStyle }) {
       <SkeletonBox height={18} width="70%" borderRadius={6} />
       <SkeletonText lines={2} lineHeight={12} gap={8} />
       <SkeletonBox height={12} width="45%" borderRadius={6} />
+    </View>
+  );
+}
+
+/** Home while it loads: status tray, hero card, "All capsules" and its rows. */
+export function SkeletonHome() {
+  return (
+    <View accessible accessibilityLabel="Loading">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={sk.homeTray}>
+          {[0, 1, 2, 3, 4].map(i => (
+            <View key={i} style={sk.homeRing}>
+              <View style={sk.homeFace}><SkeletonCircle size={64} /></View>
+              <View style={sk.homeRingTitle}><SkeletonBox width={52} height={10} borderRadius={4} /></View>
+              <View style={sk.homeRingStatus}><SkeletonBox width={32} height={9} borderRadius={4} /></View>
+            </View>
+          ))}
+        </View>
+        <View style={sk.homeHero}><SkeletonBox height={340} borderRadius={26} /></View>
+        <View style={sk.homeHeading}><SkeletonBox width={108} height={16} borderRadius={6} /></View>
+        {[0, 1, 2].map(i => (
+          <View key={i} style={sk.homeRow}>
+            <SkeletonBox width={56} height={56} borderRadius={12} />
+            <View style={sk.homeRowText}>
+              <SkeletonBox width="65%" height={15} borderRadius={6} />
+              <SkeletonBox width="45%" height={12} borderRadius={5} />
+            </View>
+            <SkeletonCircle size={24} />
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -215,6 +246,24 @@ const sk = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  // Sizes mirror HomeScreen, StatusTray, NextUnlockHero and CapsuleRow, so nothing jumps.
+  homeTray: {
+    flexDirection: 'row', gap: 14, paddingHorizontal: 16,
+    marginTop: 12, marginBottom: 12, overflow: 'hidden',
+  },
+  homeRing: { width: 76, alignItems: 'center', gap: 6 },
+  homeFace: { width: 76, height: 76, padding: 6 },
+  homeRingTitle: { height: 14, justifyContent: 'center' },
+  homeRingStatus: { height: 13, justifyContent: 'center' },
+  homeHero: { paddingHorizontal: 16 },
+  homeHeading: { height: 22, justifyContent: 'center', marginHorizontal: 16, marginTop: 18, marginBottom: 10 },
+  homeRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    marginHorizontal: 16, marginBottom: 10,
+    paddingVertical: 10, paddingLeft: 10, paddingRight: 14,
+    backgroundColor: BASE_COLOR, borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A',
+  },
+  homeRowText: { flex: 1, gap: 8 },
   notifRow: {
     flexDirection: 'row',
     alignItems: 'center',

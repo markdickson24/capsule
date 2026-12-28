@@ -4,13 +4,13 @@ import { useTheme } from '../../context/ThemeContext';
 import { haptics } from '../../lib/haptics';
 import { quickDates } from '../../lib/onboardingFlow';
 import PressableScale from '../PressableScale';
+import MainButton from '../MainButton';
 import { Close } from '../capsule/CapsuleIcons';
 import Sheet from '../capsule/Sheet';
 import MonthGrid, { monthIndex } from '../create/MonthGrid';
 import TimeRow from '../create/TimeRow';
+import { dayAndTimeText, dayText } from '../../lib/dateText';
 
-const day = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /** Edits a copy of the date: the white button commits it, closing drops it. */
 export default function OpenDateSheet({ visible, value, onClose, onDone }: {
@@ -40,7 +40,7 @@ export default function OpenDateSheet({ visible, value, onClose, onDone }: {
     return next;
   };
   const picks = quickDates(now, date);
-  const label = `Opens ${day(date)} · ${clock(date)}`;
+  const label = `Opens ${dayAndTimeText(date, now)}`;
 
   const done = () => {
     // The chosen time may have passed while the sheet sat open.
@@ -66,7 +66,7 @@ export default function OpenDateSheet({ visible, value, onClose, onDone }: {
               <Close size={16} color="#FFFFFF" />
             </PressableScale>
           </View>
-          <Text style={styles.sub} maxFontSizeMultiplier={1.3}>Capsule unlocks for everyone</Text>
+          <Text style={styles.sub} maxFontSizeMultiplier={1.3}>It opens for everyone at once</Text>
         </View>
       }
     >
@@ -81,10 +81,10 @@ export default function OpenDateSheet({ visible, value, onClose, onDone }: {
                   haptic={false}
                   onPress={() => { haptics.selection(); choose(p.date); }}
                   accessibilityRole="button"
-                  accessibilityLabel={`${p.label}, ${day(p.date)}`}
+                  accessibilityLabel={`${p.label}, ${dayText(p.date, now)}`}
                 >
                   <Text style={styles.pickLabel} maxFontSizeMultiplier={1.3}>{p.label}</Text>
-                  <Text style={styles.pickDate} maxFontSizeMultiplier={1.3}>{day(p.date)}</Text>
+                  <Text style={styles.pickDate} maxFontSizeMultiplier={1.3}>{dayText(p.date, now)}</Text>
                 </PressableScale>
               ))}
             </View>
@@ -106,16 +106,7 @@ export default function OpenDateSheet({ visible, value, onClose, onDone }: {
             That time has already passed. Pick a later one.
           </Text>
         )}
-        <PressableScale
-          style={[styles.done, past && styles.doneOff]}
-          disabled={past}
-          onPress={done}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: past }}
-        >
-          <Text style={styles.doneText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text>
-        </PressableScale>
+        <MainButton label={label} onPress={done} disabled={past} />
       </View>
     </Sheet>
   );
@@ -140,7 +131,4 @@ const styles = StyleSheet.create({
   pickLabel: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   pickDate: { fontSize: 12, fontWeight: '500', color: '#888888' },
   error: { fontSize: 13, fontWeight: '600', color: '#FF3B30', textAlign: 'center' },
-  done: { height: 52, borderRadius: 100, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  doneOff: { opacity: 0.4 },
-  doneText: { fontSize: 16, fontWeight: '700', color: '#0A0A0A' },
 });

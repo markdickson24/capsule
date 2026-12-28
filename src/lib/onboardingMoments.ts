@@ -16,8 +16,6 @@ export type Moment = {
   icon: string; // Ionicons glyph name
   label: string;
   titleSeed: string;
-  /** Screen 3 flavor line under the capsule card. */
-  flavor: string;
   /** Screen 5 invite nudge. */
   nudge: string;
   dateChips: MomentDateChip[];
@@ -62,7 +60,6 @@ export const MOMENTS: Moment[] = [
     icon: 'heart-outline',
     label: 'A wedding',
     titleSeed: 'The Wedding Capsule',
-    flavor: "Every guest's photos, opened when the chaos settles.",
     nudge: "Who's in the wedding party?",
     dateChips: [
       { label: 'After the honeymoon', resolve: () => daysFromNow(21) },
@@ -74,7 +71,6 @@ export const MOMENTS: Moment[] = [
     icon: 'airplane-outline',
     label: 'A trip',
     titleSeed: `Summer Trip ${new Date().getFullYear()}`,
-    flavor: 'Shoot now, relive it on the couch.',
     nudge: "Who's coming on the trip?",
     dateChips: [
       { label: "When we're home", resolve: () => daysFromNow(14) },
@@ -86,7 +82,6 @@ export const MOMENTS: Moment[] = [
     icon: 'happy-outline',
     label: "A baby's first year",
     titleSeed: "Baby's First Year",
-    flavor: 'Every milestone, sealed until the candles.',
     nudge: 'Grandparents love this part.',
     dateChips: [
       { label: 'Their 1st birthday', resolve: () => yearsFromNow(1) },
@@ -97,7 +92,6 @@ export const MOMENTS: Moment[] = [
     icon: 'school-outline',
     label: 'A big milestone',
     titleSeed: 'The Milestone Capsule',
-    flavor: "Lock it now. Open it when you've made it.",
     nudge: "Who's on this journey with you?",
     dateChips: [
       { label: 'Six months from now', resolve: () => daysFromNow(182) },
@@ -109,7 +103,6 @@ export const MOMENTS: Moment[] = [
     icon: 'wine-outline',
     label: 'A party or event',
     titleSeed: 'The Big Night',
-    flavor: "Everyone's angle of the same night.",
     nudge: 'Who else was there?',
     dateChips: [
       { label: 'Tomorrow morning', resolve: () => daysFromNow(1, 9) },
@@ -121,7 +114,6 @@ export const MOMENTS: Moment[] = [
     icon: 'sparkles-outline',
     label: 'Just memories',
     titleSeed: 'Our Capsule',
-    flavor: 'Photos are better with a little patience.',
     nudge: 'Who should be in this?',
     dateChips: [
       { label: "New Year's Eve", resolve: () => nextNewYearsEve() },

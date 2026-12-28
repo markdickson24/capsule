@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, ScrollView,
+  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Keyboard,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import LoadingBrand from './LoadingBrand';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import MainButton from './MainButton';
+import Sheet, { SheetClose } from './capsule/Sheet';
+import { CheckCircleIcon } from './OutlineIcons';
+import { MAX_FONT_SCALE } from '../lib/uiTokens';
 import { supabase } from '../lib/supabase';
 import { sessionStore } from '../lib/sessionStore';
 import { useTheme, PLACEHOLDER_COLOR } from '../context/ThemeContext';
@@ -44,6 +47,17 @@ export default function ReportModal({
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const keyboardHeight = useKeyboardHeight();
+  const scrollRef = useRef<ScrollView>(null);
+  const detailsFocused = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  // The details box and the error are last, so the end is where they are.
+  function revealEnd() {
+    if (detailsFocused.current || error) scrollRef.current?.scrollToEnd();
+  }
 
   function reset() {
     setReason(null); setDetails(''); setSubmitting(false); setDone(false); setError('');
@@ -51,7 +65,8 @@ export default function ReportModal({
 
   function handleClose() {
     if (submitting) return;
-    reset();
+    clearTimeout(closeTimer.current);
+    detailsFocused.current = false;
     onClose();
   }
 
@@ -72,119 +87,115 @@ export default function ReportModal({
     });
     if (err) {
       setSubmitting(false);
-      setError('Could not submit your report. Please try again.');
+      setError("Couldn't submit your report. Try again.");
       return;
     }
     setSubmitting(false);
     setDone(true);
-    setTimeout(handleClose, 1400);
+    closeTimer.current = setTimeout(handleClose, 1400);
   }
 
   const title = targetType === 'media' ? 'Report this content' : 'Report this user';
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          {done ? (
-            <View style={styles.doneWrap}>
-              <Ionicons name="checkmark-circle" size={40} color="#30D158" />
-              <Text style={styles.doneTitle}>Report submitted</Text>
-              <Text style={styles.doneMsg}>Thanks — our team will review this.</Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.header}>
-                <Text style={styles.title}>{title}</Text>
-                <TouchableOpacity onPress={handleClose} disabled={submitting} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
-                  <Ionicons name="close" size={22} color="#888888" />
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.subtitle}>Why are you reporting this?</Text>
-
-              <ScrollView style={styles.reasons} keyboardShouldPersistTaps="handled">
-                {REASONS.map(r => {
-                  const active = reason === r.value;
-                  return (
-                    <TouchableOpacity
-                      key={r.value}
-                      style={[styles.reasonRow, active && { borderColor: accentColor }]}
-                      onPress={() => setReason(r.value)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.reasonText}>{r.label}</Text>
-                      <Ionicons
-                        name={active ? 'radio-button-on' : 'radio-button-off'}
-                        size={20}
-                        color={active ? accentColor : '#555555'}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              <TextInput
-                style={styles.details}
-                placeholder="Add details (optional)"
-                placeholderTextColor={PLACEHOLDER_COLOR}
-                value={details}
-                onChangeText={setDetails}
-                multiline
-                maxLength={500}
-              />
-
-              {error ? <Text style={styles.error}>{error}</Text> : null}
-
-              <TouchableOpacity
-                style={[
-                  styles.submit,
-                  { backgroundColor: reason ? accentColor : '#2A2A2A' },
-                ]}
-                onPress={submit}
-                disabled={!reason || submitting}
-                activeOpacity={0.85}
-              >
-                {submitting ? (
-                  <LoadingBrand size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitText}>Submit report</Text>
-                )}
-              </TouchableOpacity>
-            </>
-          )}
+    <Sheet
+      visible={visible}
+      header={done ? undefined : (
+        <View style={styles.header}>
+          <View style={styles.titles}>
+            <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{title}</Text>
+            <Text style={styles.subtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Why are you reporting this?</Text>
+          </View>
+          <SheetClose onPress={handleClose} />
         </View>
-      </View>
-    </Modal>
+      )}
+      locked={submitting}
+      // A tap outside or a drag puts the keyboard away first, keeping what was typed.
+      onClose={() => { if (keyboardHeight > 0) Keyboard.dismiss(); else handleClose(); }}
+      onClosed={reset}
+    >
+      {done ? (
+        <View style={styles.doneWrap}>
+          <CheckCircleIcon size={40} color="#30D158" />
+          <Text style={styles.doneTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Report submitted</Text>
+          <Text style={styles.doneMsg} maxFontSizeMultiplier={MAX_FONT_SCALE}>Thanks. Our team will review this.</Text>
+        </View>
+      ) : (
+        <>
+          <ScrollView
+            ref={scrollRef}
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            onLayout={revealEnd}
+            onContentSizeChange={revealEnd}
+          >
+            {REASONS.map(r => {
+              const active = reason === r.value;
+              return (
+                <TouchableOpacity
+                  key={r.value}
+                  style={[styles.reasonRow, active && { borderColor: accentColor }]}
+                  onPress={() => setReason(r.value)}
+                  activeOpacity={0.8}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                >
+                  <Text style={styles.reasonText} maxFontSizeMultiplier={MAX_FONT_SCALE}>{r.label}</Text>
+                  <View style={[styles.radio, active && { borderColor: accentColor }]}>
+                    {active && <View style={[styles.radioDot, { backgroundColor: accentColor }]} />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TextInput
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={styles.details}
+              placeholder="Add details (optional)"
+              placeholderTextColor={PLACEHOLDER_COLOR}
+              value={details}
+              onChangeText={setDetails}
+              multiline
+              maxLength={500}
+              onFocus={() => { detailsFocused.current = true; scrollRef.current?.scrollToEnd(); }}
+              onBlur={() => { detailsFocused.current = false; }}
+            />
+
+            {error ? <Text style={styles.error} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
+          </ScrollView>
+
+          <MainButton label="Submit report" onPress={submit} loading={submitting} disabled={!reason} />
+          {/* Lifts the form above the keyboard; the sheet's gap makes up the 16. */}
+          {keyboardHeight > 0 && <View testID="report-keyboard" style={{ height: keyboardHeight - 16 }} />}
+        </>
+      )}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center', alignItems: 'center', padding: 24,
-  },
-  card: {
-    width: '100%', maxWidth: 380, backgroundColor: '#1A1A1A',
-    borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A', padding: 20,
-  },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
-  subtitle: { fontSize: 14, color: '#888888', marginTop: 8, marginBottom: 12 },
-  reasons: { maxHeight: 260 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  titles: { flex: 1, gap: 2 },
+  title: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
+  subtitle: { fontSize: 13, fontWeight: '500', color: '#888888' },
   reasonRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12,
+    minHeight: 48, gap: 12, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12,
     borderWidth: 1, borderColor: '#2A2A2A', marginBottom: 8,
   },
-  reasonText: { fontSize: 15, color: '#FFFFFF', fontWeight: '500' },
+  reasonText: { flex: 1, fontSize: 15, color: '#FFFFFF', fontWeight: '500' },
+  radio: {
+    width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: '#888888',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
   details: {
     backgroundColor: '#0F0F0F', borderRadius: 12, borderWidth: 1, borderColor: '#2A2A2A',
     color: '#FFFFFF', fontSize: 15, padding: 12, minHeight: 64, marginTop: 4,
     textAlignVertical: 'top',
   },
   error: { color: '#FF3B30', fontSize: 13, marginTop: 10 },
-  submit: { borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 14 },
-  submitText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   doneWrap: { alignItems: 'center', paddingVertical: 16, gap: 8 },
   doneTitle: { fontSize: 18, fontWeight: '700', color: '#FFFFFF', marginTop: 4 },
   doneMsg: { fontSize: 14, color: '#888888', textAlign: 'center' },

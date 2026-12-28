@@ -1,6 +1,6 @@
 // Run with: npx tsx src/lib/alertsList.test.ts
 import assert from 'node:assert/strict';
-import { dayOf, alertSections, subLine, votingClosingText, inviteSubtitle } from './alertsList';
+import { dayOf, alertSections, subLine, votingClosingText, inviteSubtitle, isFromBlocked } from './alertsList';
 
 // Built from local parts, so the assertions hold in any time zone.
 const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).toISOString();
@@ -59,5 +59,21 @@ assert.equal(inviteSubtitle('jordan'), 'jordan invited you');
 // Owner row not readable or nameless.
 assert.equal(inviteSubtitle(null), 'You were invited');
 assert.equal(inviteSubtitle('  '), 'You were invited');
+
+const blocked = new Set(['bad']);
+const from = (type: string, actor_id: string | null, owner?: string) =>
+  isFromBlocked({ type, actor_id, capsules: owner ? { owner_id: owner } : null }, blocked);
+// A blocked person's friend request and reaction.
+assert.equal(from('friend_request', 'bad'), true);
+assert.equal(from('reaction', 'bad', 'me'), true);
+// Invite rows carry no actor: the capsule's owner is the sender.
+assert.equal(from('invite', null, 'bad'), true);
+assert.equal(from('invite', null, 'friend'), false);
+assert.equal(from('invite', null), false);
+// My own photos are in that capsule too: its unlock, reminder and award alerts stay.
+assert.equal(from('unlock', null, 'bad'), false);
+assert.equal(from('unlock_reminder', null, 'bad'), false);
+assert.equal(from('superlative_won', null, 'bad'), false);
+assert.equal(from('friend_request', 'friend'), false);
 
 console.log('alertsList: all assertions passed');

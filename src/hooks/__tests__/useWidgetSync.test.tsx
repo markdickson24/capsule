@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 import { useWidgetSync } from '../useWidgetSync';
 import { signCovers, fetchPhotoCovers } from '../../lib/capsuleCover';
 import { blockStore } from '../../lib/blocks';
@@ -50,19 +51,36 @@ const run = async (userId: string | null | undefined) => {
 };
 const written = () => JSON.parse(write.mock.calls[0][1]).capsules;
 
+const initialAppState = AppState.currentState;
+let appStateListener: (state: 'active' | 'background') => void;
+async function emit(state: 'active' | 'background') {
+  await act(async () => {
+    AppState.currentState = state;
+    appStateListener(state);
+  });
+}
+
 describe('useWidgetSync', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     jest.restoreAllMocks();
     signIn('me');
+    AppState.currentState = 'active';
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListener = listener as typeof appStateListener;
+      return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
+    });
     mockOnFetch = () => {};
     mockRows = { data: [member('locked', { cover_key: 'k' })], error: null };
     sign.mockImplementation(async (keys: string[]) =>
       new Map(keys.map(k => [k, { url: `https://signed/${k}`, cacheKey: k }])));
     photos.mockResolvedValue({});
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    AppState.currentState = initialAppState;
+  });
 
   it('writes a snapshot with the count and the owner cover', async () => {
     await run('me');
@@ -115,5 +133,28 @@ describe('useWidgetSync', () => {
     await run(null);
     expect(store.clearWidgetStore).toHaveBeenCalledTimes(1);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  // iOS would suspend a pass begun here, and its timeout would fire on resume.
+  it('starts no pass in the background, and writes on return', async () => {
+    const fetched = jest.fn();
+    mockOnFetch = fetched;
+    await renderHook(() => useWidgetSync('me'));
+    await emit('background');
+    await act(async () => { await jest.advanceTimersByTimeAsync(1100); });
+    expect(store.beginWidgetUser).not.toHaveBeenCalled();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+
+    await emit('active');
+    await act(async () => { await jest.advanceTimersByTimeAsync(1100); });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  // Control Centre or a system prompt over the app: JS keeps running.
+  it('still syncs while inactive', async () => {
+    AppState.currentState = 'inactive';
+    await run('me');
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });

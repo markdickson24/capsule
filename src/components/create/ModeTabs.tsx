@@ -73,7 +73,7 @@ export default function ModeTabs({ value, onChange, size }: {
           <Pressable
             key={m.mode}
             style={[styles.option, large && styles.optionLarge, on && !measured && styles.unmeasured]}
-            hitSlop={{ top: 5, bottom: 5 }}
+            hitSlop={{ top: 6, bottom: 6 }}
             onLayout={e => {
               const r = e.nativeEvent.layout;
               setRects(prev => { const next = prev.slice(); next[i] = r; return next; });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { countdownParts, displayTitle, MOMENT_GRADIENTS, momentAfterTyping, quickDates } from './onboardingFlow';
+import { countdownParts, displayTitle, MOMENT_GRADIENTS, momentAfterTyping, prefillName, quickDates } from './onboardingFlow';
 import { GENERAL_MOMENT, MOMENTS } from './onboardingMoments';
 
 const wedding = MOMENTS[0];
@@ -33,5 +33,17 @@ assert.deepEqual(picks(now), [[2026, 12, 23, 18, 5], [2026, 12, 29, 18, 5], [202
 assert.deepEqual(picks(new Date(2027, 0, 31, 9))[2], [2027, 2, 28, 18, 5]);
 // Nov 30 + 3 months, into a leap February.
 assert.deepEqual(picks(new Date(2027, 10, 30, 9))[3], [2028, 2, 29, 18, 5]);
+
+// AUTHNAV-7: handle_new_user's fallback name is the email's local part; that isn't a name.
+assert.equal(prefillName('jsmith1987', 'jsmith1987@example.com'), '');
+// Clamped to 30 characters, as the SQL's left(..., 30) does.
+assert.equal(prefillName('a'.repeat(30), `${'a'.repeat(40)}@example.com`), '');
+// Stray spaces don't make it a name.
+assert.equal(prefillName('sam ', 'sam@example.com'), '');
+// A real Apple or Google name still prefills.
+assert.equal(prefillName('Sam Rivera', 'sam.rivera@example.com'), 'Sam Rivera');
+assert.equal(prefillName('Sam Rivera', undefined), 'Sam Rivera');
+// Nothing to prefill.
+assert.equal(prefillName(null, 'sam@example.com'), '');
 
 console.log('onboardingFlow: all assertions passed');

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import Sheet from '../capsule/Sheet';
 import { useAfterClose } from '../capsule/SheetAfterClose';
-import { Avatar } from '../capsule/AwardsParts';
+import PersonAvatar from '../profile/PersonAvatar';
 import { SearchIcon } from '../OutlineIcons';
 import PressableScale from '../PressableScale';
 import ConfirmButtons from './ConfirmButtons';
@@ -44,12 +44,12 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
   const searching = search.trim().length > 0;
 
   function renderMember({ item }: { item: GroupMemberProfile }) {
-    const name = item.users?.display_name ?? 'Member';
+    const name = item.users?.display_name ?? 'Someone';
     const mine = item.user_id === myId;
     const owner = item.user_id === creatorId;
     const who = (
       <>
-        <Avatar member={{ id: item.user_id, name, avatarUrl: item.users?.avatar_url ?? null }} size={44} fontSize={18} />
+        <PersonAvatar id={item.user_id} name={name} url={item.users?.avatar_url} size={44} fontSize={18} />
         <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{mine ? `${name} (you)` : name}</Text>
       </>
     );
@@ -117,6 +117,7 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
                 placeholder="Add by name"
                 placeholderTextColor={PLACEHOLDER_COLOR}
                 autoCorrect={false}
+                maxFontSizeMultiplier={1.3}
                 accessibilityLabel="Add by name"
               />
             </View>
@@ -142,7 +143,7 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
                       accessibilityLabel={`Add ${name}`}
                     >
                       <View style={styles.who}>
-                        <Avatar member={{ id: user.id, name, avatarUrl: user.avatar_url }} size={44} fontSize={18} />
+                        <PersonAvatar id={user.id} name={name} url={user.avatar_url} size={44} fontSize={18} />
                         <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{name}</Text>
                       </View>
                       <View style={styles.pill}>
@@ -152,11 +153,11 @@ export default function GroupPeopleSheet({ visible, onClose, groupId, creatorId,
                   );
                 })}
                 {status === 'searching' && <ActivityIndicator color="#888888" style={styles.spinner} />}
-                {note && <Text style={styles.note}>{note}</Text>}
+                {note && <Text style={styles.note} maxFontSizeMultiplier={1.3}>{note}</Text>}
               </View>
             ) : null}
             ListFooterComponent={isCreator && !searching ? (
-              <Text style={styles.note}>
+              <Text style={styles.note} maxFontSizeMultiplier={1.3}>
                 {repeats
                   ? 'New people join the capsule collecting now and the ones after it.'
                   : 'New people join capsules made from now on.'}

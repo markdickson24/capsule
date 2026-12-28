@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import ProBadge from '../ProBadge';
 import { GearIcon } from '../OutlineIcons';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 export default function IdentityRow({ avatar, name, bio, pro, onSettings }: {
   avatar: React.ReactNode;
@@ -15,10 +16,10 @@ export default function IdentityRow({ avatar, name, bio, pro, onSettings }: {
       {avatar}
       <View style={styles.text}>
         <View style={styles.nameRow}>
-          <Text style={styles.name} numberOfLines={1}>{name}</Text>
+          <Text style={styles.name} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>{name}</Text>
           {pro && <ProBadge plain />}
         </View>
-        {bio?.trim() ? <Text style={styles.bio} numberOfLines={2}>{bio.trim()}</Text> : null}
+        {bio?.trim() ? <Text style={styles.bio} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={2}>{bio.trim()}</Text> : null}
       </View>
       <TouchableOpacity
         style={styles.gear}

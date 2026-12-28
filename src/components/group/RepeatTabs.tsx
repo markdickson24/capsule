@@ -35,6 +35,7 @@ export default function RepeatTabs({ value, onChange }: {
           <Pressable
             key={o.value}
             style={styles.option}
+            hitSlop={{ top: 3, bottom: 3 }}
             onPress={() => { if (!on) { haptics.selection(); onChange(o.value); } }}
             accessibilityRole="tab"
             accessibilityLabel={o.label}

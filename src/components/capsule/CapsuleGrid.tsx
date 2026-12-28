@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Animated, FlatListProps, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
 import PressableScale from '../PressableScale';
-import { Lock } from './CapsuleIcons';
+import { Lock, Play } from './CapsuleIcons';
 import { blockHeight, blockTiles, MOSAIC_GAP, MosaicBlock, mosaicBlocks, mosaicLayout, mosaicSizes } from '../../lib/capsuleMosaic';
 import type { FlipQueue } from '../../lib/capsuleScreen';
 import { EASE_OUT } from '../../lib/motion';
@@ -103,7 +102,7 @@ const Tile = React.memo(function Tile({
         ) : null}
         {isVideo ? (
           <View style={styles.video}>
-            <Ionicons name="play" size={large ? 26 : 18} color="#FFFFFF" />
+            <Play size={large ? 26 : 18} color="#FFFFFF" />
           </View>
         ) : null}
       </Animated.View>

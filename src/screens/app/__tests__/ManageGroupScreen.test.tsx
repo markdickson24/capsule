@@ -99,7 +99,7 @@ describe('ManageGroupScreen', () => {
     const error = jest.spyOn(toast, 'error');
     await open();
     await act(async () => { await fireEvent(screen.getByLabelText('Run the schedule'), 'valueChange', false); });
-    expect(error).toHaveBeenCalledWith("Couldn't pause this group — try again.");
+    expect(error).toHaveBeenCalledWith("Couldn't pause this group. Try again.");
     expect(screen.getByText('Schedule is running')).toBeTruthy();
     expect(saveDisabled()).toBe(true);
   });

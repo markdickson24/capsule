@@ -4,6 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { dayKey } from '../../lib/calendarRange';
 import { haptics } from '../../lib/haptics';
 import { reduceMotion, springTo } from '../../lib/motion';
+import { TEXT_GREY } from '../../lib/uiTokens';
 import PressableScale from '../PressableScale';
 import { ChevronLeft, ChevronRight } from '../capsule/CapsuleIcons';
 
@@ -16,7 +17,7 @@ const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export default function MonthGrid({ month, onMonthChange, selected, onSelect, minDate, marked, markedLabel }: {
   month: number;
   onMonthChange: (month: number) => void;
-  selected: Date;
+  selected: Date | null;
   /** Local midnight of the tapped day. */
   onSelect: (day: Date) => void;
   /** Earlier days are disabled. */
@@ -35,7 +36,7 @@ export default function MonthGrid({ month, onMonthChange, selected, onSelect, mi
 
   const today = dayKey(new Date());
   const min = minDate ? dayKey(minDate) : 0;
-  const chosen = dayKey(selected);
+  const chosen = selected ? dayKey(selected) : 0;
   const dot = marked ? dayKey(marked) : 0;
 
   // Created during render, so the new month never shows in place for a frame.
@@ -57,13 +58,13 @@ export default function MonthGrid({ month, onMonthChange, selected, onSelect, mi
         <Text style={styles.title} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
         <View style={styles.arrows}>
           <PressableScale
-            haptic={false} scaleTo={0.85} hitSlop={ARROW_SLOP} disabled={!canBack} onPress={() => step(-1)}
+            style={styles.arrow} haptic={false} scaleTo={0.85} disabled={!canBack} onPress={() => step(-1)}
             accessibilityRole="button" accessibilityLabel="Previous month" accessibilityState={{ disabled: !canBack }}
           >
             <ChevronLeft size={18} strokeWidth={2} color={canBack ? accentColor : '#555555'} />
           </PressableScale>
           <PressableScale
-            haptic={false} scaleTo={0.85} hitSlop={ARROW_SLOP} onPress={() => step(1)}
+            style={styles.arrow} haptic={false} scaleTo={0.85} onPress={() => step(1)}
             accessibilityRole="button" accessibilityLabel="Next month"
           >
             <ChevronRight size={18} strokeWidth={2} color={accentColor} />
@@ -141,13 +142,13 @@ function Selection({ color }: { color: string }) {
   );
 }
 
-const ARROW_SLOP = { top: 13, bottom: 13, left: 9, right: 9 };
-
 const styles = StyleSheet.create({
   month: { gap: 4 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
-  arrows: { flexDirection: 'row', gap: 18 },
+  // The margins give the 44pt targets back to the sheet's height budget.
+  arrows: { flexDirection: 'row', gap: 4, marginVertical: -10, marginRight: -13 },
+  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   days: { gap: 2 },
   week: { flexDirection: 'row' },
   weekday: { flex: 1, height: 18, textAlign: 'center', fontSize: 12, fontWeight: '700', color: '#888888' },
@@ -157,7 +158,7 @@ const styles = StyleSheet.create({
   today: { borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)' },
   day: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
   dayBold: { fontWeight: '700' },
-  past: { color: '#555555' },
+  past: { color: TEXT_GREY },
   // Out of the flow, so the number stays centred with the others.
   dot: { position: 'absolute', bottom: 4, width: 5, height: 5, borderRadius: 2.5 },
 });

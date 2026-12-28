@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, Dimensions, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HERO_FADE, HERO_LOCKED_FADE, heroHeight } from '../lib/capsuleHero';
 import { prefetchCapsule } from '../lib/capsuleFetch';
@@ -10,6 +9,7 @@ import { EASE_OUT, reduceMotion, SPRING } from '../lib/motion';
 import { clipTracks, onScreen, pictureStart, Rect, STOPS, unscaled } from '../lib/morphMath';
 import HeroImage, { CapsuleLook } from './capsule/HeroImage';
 import { Lock, Users } from './home/HomeIcons';
+import { LockOpen } from './PeopleIcons';
 
 // Opens a capsule like an album: the tapped card grows into the screen's
 // full-bleed hero while the rest of the page fades up behind it. Back shrinks
@@ -376,7 +376,7 @@ function Layer({ run, uncover, onDone }: {
                 }]}
               >
                 {origin.icon === 'opened'
-                  ? <Ionicons name="lock-open-outline" size={origin.glyph} color="#FFFFFF" />
+                  ? <LockOpen size={origin.glyph} strokeWidth={2.2} />
                   : <Glyph size={origin.glyph} strokeWidth={2.2} />}
               </Animated.View>
             )}

@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { sessionStore } from './sessionStore';
 import { RecurrenceAnchor, RecurrenceInterval } from './recurrence';
 import { deviceTimeZone } from './groupSchedule';
+import { durationText } from './dateText';
 
 export type GroupRecurrence = RecurrenceInterval;
 
@@ -57,10 +58,8 @@ export async function listMyGroups(): Promise<GroupRow[]> {
     .select(`group_id, groups(${GROUP_COLUMNS}, group_members(count))`)
     .eq('user_id', me);
 
-  // Don't swallow errors silently — a transient failure returning [] used to be
-  // indistinguishable from "no groups." (Kept as a warn rather than a throw:
-  // useCachedFetch has no error path and this runs on Home's critical path.)
-  if (error) { console.warn('listMyGroups failed:', error.message); return []; }
+  // Returning [] would read as "no groups".
+  if (error) throw error;
   if (!data || data.length === 0) return [];
 
   return data
@@ -110,7 +109,8 @@ export async function getGroupMembers(groupId: string): Promise<GroupMemberProfi
     .from('group_members')
     .select('user_id, joined_at, users(display_name, avatar_url)')
     .eq('group_id', groupId);
-  if (error) { console.warn('getGroupMembers failed:', error.message); return []; }
+  // Returning [] would be cached as "no members".
+  if (error) throw error;
   return (data ?? []) as GroupMemberProfile[];
 }
 
@@ -248,13 +248,13 @@ export async function deleteGroup(groupId: string): Promise<{ error?: string }> 
 
 export async function addGroupMember(groupId: string, userId: string): Promise<{ error?: string }> {
   const { error } = await supabase.from('group_members').insert({ group_id: groupId, user_id: userId });
-  if (error && error.code !== '23505') return { error: 'Could not add member.' };
+  if (error && error.code !== '23505') return { error: 'Could not add that person.' };
   return {};
 }
 
 export async function removeGroupMember(groupId: string, userId: string): Promise<{ error?: string }> {
   const { error } = await supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', userId);
-  return error ? { error: 'Could not remove member.' } : {};
+  return error ? { error: 'Could not remove that person.' } : {};
 }
 
 export function recurrenceLabel(interval: GroupRecurrence): string {
@@ -265,10 +265,9 @@ export function recurrenceLabel(interval: GroupRecurrence): string {
 }
 
 export function unlockDurationLabel(hours: number): string {
-  if (hours < 24) return `${hours}h`;
-  if (hours === 24) return '1 day';
+  if (hours <= 24) return durationText(hours);
   if (hours % 168 === 0) return `${hours / 168} week${hours / 168 > 1 ? 's' : ''}`;
   if (hours % 720 === 0) return `${hours / 720} month${hours / 720 > 1 ? 's' : ''}`;
   if (hours % 8760 === 0) return `${hours / 8760} year${hours / 8760 > 1 ? 's' : ''}`;
-  return `${Math.round(hours / 24)}d`;
+  return durationText(hours);
 }

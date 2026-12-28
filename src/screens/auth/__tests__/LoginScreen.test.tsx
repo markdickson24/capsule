@@ -56,6 +56,21 @@ test('a dead network says so without marking the password', async () => {
   expect(passwordBorder()).toBe('transparent');
 });
 
+// AUTHNAV-8: the email holds a 6-digit code, so go where it can be typed.
+test.each([
+  [{ code: 'email_not_confirmed', message: 'Email not confirmed' }],
+  [{ message: 'Email not confirmed' }],
+])('an unconfirmed account goes to the code step', async error => {
+  mockSignIn.mockResolvedValue({ error });
+  await open();
+  await type('Email', ' sam@example.com ');
+  await type('Password', 'right one');
+  await fireEvent.press(screen.getByLabelText('Sign in'));
+
+  expect(navigation.replace).toHaveBeenCalledWith('SignUp', { confirmEmail: 'sam@example.com' });
+  expect(screen.queryByText(/confirm your email/)).toBeNull();
+});
+
 test('forgot password sends the reset link back into the app', async () => {
   await open();
   await type('Email', 'sam@example.com');
@@ -68,4 +83,14 @@ test('forgot password sends the reset link back into the app', async () => {
 
   await fireEvent.press(screen.getByLabelText('Back to sign in'));
   expect(screen.getByLabelText('Password')).toBeTruthy();
+});
+
+test('Return on the forgot-password field sends the link, and the field autofills', async () => {
+  await open();
+  await fireEvent.press(screen.getByText('Forgot password?'));
+  expect(screen.getByLabelText('Your email address').props.autoComplete).toBe('email');
+
+  await type('Your email address', 'sam@example.com');
+  await fireEvent(screen.getByLabelText('Your email address'), 'submitEditing');
+  expect(mockReset).toHaveBeenCalledWith('sam@example.com', { redirectTo: 'capsule://reset-password' });
 });

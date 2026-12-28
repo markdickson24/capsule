@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Animated,
-  ScrollView, RefreshControl, Modal, Pressable, AppState, Platform,
+  ScrollView, RefreshControl, AppState, Platform,
 } from 'react-native';
 import TabSafeArea from '../../components/TabSafeArea';
 import { haptics } from '../../lib/haptics';
@@ -10,10 +10,9 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
-import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList } from '../../types/navigation';
 import { useTheme } from '../../context/ThemeContext';
-import { SkeletonCard } from '../../components/Skeleton';
+import { SkeletonHome } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import { useCachedFetch } from '../../hooks/useCachedFetch';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
@@ -29,50 +28,78 @@ import { useOpeningHeld } from '../../components/brand/useOpeningHeld';
 import { consumeTourPending, tourSeen, tourPending } from '../../lib/tourStorage';
 import { evaluateReviewPrompt, requestNativeReview } from '../../lib/reviewPromptStore';
 import { useHomeCapsules, type HomeCapsuleRow } from '../../hooks/useHomeCapsules';
-import { heroList, paletteFor, sortCapsules, trayOrder } from '../../lib/homeCapsules';
+import { useAlertPushes } from '../../hooks/useAlertPushes';
+import { nextUnlockCheck } from '../../lib/unlockPoll';
+import { heroList, paletteFor, rowSubtitle, sortCapsules, toHomeCapsule, trayOrder } from '../../lib/homeCapsules';
 import { joinCapsuleConfirm } from '../../components/JoinCapsuleConfirm';
 import HomeHeader from '../../components/home/HomeHeader';
 import StatusTray from '../../components/home/StatusTray';
 import NextUnlockHero from '../../components/home/NextUnlockHero';
 import CapsuleRow, { ROW_GAP } from '../../components/home/CapsuleRow';
 import { useNow } from '../../components/home/useNow';
+import { Lock, Plus, Users } from '../../components/home/HomeIcons';
+import CapsuleCover from '../../components/CapsuleCover';
+import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
+import type { SignedCover } from '../../lib/capsuleCover';
+import { hitSlopFor, MAX_FONT_SCALE, TEXT_GREY } from '../../lib/uiTokens';
+import Sheet from '../../components/capsule/Sheet';
+import SheetRow, { SheetDivider } from '../../components/capsule/SheetRow';
+import { useAfterClose } from '../../components/capsule/SheetAfterClose';
+import { Archive, ChevronRight, Pencil } from '../../components/capsule/CapsuleIcons';
+import { Eye } from '../../components/entry/EntryIcons';
+import { ChevronDown, LockOpen } from '../../components/PeopleIcons';
+import { ChevronUpIcon } from '../../components/OutlineIcons';
 
-function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCapsuleRow; index: number; onPress: (origin: MorphOrigin) => void; onRestore: () => void }) {
+function ArchivedCard({ capsule, cover, now, index, onPress, onRestore }: {
+  capsule: HomeCapsuleRow;
+  cover: SignedCover | null;
+  now: number;
+  index: number;
+  onPress: (origin: MorphOrigin) => void;
+  onRestore: () => void;
+}) {
   const entrance = useEntrance(index);
-  const card = useRef<any>(null);
+  const tile = useRef<View>(null);
   const shown = useRef(new Animated.Value(1)).current;
-  const content = (
-    <>
-      <View style={styles.archivedCardInner}>
-        <Ionicons name="archive-outline" size={18} color="#555555" />
-        <View style={styles.archivedCardText}>
-          <Text style={styles.archivedTitle} numberOfLines={1}>{capsule.title}</Text>
-          <Text style={styles.archivedDate}>
-            {new Date(capsule.unlock_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-          </Text>
-        </View>
-        <PressableScale haptic={false} scaleTo={0.9} style={styles.restoreBtn} onPress={onRestore}>
-          <Text style={styles.restoreBtnText}>Restore</Text>
-        </PressableScale>
-      </View>
-    </>
-  );
+  const home = toHomeCapsule(capsule, { mediaCount: null, cover: null }, now);
+  const subtitle = rowSubtitle(home, now);
+  const locked = home.phase !== 'opened';
   return (
-    <Animated.View style={entrance}>
-    <PressableScale
-      ref={card}
-      shown={shown}
-      style={styles.archivedCard}
-      onPress={() => onPress({
-        node: card.current, radius: 12, colors: paletteFor(capsule.id).tile,
-        icon: capsule.status === 'unlocked' ? 'opened' : capsule.unlock_mode === 'proximity' ? 'together' : 'lock',
-        shown,
-        veil: <View style={[StyleSheet.absoluteFill, styles.archivedSurface]} />,
-        face: content,
-      })}
-    >
-      {content}
-    </PressableScale>
+    <Animated.View style={[styles.archivedCard, entrance]}>
+      <PressableScale
+        scaleTo={0.97}
+        style={styles.archivedMain}
+        onPress={() => onPress({
+          node: tile.current, radius: 12, colors: paletteFor(capsule.id).tile, cover,
+          icon: home.phase === 'opened' ? 'opened' : home.phase === 'together' ? 'together' : 'lock',
+          glyph: locked || !cover ? 20 : undefined, scrim: locked, shown,
+        })}
+        accessibilityRole="button"
+        accessibilityLabel={`${capsule.title}, ${subtitle}`}
+      >
+        <Animated.View ref={tile} collapsable={false} style={{ opacity: shown }}>
+          <CapsuleCover capsuleId={capsule.id} cover={cover} scrim={locked} style={styles.archivedTile}>
+            {!locked ? (cover ? null : <LockOpen size={20} strokeWidth={2.2} />)
+              : home.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
+              : <Lock size={20} strokeWidth={2.2} />}
+          </CapsuleCover>
+        </Animated.View>
+        <View style={styles.archivedCardText}>
+          <Text style={styles.archivedTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>{capsule.title}</Text>
+          <Text style={styles.archivedDate} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>{subtitle}</Text>
+        </View>
+      </PressableScale>
+      <PressableScale
+        haptic={false}
+        scaleTo={0.9}
+        style={styles.restoreBtn}
+        hitSlop={hitSlopFor(74, 29)}
+        onPress={onRestore}
+        accessibilityRole="button"
+        accessibilityLabel={`Restore ${capsule.title}`}
+      >
+        <Text style={styles.restoreBtnText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Restore</Text>
+      </PressableScale>
     </Animated.View>
   );
 }
@@ -80,35 +107,44 @@ function ArchivedCard({ capsule, index, onPress, onRestore }: { capsule: HomeCap
 function GroupCard({ group, onPress }: { group: GroupRow; onPress: () => void }) {
   const { accentColor } = useTheme();
   return (
-    <PressableScale style={styles.groupCard} onPress={onPress}>
-      <Text style={styles.groupCardName} numberOfLines={1}>{group.name}</Text>
+    <PressableScale style={styles.groupCard} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.groupCardName} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>{group.name}</Text>
       <View style={styles.groupCardMeta}>
         <View style={[styles.groupCardBadge, { backgroundColor: `${accentColor}20` }]}>
-          <Text style={[styles.groupCardBadgeText, { color: accentColor }]}>{recurrenceLabel(group.recurrence_interval)}</Text>
+          <Text style={[styles.groupCardBadgeText, { color: accentColor }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{recurrenceLabel(group.recurrence_interval)}</Text>
         </View>
-        <Text style={styles.groupCardCount}>{group.memberCount} member{group.memberCount !== 1 ? 's' : ''}</Text>
+        <Text style={styles.groupCardCount} maxFontSizeMultiplier={MAX_FONT_SCALE}>{group.memberCount} {group.memberCount === 1 ? 'person' : 'people'}</Text>
       </View>
     </PressableScale>
   );
 }
 
-function GroupsSection({ groups, onCreatePress, onGroupPress }: {
+function GroupsSection({ groups, failed, onRetry, onCreatePress, onGroupPress }: {
   groups: GroupRow[] | null;
+  failed: boolean;
+  onRetry: () => void;
   onCreatePress: () => void;
   onGroupPress: (id: string) => void;
 }) {
   const { accentColor } = useTheme();
-  const hasGroups = groups && groups.length > 0;
   return (
     <View style={styles.groupsSection}>
       <View style={styles.groupsHeader}>
-        <Text style={styles.groupsTitle}>Groups</Text>
-        <PressableScale onPress={onCreatePress} hitSlop={8} style={styles.groupsAddBtn}>
-          <Ionicons name="add" size={16} color={accentColor} />
-          <Text style={[styles.groupsAddText, { color: accentColor }]}>New</Text>
+        <Text style={styles.groupsTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Groups</Text>
+        <PressableScale
+          onPress={onCreatePress}
+          hitSlop={hitSlopFor(47, 17)}
+          style={styles.groupsAddBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Start a new group"
+        >
+          <Plus size={16} color={accentColor} strokeWidth={2.2} />
+          <Text style={[styles.groupsAddText, { color: accentColor }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>New</Text>
         </PressableScale>
       </View>
-      {hasGroups ? (
+      {!groups ? (
+        failed && <RetryPrompt compact message="Couldn’t load your groups" onRetry={onRetry} />
+      ) : groups.length > 0 ? (
         <FlatList
           horizontal
           data={groups}
@@ -120,28 +156,18 @@ function GroupsSection({ groups, onCreatePress, onGroupPress }: {
           contentContainerStyle={styles.groupsList}
         />
       ) : (
-        <PressableScale style={styles.groupsEmptyPrompt} onPress={onCreatePress}>
-          <Ionicons name="people-outline" size={18} color="#444444" />
-          <Text style={styles.groupsEmptyText}>Create a group for recurring capsules</Text>
-          <Ionicons name="chevron-forward" size={14} color="#444444" />
+        <PressableScale style={styles.groupsEmptyPrompt} onPress={onCreatePress} accessibilityRole="button">
+          <Users size={18} color={TEXT_GREY} />
+          <Text style={styles.groupsEmptyText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Create a group for recurring capsules</Text>
+          <ChevronRight size={14} color={TEXT_GREY} />
         </PressableScale>
       )}
     </View>
   );
 }
 
-/** Springs up when the Modal mounts it; swallows taps so they don't dismiss. */
-function MenuSheet({ children }: { children: React.ReactNode }) {
-  const entrance = useEntrance(0, { y: 90, scale: 1 });
-  return (
-    <Animated.View style={{ transform: entrance.transform }}>
-      <Pressable style={styles.menuSheet} onPress={() => {}}>{children}</Pressable>
-    </Animated.View>
-  );
-}
-
 export default function HomeScreen() {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const { startTour, active: tourActive } = useTour();
   const openingHeld = useOpeningHeld();
   // Set on the first Home visit after onboarding; blocks the rating ask (below).
@@ -161,15 +187,10 @@ export default function HomeScreen() {
   const [menuCapsule, setMenuCapsule] = useState<HomeCapsuleRow | null>(null);
   // Separate from menuCapsule, so the sheet keeps its content while it fades out.
   const [menuOpen, setMenuOpen] = useState(false);
-  // The card the menu was opened on, and what to do once the menu is gone.
+  // The card the menu was opened on.
   const menuOrigin = useRef<MorphOrigin | null>(null);
-  const afterMenu = useRef<(() => void) | null>(null);
-  const runAfterMenu = () => {
-    const run = afterMenu.current;
-    afterMenu.current = null;
-    run?.();
-  };
   const closeMenu = () => setMenuOpen(false);
+  const { closeThen, flush } = useAfterClose(closeMenu);
   const [createOpen, setCreateOpen] = useState(false);
   // Only the first screenful springs in. Rows mounted later, by scrolling, must
   // already be there or fast scrolling shows gaps.
@@ -177,13 +198,17 @@ export default function HomeScreen() {
 
   const userId = sessionStore.get()?.user?.id ?? null;
 
-  const { data: groups, refresh: refreshGroups } = useCachedFetch<(GroupRow & { memberCount: number })[]>(
+  const { data: groups, failed: groupsFailed, refresh: refreshGroups } = useCachedFetch<(GroupRow & { memberCount: number })[]>(
     'groups',
     listMyGroups,
   );
 
-  const { rows: allCapsules, capsules, archived, invites, ownerCovers, loading, refresh } = useHomeCapsules();
+  const { rows: allCapsules, capsules, archived, invites, loading, failed, refresh } = useHomeCapsules();
+  // False while loading and after a failed first load.
+  const ready = allCapsules !== null;
+  useAlertPushes();
   const archivedCapsules = archived.filter(c => !restoringIds.has(c.id));
+  const archivedCovers = useCapsuleCovers(showArchived ? archivedCapsules : null);
 
   // Minute resolution is enough out here; the hero runs its own faster clock
   // so a last-day countdown doesn't re-render the whole list every second.
@@ -214,7 +239,7 @@ export default function HomeScreen() {
 
   // Fire the one-time new-user tour the first time Home loads after onboarding.
   useEffect(() => {
-    if (loading) return;
+    if (!ready) return;
     let cancelled = false;
     (async () => {
       if (!(await consumeTourPending())) return;   // read-and-clear; runs at most once
@@ -233,13 +258,13 @@ export default function HomeScreen() {
       startTour(buildTourSteps({ hasCapsule: !!cap, capsuleId: cap?.id ?? null }));
     })();
     return () => { cancelled = true; };
-  }, [loading]);
+  }, [ready]);
 
   useEffect(() => {
-    if (loading) return;
+    if (!ready) return;
     const id = setTimeout(() => { entered.current = true; }, 600);
     return () => clearTimeout(id);
-  }, [loading]);
+  }, [ready]);
 
   // Post-unlock rating ask. CapsuleDetail records each unlocked capsule the
   // user opens; arriving back on Home afterwards may open the native rating
@@ -269,27 +294,29 @@ export default function HomeScreen() {
   // the list until a manual pull-to-refresh.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') { refresh(true); refreshGroups(true); }
+      if (state !== 'active') return;
+      // Refetches invites too (useHomeCapsules subscribes), so skip them below.
+      cache.invalidate('notifications');
+      refresh(true, { invites: false });
+      refreshGroups(true);
     });
     return () => sub.remove();
   }, [refresh, refreshGroups]);
 
   // While sitting on the list, self-refresh around the unlock moment so a
-  // locked card flips to "Unlocked" without a manual refresh. Wakes ~at the
-  // soonest locked (time/both) capsule's unlock_at and re-checks every 15s past
-  // it (the cron flips status up to ~60s late) until it clears. Only engages
-  // within 24h of an unlock — focus/AppState/pull cover longer horizons.
+  // locked card flips to "Unlocked" without a manual refresh (the cron flips
+  // status up to ~60s late).
+  // A failed refresh leaves the rows unchanged; the tick re-arms the timer.
+  const [pollTick, setPollTick] = useState(0);
   useEffect(() => {
-    const dueTimes = (allCapsules ?? [])
-      .filter(c => c.status !== 'unlocked' && c.unlock_mode !== 'proximity')
-      .map(c => new Date(c.unlock_at).getTime());
-    if (dueTimes.length === 0) return;
-    const untilSoonest = Math.min(...dueTimes) - Date.now();
-    if (untilSoonest > 24 * 60 * 60 * 1000) return; // more than a day out
-    const delay = untilSoonest > 1000 ? untilSoonest + 1000 : 15_000;
-    const id = setTimeout(() => refresh(true), delay);
-    return () => clearTimeout(id);
-  }, [allCapsules, refresh]);
+    const delay = nextUnlockCheck(allCapsules ?? [], Date.now());
+    if (delay === null) return;
+    let live = true;
+    const id = setTimeout(() => {
+      refresh(true).then(() => { if (live) setPollTick(n => n + 1); });
+    }, delay);
+    return () => { live = false; clearTimeout(id); };
+  }, [allCapsules, refresh, pollTick]);
 
   async function onRefresh() {
     setRefreshing(true);
@@ -306,13 +333,11 @@ export default function HomeScreen() {
   // list is already scoped to joined membership (the underlying query filters
   // joined_at is not null), which is exactly what the RPC requires.
   function archiveCapsule(capsuleId: string) {
-    closeMenu();
-    haptics.light();
     supabase
       .rpc('set_capsule_archived', { p_capsule_id: capsuleId, p_archived: true })
       .then(async ({ error }) => {
         if (error) {
-          toast.error("Couldn't archive the capsule — try again.");
+          toast.error("Couldn't archive the capsule. Try again.");
         } else {
           cache.invalidate('capsules', 'profile');
           await refresh();
@@ -327,7 +352,7 @@ export default function HomeScreen() {
       .rpc('set_capsule_archived', { p_capsule_id: capsuleId, p_archived: false })
       .then(async ({ error }) => {
         if (error) {
-          toast.error("Couldn't restore the capsule — try again.");
+          toast.error("Couldn't restore the capsule. Try again.");
         } else {
           await refresh();
         }
@@ -349,13 +374,34 @@ export default function HomeScreen() {
         ) : (
           <>
             {header}
-            <View style={styles.skeletons}>
-              <SkeletonCard />
-              <SkeletonCard />
-              <SkeletonCard />
-            </View>
+            <SkeletonHome />
           </>
         )}
+      </TabSafeArea>
+    );
+  }
+
+  const createMenu = (
+    <CreateMenu
+      visible={createOpen}
+      onClose={() => setCreateOpen(false)}
+      onCapsule={openCreate}
+      onGroup={() => navigation.navigate('CreateGroup')}
+      onScan={openScanner}
+    />
+  );
+
+  // Nothing to show and the query failed: never the empty state. A list last
+  // known to be empty counts, since a first capsule may be what we can't load.
+  if (failed && !allCapsules?.length) {
+    return (
+      <TabSafeArea style={styles.container}>
+        {header}
+        <RetryPrompt
+          message="Couldn’t load your capsules"
+          onRetry={() => { refresh(true); refreshGroups(true); }}
+        />
+        {createMenu}
       </TabSafeArea>
     );
   }
@@ -374,6 +420,8 @@ export default function HomeScreen() {
   const groupsSection = (
     <GroupsSection
       groups={groups ?? null}
+      failed={groupsFailed}
+      onRetry={() => refreshGroups(true)}
       onCreatePress={() => navigation.navigate('CreateGroup')}
       onGroupPress={id => navigation.navigate('GroupDetail', { groupId: id })}
     />
@@ -388,24 +436,15 @@ export default function HomeScreen() {
           contentContainerStyle={styles.emptyOuter}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
         >
-          {invites.length > 0 && statusTray}
-          <View style={styles.empty}>
-            <View style={styles.emptyArt}>
-              <View style={styles.emptyArtBack}><Ionicons name="camera-outline" size={52} color="#FFFFFF" /></View>
-              <View style={styles.emptyArtMid}><Ionicons name="sparkles-outline" size={52} color="#FFFFFF" /></View>
-              <View style={styles.emptyArtFront}><Ionicons name="time-outline" size={64} color="#FFFFFF" /></View>
-            </View>
-            <Text style={styles.emptyText}>Create your first capsule</Text>
-            <Text style={styles.emptySubtext}>
-              Lock photos and videos in time.{'\n'}Open them together when the moment arrives.
-            </Text>
-            <PressableScale
-              style={[styles.emptyBtn, { backgroundColor: accentColor }]}
-              onPress={openCreate}
-            >
-              <Text style={[styles.emptyBtnText, { color: onAccentColor }]}>Create a Capsule</Text>
-            </PressableScale>
-          </View>
+          {invites.length > 0 && <View style={styles.tray}>{statusTray}</View>}
+          <NextUnlockHero
+            first
+            capsules={[]}
+            onPress={openCapsule}
+            onLongPress={openMenu}
+            onAdd={openCamera}
+            onCreate={openCreate}
+          />
           {groupsSection}
         </ScrollView>
       ) : (
@@ -440,17 +479,19 @@ export default function HomeScreen() {
               />
               {capsules.length > 0 && (
                 <View style={styles.listHeader}>
-                  <Text style={styles.listTitle}>All capsules</Text>
+                  <Text style={styles.listTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>All capsules</Text>
                   <PressableScale
                     onPress={() => { haptics.selection(); setSort(v => (v === 'newest' ? 'soonest' : 'newest')); }}
                     haptic={false}
                     scaleTo={0.9}
-                    hitSlop={12}
+                    hitSlop={hitSlopFor(70, 17)}
+                    style={styles.sortBtn}
                     accessibilityRole="button"
                     accessibilityLabel={`Sorted by ${sort === 'newest' ? 'date created' : 'soonest'}`}
                     accessibilityHint={`Sorts by ${sort === 'newest' ? 'soonest' : 'date created'} instead`}
                   >
-                    <RollingText text={sort === 'newest' ? 'Created' : 'Soonest'} style={styles.sortLabel} distance={12} align="right" />
+                    <RollingText text={sort === 'newest' ? 'Created' : 'Soonest'} style={styles.sortLabel} distance={12} align="right" maxFontSizeMultiplier={MAX_FONT_SCALE} />
+                    <ChevronDown size={14} color={TEXT_GREY} />
                   </PressableScale>
                 </View>
               )}
@@ -461,20 +502,24 @@ export default function HomeScreen() {
             {groupsSection}
             {archivedCapsules.length > 0 && (
               <View style={styles.archivedSection}>
-                <PressableScale style={styles.archivedHeader} onPress={() => setShowArchived(v => !v)}>
-                  <Ionicons name="archive-outline" size={16} color="#555555" />
-                  <Text style={styles.archivedHeaderText}>Archived ({archivedCapsules.length})</Text>
-                  <Ionicons name={showArchived ? 'chevron-up' : 'chevron-down'} size={16} color="#555555" />
+                <PressableScale
+                  style={styles.archivedHeader}
+                  onPress={() => setShowArchived(v => !v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showArchived }}
+                >
+                  <Archive size={16} color={TEXT_GREY} />
+                  <Text style={styles.archivedHeaderText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Archived ({archivedCapsules.length})</Text>
+                  {showArchived ? <ChevronUpIcon size={16} color={TEXT_GREY} /> : <ChevronDown size={16} color={TEXT_GREY} />}
                 </PressableScale>
                 {showArchived && archivedCapsules.map((c, i) => (
                   <ArchivedCard
                     key={c.id}
                     index={i}
                     capsule={c}
-                    onPress={origin => openCapsule(c.id, {
-                      ...origin,
-                      cover: ownerCovers[c.cover_key ?? ''],
-                    })}
+                    cover={archivedCovers[c.id] ?? null}
+                    now={now}
+                    onPress={origin => openCapsule(c.id, origin)}
                     onRestore={() => restoreCapsule(c.id)}
                   />
                 ))}
@@ -485,83 +530,52 @@ export default function HomeScreen() {
         />
       )}
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={closeMenu} onDismiss={runAfterMenu}>
-        <Pressable style={styles.menuBackdrop} onPress={closeMenu}>
-          <MenuSheet>
-            {menuCapsule && (
+      <Sheet visible={menuOpen} onClose={closeMenu} onClosed={flush} title={menuCapsule?.title}>
+        {menuCapsule && (
+          <View>
+            <SheetRow
+              Icon={Eye}
+              label="Open"
+              chevron
+              onPress={() => {
+                const id = menuCapsule.id;
+                const origin = menuOrigin.current;
+                // The opening plays on the screen itself, so the sheet has to be gone.
+                closeThen(() => {
+                  if (origin) openCapsule(id, origin);
+                  else navigation.navigate('CapsuleDetail', { capsuleId: id });
+                });
+              }}
+            />
+            {menuCapsule.owner_id === userId && menuCapsule.status !== 'unlocked' && (
               <>
-                <Text style={styles.menuTitle} numberOfLines={1}>{menuCapsule.title}</Text>
-                <PressableScale
-                  style={styles.menuItem}
-                  onPress={() => {
-                    const id = menuCapsule.id;
-                    const origin = menuOrigin.current;
-                    closeMenu();
-                    // The opening plays on the screen itself, so the Modal has
-                    // to be gone. onDismiss is iOS only; the timer covers the rest.
-                    afterMenu.current = () => {
-                      if (origin) openCapsule(id, origin);
-                      else navigation.navigate('CapsuleDetail', { capsuleId: id });
-                    };
-                    setTimeout(runAfterMenu, Platform.OS === 'ios' ? 600 : 200);
-                  }}
-                >
-                  <Ionicons name="open-outline" size={20} color="#FFFFFF" />
-                  <Text style={styles.menuItemText}>Open</Text>
-                </PressableScale>
-                {menuCapsule.owner_id === userId && menuCapsule.status !== 'unlocked' && (
-                  <PressableScale
-                    style={styles.menuItem}
-                    onPress={() => {
-                      const id = menuCapsule.id;
-                      closeMenu();
-                      navigation.navigate('EditCapsule', { capsuleId: id });
-                    }}
-                  >
-                    <Ionicons name="create-outline" size={20} color="#FFFFFF" />
-                    <Text style={styles.menuItemText}>Edit</Text>
-                  </PressableScale>
-                )}
-                <PressableScale
-                  haptic={false}
-                  style={styles.menuItem}
-                  onPress={() => archiveCapsule(menuCapsule.id)}
-                >
-                  <Ionicons name="archive-outline" size={20} color="#FFFFFF" />
-                  <Text style={styles.menuItemText}>Archive</Text>
-                </PressableScale>
-                <PressableScale style={styles.menuCancel} onPress={closeMenu}>
-                  <Text style={styles.menuCancelText}>Cancel</Text>
-                </PressableScale>
+                <SheetDivider />
+                <SheetRow
+                  Icon={Pencil}
+                  label="Edit capsule"
+                  chevron
+                  onPress={() => closeThen(() => navigation.navigate('EditCapsule', { capsuleId: menuCapsule.id }))}
+                />
               </>
             )}
-          </MenuSheet>
-        </Pressable>
-      </Modal>
+            <SheetDivider />
+            <SheetRow
+              Icon={Archive}
+              label="Archive"
+              sub="Hides it for you only"
+              onPress={() => closeThen(() => archiveCapsule(menuCapsule.id))}
+            />
+          </View>
+        )}
+      </Sheet>
 
-      <CreateMenu
-        visible={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCapsule={openCreate}
-        onGroup={() => navigation.navigate('CreateGroup')}
-        onScan={openScanner}
-      />
+      {createMenu}
     </TabSafeArea>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  empty: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 16, paddingHorizontal: 40, paddingVertical: 32 },
-  emptyArt: { flexDirection: 'row', marginBottom: 8 },
-  emptyArtBack: { transform: [{ rotate: '-12deg' }, { translateX: 18 }, { translateY: 8 }], opacity: 0.5 },
-  emptyArtMid: { transform: [{ rotate: '6deg' }], opacity: 0.7, zIndex: 1 },
-  emptyArtFront: { transform: [{ rotate: '-4deg' }, { translateX: -12 }], zIndex: 2 },
-  emptyText: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
-  emptySubtext: { fontSize: 15, color: '#888888', textAlign: 'center', lineHeight: 22 },
-  emptyBtn: { marginTop: 8, backgroundColor: '#FF6B35', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32 },
-  emptyBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
-  skeletons: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   // Clears the camera button, which rises above the tab bar.
   list: { paddingTop: 12, paddingBottom: 48 },
   tray: { marginBottom: 12 },
@@ -571,7 +585,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, marginTop: 18, marginBottom: 10,
   },
   listTitle: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
-  sortLabel: { fontSize: 14, fontWeight: '600', color: '#888888' },
+  sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  sortLabel: { fontSize: 14, fontWeight: '600', color: TEXT_GREY },
   emptyOuter: { flexGrow: 1, paddingTop: 12, paddingBottom: 48 },
   groupsSection: { marginTop: 14, marginBottom: 8 },
   groupsHeader: {
@@ -585,13 +600,13 @@ const styles = StyleSheet.create({
   groupsEmptyPrompt: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     marginHorizontal: 16, paddingVertical: 14, paddingHorizontal: 16,
-    backgroundColor: '#111111', borderRadius: 12,
-    borderWidth: 1, borderColor: '#1E1E1E',
+    backgroundColor: '#1A1A1A', borderRadius: 16,
+    borderWidth: 1, borderColor: '#2A2A2A',
   },
   groupsEmptyText: { flex: 1, fontSize: 14, color: '#888888' },
   groupCard: {
     width: 140, backgroundColor: '#1A1A1A',
-    borderRadius: 14, padding: 14, gap: 8,
+    borderRadius: 16, padding: 14, gap: 8,
     borderWidth: 1, borderColor: '#2A2A2A',
   },
   groupCardName: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
@@ -602,22 +617,19 @@ const styles = StyleSheet.create({
   archivedSection: { marginTop: 8, marginHorizontal: 16 },
   archivedHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 12, paddingHorizontal: 4,
+    paddingVertical: 12, paddingHorizontal: 4, minHeight: 44,
   },
   archivedHeaderText: { flex: 1, fontSize: 14, color: '#888888', fontWeight: '600' },
   archivedCard: {
-    backgroundColor: '#111111',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1E1E1E',
-    marginBottom: 8,
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: ROW_GAP,
+    paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 14,
+    backgroundColor: '#1A1A1A', borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A',
   },
-  // Square: the moving window rounds the corners.
-  archivedSurface: { backgroundColor: '#111111' },
-  archivedCardInner: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  archivedCardText: { flex: 1, gap: 2 },
-  archivedTitle: { fontSize: 15, fontWeight: '600', color: '#666666' },
-  archivedDate: { fontSize: 12, color: '#444444' },
+  archivedMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  archivedTile: { width: 56, height: 56, borderRadius: 12 },
+  archivedCardText: { flex: 1, minWidth: 0, gap: 4 },
+  archivedTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  archivedDate: { fontSize: 13, fontWeight: '600', color: TEXT_GREY },
   restoreBtn: {
     backgroundColor: '#1A1A1A',
     borderRadius: 8,
@@ -627,22 +639,4 @@ const styles = StyleSheet.create({
     borderColor: '#2A2A2A',
   },
   restoreBtnText: { color: '#AAAAAA', fontSize: 13, fontWeight: '600' },
-  menuBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  menuSheet: {
-    backgroundColor: '#1A1A1A', borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingHorizontal: 20, paddingTop: 16, gap: 4,
-    // Runs 40pt past the bottom edge, so the spring's overshoot shows no gap.
-    paddingBottom: 76, marginBottom: -40,
-  },
-  menuTitle: {
-    fontSize: 13, color: '#888888', fontWeight: '600',
-    marginBottom: 8, paddingHorizontal: 4,
-  },
-  menuItem: {
-    flexDirection: 'row', alignItems: 'center', gap: 14,
-    paddingVertical: 14, paddingHorizontal: 4,
-  },
-  menuItemText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
-  menuCancel: { paddingVertical: 14, alignItems: 'center', marginTop: 8 },
-  menuCancelText: { color: '#888888', fontSize: 16, fontWeight: '600' },
 });

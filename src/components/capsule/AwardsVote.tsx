@@ -8,8 +8,10 @@ import { sessionStore } from '../../lib/sessionStore';
 import { haptics } from '../../lib/haptics';
 import type { CategoryUI } from '../../lib/awardsData';
 import type { CapsuleAwards } from '../../hooks/useCapsuleAwards';
-import { Check, ImageIcon, Users } from './CapsuleIcons';
-import { Avatar, BigButton, Divider, Empty, Play, thumbSource, styles as shared } from './AwardsParts';
+import { Check, ImageIcon, Play, Users } from './CapsuleIcons';
+import { Avatar, Divider, Empty, thumbSource, styles as shared } from './AwardsParts';
+import MainButton from '../MainButton';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import type { AwardsMember, AwardsPhoto } from './AwardsSheet';
 
 const GAP = 3;
@@ -82,7 +84,7 @@ export default function AwardsVote({ category, awards, members, photos, onDone }
           </ScrollView>
         )
       ) : photos.length === 0 ? (
-        <View style={styles.page}><Empty lead={<ImageIcon size={32} color="#888888" />} title="No media to vote on yet." /></View>
+        <View style={styles.page}><Empty lead={<ImageIcon size={32} color="#888888" />} title="No memories to vote on yet" /></View>
       ) : (
         <FlatList
           data={photos}
@@ -124,8 +126,8 @@ export default function AwardsVote({ category, awards, members, photos, onDone }
       )}
 
       <View style={[styles.inset, styles.footer]}>
-        {error ? <Text style={shared.error}>{error}</Text> : null}
-        <BigButton
+        {error ? <Text style={shared.error} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
+        <MainButton
           label={hadVote ? 'Update vote' : 'Cast vote'}
           onPress={() => run('save')}
           disabled={!picked || picked === current || busy !== null}
@@ -135,7 +137,7 @@ export default function AwardsVote({ category, awards, members, photos, onDone }
           <PressableScale
             onPress={() => run('remove')}
             disabled={busy !== null}
-            hitSlop={8}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
             accessibilityRole="button"
             accessibilityLabel="Remove my vote"
             style={styles.removeBtn}

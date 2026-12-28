@@ -18,7 +18,7 @@ const MAX_EDGE = 1600;
 const SIGN_SECONDS = 3600;
 /** Re-sign ten minutes before the URL dies. */
 const REUSE_MS = 50 * 60 * 1000;
-const SAVE_FAILED = "Couldn't save the cover — try again.";
+const SAVE_FAILED = "Couldn't save the cover. Try again.";
 
 export type SignedCover = { url: string; cacheKey: string };
 
@@ -147,7 +147,7 @@ export async function removeCover(capsuleId: string, key: string): Promise<void>
     await setCoverKey(capsuleId, null);
   } catch (err) {
     reportError(err, { where: 'capsuleCover.clear' });
-    throw new Error("Couldn't remove the cover — try again.");
+    throw new Error("Couldn't remove the cover. Try again.");
   }
   cache.invalidate(signedKey(key), 'capsules', `capsule:${capsuleId}`);
   await removeBlob(key, 'capsuleCover.remove');

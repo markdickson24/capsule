@@ -9,7 +9,7 @@ export default function LockTrack({ armed, locked }: { armed: boolean; locked: b
   const { accentColor, onAccentColor } = useTheme();
   const label = locked
     ? 'Recording locked'
-    : armed ? 'Slide to lock — release to lock recording' : 'Slide shutter right to record hands-free';
+    : armed ? 'Release to lock recording' : 'Slide shutter right to record hands-free';
 
   return (
     <View style={[styles.box, !locked && styles.track]} accessible accessibilityLabel={label}>

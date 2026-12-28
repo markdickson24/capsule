@@ -43,6 +43,7 @@ jest.mock('../../../lib/supabase', () => {
       then: (resolve: (v: any) => void) => {
         if (mockError) return resolve({ data: null, error: mockError });
         if (filters) return resolve({ error: null });
+        if (table === 'blocked_users') return resolve({ data: [], error: null });
         // After the write, the server only has the two questions left.
         const unread = mockUpdates.length ? mockRows.slice(0, 2) : mockRows;
         resolve({

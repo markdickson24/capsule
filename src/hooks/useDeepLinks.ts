@@ -81,7 +81,7 @@ async function handleUrl(url: string | null) {
         // implicit-flow #access_token=...&refresh_token=... fragment now
         // lands — parseDeepLink discards the fragment entirely, so there is
         // no code to redeem and nothing session-establishing happens here.
-        toast.error('This password reset link is invalid or expired — request a new one.');
+        toast.error("This password reset link doesn't work any more. Ask for a new one.");
         return;
       }
       // exchangeCodeForSession only succeeds when THIS device holds the
@@ -91,7 +91,7 @@ async function handleUrl(url: string | null) {
       // matching verifier on the victim's device and is rejected.
       const { error } = await supabase.auth.exchangeCodeForSession(route.code);
       if (error) {
-        toast.error('This password reset link is invalid or expired — request a new one.');
+        toast.error("This password reset link doesn't work any more. Ask for a new one.");
         return;
       }
       // Signed-out is the canonical case here — exchangeCodeForSession just

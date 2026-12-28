@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useTheme } from '../../context/ThemeContext';
+import { timeText } from '../../lib/dateText';
 import PressableScale from '../PressableScale';
 import RollingText from '../RollingText';
 import { Clock } from './CreateIcons';
@@ -60,7 +61,7 @@ export default function TimeRow({ value, open, onToggle, onChange, minuteInterva
       <ValueRow
         icon={<Clock size={18} strokeWidth={2} color="#FFFFFF" />}
         label="Time"
-        value={value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+        value={timeText(value)}
         open={open}
         onPress={onToggle}
       />

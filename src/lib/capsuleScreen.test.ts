@@ -18,9 +18,10 @@ assert.equal(mainAction({ ...base, opened: true, canUpload: true, phase: 'voting
 assert.equal(mainAction({ ...base, opened: true, canUpload: true, phase: 'voting', noAwards: true }).label, 'Suggest an award');
 assert.equal(mainAction({ ...base, opened: true, phase: 'counting' }).disabled, true);
 assert.equal(mainAction({ ...base, opened: true, phase: 'winners' }).label, 'See winners');
-// Opened with no awards: add while allowed, otherwise suggest one.
+// Opened, voting over with no awards: add while allowed. Otherwise there is
+// nothing left to do; the sheet only says "No awards this time".
 assert.equal(mainAction({ ...base, opened: true, canUpload: true }).kind, 'add');
-assert.equal(mainAction({ ...base, opened: true }).kind, 'suggest');
+assert.deepEqual(mainAction({ ...base, opened: true }), { kind: 'noAwards', label: 'No awards', disabled: true, icon: 'trophy' });
 
 const now = new Date(2026, 11, 21, 12, 0).getTime();
 const unlock = new Date(2026, 11, 27, 9, 0).toISOString();

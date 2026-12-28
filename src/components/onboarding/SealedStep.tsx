@@ -2,18 +2,16 @@ import React from 'react';
 import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontAwesome6 } from '@expo/vector-icons';
-import { useTheme } from '../../context/ThemeContext';
 import { DISCORD_URL } from '../../lib/communityLinks';
 import { countdownParts } from '../../lib/onboardingFlow';
 import { openLink } from '../../lib/openLink';
 import { Lock } from '../capsule/CapsuleIcons';
-import EntryButton from '../entry/EntryButton';
+import MainButton from '../MainButton';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
-export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, onInvite, onAddPhoto, onHome }: {
+export default function SealedStep({ title, unlockDate, nudge, seal, onInvite, onAddPhoto, onHome }: {
   title: string;
   unlockDate: Date;
-  /** "in 21 days" */
-  opensIn: string;
   nudge: string;
   /** 0 to 1 as the capsule seals. */
   seal: Animated.Value;
@@ -21,7 +19,6 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
   onAddPhoto: () => void;
   onHome: () => void;
 }) {
-  const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
   // Without the lock tiles every way on fits a small phone, as on Welcome.
   const short = useWindowDimensions().height < 740;
@@ -41,10 +38,10 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
         }]}
       >
         <Lock size={14} color="#FFFFFF" />
-        <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>Locked · surprise mode</Text>
+        <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>Locked</Text>
       </Animated.View>
-      <Text style={styles.sealed} maxFontSizeMultiplier={1.3} accessibilityRole="header">Sealed.</Text>
-      <Text style={styles.sub} maxFontSizeMultiplier={1.3}>“{title}” opens {opensIn}.</Text>
+      <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
+      <Text style={styles.sub} maxFontSizeMultiplier={1.3}>Opens in</Text>
 
       <View style={styles.lines} accessible accessibilityLabel={lines.map(([n, unit]) => `${Number(n)} ${unit}`).join(', ')}>
         {lines.map(([n, unit]) => (
@@ -60,10 +57,10 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
           {[0, 1, 2, 3].map(i => <View key={i} style={styles.slot}><Lock size={18} color="#FFFFFF" /></View>)}
         </View>
       )}
-      <Text style={styles.nudge}>Capsules are better full. {nudge}</Text>
+      <Text style={styles.nudge} maxFontSizeMultiplier={MAX_FONT_SCALE}>{nudge}</Text>
 
-      <EntryButton label="Invite people" color={accentColor} textColor={onAccentColor} onPress={onInvite} style={styles.invite} />
-      <EntryButton label="Add the first photo" variant="dark" height={52} onPress={onAddPhoto} style={styles.photo} />
+      <MainButton label="Invite people" onPress={onInvite} style={styles.invite} />
+      <MainButton label="Add the first photo" tone="secondary" onPress={onAddPhoto} style={styles.photo} />
       <TouchableOpacity
         style={styles.discord}
         onPress={() => openLink(DISCORD_URL)}
@@ -73,7 +70,7 @@ export default function SealedStep({ title, unlockDate, opensIn, nudge, seal, on
         <FontAwesome6 name="discord" brand size={16} color="#FFFFFF" style={styles.logo} />
         <Text style={styles.link} maxFontSizeMultiplier={1.3}>Join our Discord community</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={styles.home} onPress={onHome} hitSlop={10} accessibilityRole="button">
+      <TouchableOpacity style={styles.home} onPress={onHome} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }} accessibilityRole="button">
         <Text style={styles.link} maxFontSizeMultiplier={1.3}>Take me home</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -87,7 +84,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10, borderRadius: 100, backgroundColor: 'rgba(0,0,0,0.35)',
   },
   pillText: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
-  sealed: { marginTop: 12, fontSize: 44, fontWeight: '900', letterSpacing: -0.88, color: '#FFFFFF' },
+  title: { marginTop: 12, fontSize: 34, fontWeight: '900', letterSpacing: -0.6, color: '#FFFFFF' },
   sub: { marginTop: 5, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   lines: { marginTop: 9 },
   line: { height: 62, flexDirection: 'row', alignItems: 'baseline', gap: 8 },

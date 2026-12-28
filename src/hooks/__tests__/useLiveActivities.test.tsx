@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { AppState } from 'react-native';
-import { useLiveActivities } from '../useLiveActivities';
+import { endCapsuleLiveActivity, useLiveActivities } from '../useLiveActivities';
 import * as native from '../../../modules/expo-live-activity';
 import { reportError } from '../../lib/sentry';
 
@@ -174,5 +174,54 @@ describe('useLiveActivities', () => {
 
     expect(reportError).not.toHaveBeenCalled();
     expect(native.startLiveActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a removed capsule\'s card and runs a pass', async () => {
+    await hook('me');
+    await act(async () => {});
+    jest.mocked(native.endLiveActivity).mockClear();
+    mockList.mockClear();
+
+    await act(async () => { await endCapsuleLiveActivity('c1'); });
+    expect(native.endLiveActivity).toHaveBeenCalledWith('c1', true);
+    expect(mockList).toHaveBeenCalledTimes(1);
+  });
+
+  // The pass in flight read the capsule before it was deleted, so it starts the
+  // card again; only a second pass can take it down.
+  it('reruns after a pass that still lists the capsule', async () => {
+    const list = deferred();
+    mockList.mockReturnValueOnce(list.promise).mockResolvedValue({ data: [], error: null });
+    jest.mocked(native.listActiveLiveActivities).mockResolvedValueOnce([]).mockResolvedValueOnce(['c1']);
+    await hook('me');
+    await act(async () => {});
+    await act(async () => { await endCapsuleLiveActivity('c1'); });
+    expect(mockList).toHaveBeenCalledTimes(1);
+
+    await act(async () => { list.resolve({ data: [row], error: null }); });
+    expect(mockList).toHaveBeenCalledTimes(2);
+    const lastOrder = (fn: unknown) => Math.max(...(fn as jest.Mock).mock.invocationCallOrder);
+    expect(native.startLiveActivity).toHaveBeenCalledTimes(1);
+    expect(lastOrder(native.endLiveActivity)).toBeGreaterThan(lastOrder(native.startLiveActivity));
+    expect(native.endLiveActivity).toHaveBeenLastCalledWith('c1', true);
+  });
+
+  it('reports, and does not reject, when ending a card fails', async () => {
+    const failure = new Error('native failure');
+    jest.mocked(native.endLiveActivity).mockRejectedValueOnce(failure);
+    await expect(endCapsuleLiveActivity('c1')).resolves.toBeUndefined();
+    expect(reportError).toHaveBeenCalledWith(failure, {
+      where: 'useLiveActivities.endCapsule', extra: { capsuleId: 'c1' },
+    });
+  });
+
+  it('runs no pass after the hook has unmounted', async () => {
+    const { unmount } = await hook('me');
+    await act(async () => {});
+    await unmount();
+    mockList.mockClear();
+
+    await act(async () => { await endCapsuleLiveActivity('c1'); });
+    expect(mockList).not.toHaveBeenCalled();
   });
 });
