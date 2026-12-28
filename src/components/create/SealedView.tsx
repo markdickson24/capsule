@@ -18,7 +18,7 @@ import { useNow } from '../home/useNow';
 import PressableScale from '../PressableScale';
 import CreateButton from './CreateButton';
 import { Link } from './CreateIcons';
-import { Face } from './PeopleStep';
+import PersonAvatar from '../profile/PersonAvatar';
 import type { CreateDraft } from './types';
 
 // Path data from the Figma frame's icon export.
@@ -128,8 +128,8 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
     ? (n ? `You + ${n} from ${groupName}` : `You · ${groupName}`)
     : (n ? `You + ${n} invited` : 'Just you so far');
   const faces = [
-    { ...me, color: '#3A3A3A' as string | undefined },
-    ...people.map(p => ({ id: p.id, name: p.display_name, avatarUrl: p.avatar_url, color: undefined })),
+    me,
+    ...people.map(p => ({ id: p.id, name: p.display_name, avatarUrl: p.avatar_url })),
   ].slice(0, FACES);
 
   const uploadsOpen = !draft.startAt || draft.startAt.getTime() <= now;
@@ -172,12 +172,11 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
         <View style={styles.members}>
           <View style={styles.stack}>
             {faces.map((f, i) => (
-              <Face
+              <PersonAvatar
                 key={f.id || i}
                 id={f.id}
                 name={f.name}
-                avatarUrl={f.avatarUrl}
-                color={f.color}
+                url={f.avatarUrl}
                 size={30}
                 fontSize={11}
                 style={[styles.ring, i > 0 && styles.overlap]}
@@ -240,7 +239,7 @@ export default function SealedView({ draft, capsuleId, invited, hasPending, onDo
             <View style={styles.sentText}>
               <Text style={styles.sentTitle} maxFontSizeMultiplier={1.3}>
                 {group
-                  ? `${n} ${n === 1 ? 'member' : 'members'} added`
+                  ? `${n} ${n === 1 ? 'person' : 'people'} added`
                   : `${n} ${n === 1 ? 'invite' : 'invites'} sent`}
               </Text>
               <Text style={styles.sentSub} maxFontSizeMultiplier={1.3}>

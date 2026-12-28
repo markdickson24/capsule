@@ -24,7 +24,8 @@ import {
   formFromRow, isProfileDirty, profilePayload, validateProfile,
 } from '../../lib/profileForm';
 import { AppStackParamList } from '../../types/navigation';
-import { Avatar } from './ProfileScreen';
+import PersonAvatar from '../../components/profile/PersonAvatar';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'EditProfile'>;
 type Row = EditableProfile & { id: string };
@@ -127,8 +128,9 @@ export default function EditProfileScreen({ navigation }: Props) {
     if (form.avatarUri) {
       try {
         avatarUrl = await uploadAvatar(form.avatarUri);
-      } catch (e: any) {
-        fail(`Avatar upload failed: ${e?.message ?? 'unknown error'}`);
+      } catch (e) {
+        reportError(e, { where: 'EditProfile.uploadAvatar' });
+        fail("Couldn't upload your photo. Try again.");
         return;
       }
     }
@@ -139,7 +141,7 @@ export default function EditProfileScreen({ navigation }: Props) {
       .eq('id', row.id);
 
     if (err) {
-      fail('Failed to save. Try again.');
+      fail("Couldn't save. Try again.");
       return;
     }
     cache.invalidate('profile');
@@ -193,17 +195,18 @@ export default function EditProfileScreen({ navigation }: Props) {
             accessibilityRole="button"
             accessibilityLabel="Change photo"
           >
-            <Avatar url={form.avatarUri ?? row?.avatar_url ?? null} name={form.displayName || '?'} size={104} />
-            <Text style={[styles.changePhoto, { color: accentColor }]}>Change photo</Text>
+            <PersonAvatar id={row?.id ?? ''} name={form.displayName || '?'} url={form.avatarUri ?? row?.avatar_url ?? null} size={104} />
+            <Text style={[styles.changePhoto, { color: accentColor }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>Change photo</Text>
           </TouchableOpacity>
 
           <View style={styles.field}>
             <View style={styles.labelRow}>
-              <Text style={styles.label}>Display name</Text>
-              <Text style={styles.counter}>{form.displayName.length}/{DISPLAY_NAME_MAX}</Text>
+              <Text style={styles.label} maxFontSizeMultiplier={MAX_FONT_SCALE}>Display name</Text>
+              <Text style={styles.counter} maxFontSizeMultiplier={MAX_FONT_SCALE}>{form.displayName.length}/{DISPLAY_NAME_MAX}</Text>
             </View>
             <TextInput
               style={styles.input}
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
               value={form.displayName}
               onChangeText={text => edit({ displayName: text })}
               placeholder="Your name"
@@ -217,13 +220,17 @@ export default function EditProfileScreen({ navigation }: Props) {
 
           <View style={styles.field}>
             <View style={styles.labelRow}>
-              <Text style={styles.label}>Bio</Text>
-              <Text style={styles.counter}>{form.bio.length}/{BIO_MAX}</Text>
+              <Text style={styles.label} maxFontSizeMultiplier={MAX_FONT_SCALE}>Bio</Text>
+              <Text style={styles.counter} maxFontSizeMultiplier={MAX_FONT_SCALE}>{form.bio.length}/{BIO_MAX}</Text>
             </View>
             <TextInput
-              style={styles.input}
+              style={[styles.input, styles.bioInput]}
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              multiline
+              submitBehavior="blurAndSubmit"
+              returnKeyType="done"
               value={form.bio}
-              onChangeText={text => edit({ bio: text.slice(0, BIO_MAX) })}
+              onChangeText={text => edit({ bio: text.replace(/\s*\n+\s*/g, ' ').slice(0, BIO_MAX) })}
               placeholder="A short tagline…"
               placeholderTextColor={PLACEHOLDER_COLOR}
               maxLength={BIO_MAX}
@@ -232,13 +239,13 @@ export default function EditProfileScreen({ navigation }: Props) {
             />
           </View>
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text style={styles.error} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
 
           <View style={styles.field}>
-            <Text style={styles.label} accessibilityRole="header">Show on your profile</Text>
+            <Text style={styles.label} maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">Show on your profile</Text>
             <View style={styles.card}>
               <ToggleRow
-                title="Sealed countdown"
+                title="Countdown"
                 subtitle="Your next capsule to open"
                 value={form.showSealedCountdown}
                 onChange={value => edit({ showSealedCountdown: value })}
@@ -287,8 +294,8 @@ function ToggleRow({ title, subtitle, value, onChange, disabled, accent }: {
   return (
     <View style={styles.toggleRow}>
       <View style={styles.toggleText}>
-        <Text style={styles.toggleTitle}>{title}</Text>
-        <Text style={styles.toggleSubtitle}>{subtitle}</Text>
+        <Text style={styles.toggleTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>{title}</Text>
+        <Text style={styles.toggleSubtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>{subtitle}</Text>
       </View>
       <Switch
         value={value}
@@ -321,6 +328,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A', borderRadius: 12,
     color: '#FFFFFF', fontSize: 16,
   },
+  bioInput: { minHeight: 72, maxHeight: 120, textAlignVertical: 'top' },
   error: { color: '#FF3B30', fontSize: 14, textAlign: 'center' },
   card: { backgroundColor: '#1A1A1A', borderRadius: 16, overflow: 'hidden' },
   toggleRow: { minHeight: 66, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -33,10 +33,11 @@ Both are mounted in `RootNavigator` and take `userId`: **`undefined` = session n
 
 **`useLiveActivities`** reconciles on mount, foreground, user change, block-list change and upload-queue drain, only while the app is active (ActivityKit refuses `start()` otherwise). It reads joined, non-archived capsules, runs `desiredActivities()` (`src/lib/liveActivityPlan.ts`), and diffs against `listActive()`. A card exists inside the contribution window: not unlocked, started, deadline ahead. **A proximity capsule with no lock date has no deadline, so no card and no toggle.**
 
+- `endCapsuleLiveActivity(capsuleId)` ends a deleted or archived capsule's card at once and never rejects. It then asks the mounted hook for a pass, which reruns after any pass already in flight that may still list the capsule.
 - "What's running" always comes from `Activity.activities`, never a JS mirror: iOS dismisses cards on its own.
 - `runningRef` (one pass at a time; a request mid-pass reruns after) and `generationRef` (a pass abandoned by the 30s timeout, backgrounding or a user change stops at its next await, makes no more native calls and reports nothing: iOS fails its suspended requests on resume). Duplicate activities are also prevented natively: the module's async functions share a serial queue and `start()` checks before requesting.
 
-**`useWidgetSync`** runs on mount, foreground, `capsules` cache invalidation, block-list change and upload drain (1s debounce, no overlap, 60s timeout). It writes the snapshot and covers. A failed capsule read leaves the old snapshot: it is not "no capsules".
+**`useWidgetSync`** runs on mount, foreground, `capsules` cache invalidation, block-list change and upload drain (1s debounce, no overlap, 60s timeout). No pass starts while the app is in the background, where iOS would suspend it; the next foreground runs one. It writes the snapshot and covers. A failed capsule read leaves the old snapshot: it is not "no capsules".
 
 ## Live Activity behaviour
 

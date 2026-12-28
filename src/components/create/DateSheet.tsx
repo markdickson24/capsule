@@ -2,13 +2,15 @@ import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { eventQuestion, suggestDates, Suggestion, withEventDay } from '../../lib/createFlow';
+import { dayAndTimeText, dayText, timeText } from '../../lib/dateText';
 import { haptics } from '../../lib/haptics';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import type { OccasionKey } from '../../lib/awardPool';
 import PressableScale from '../PressableScale';
-import { RollingLabel } from './CreateButton';
+import CreateButton from './CreateButton';
 import Sheet from '../capsule/Sheet';
-import { Close, Users } from '../capsule/CapsuleIcons';
-import { Calendar, MOMENT_STYLE, Sun } from './CreateIcons';
+import { Users } from '../capsule/CapsuleIcons';
+import { Calendar, Clock, MOMENT_STYLE, Sun } from './CreateIcons';
 import ModeTabs from './ModeTabs';
 import MonthGrid, { monthIndex } from './MonthGrid';
 import TimeRow, { ValueRow } from './TimeRow';
@@ -25,21 +27,19 @@ const SUGGESTED_FOR: Record<OccasionKey, string> = {
 
 const minute = (d: Date) => Math.floor(d.getTime() / 60_000);
 
-/** "Sun, Dec 27"; the year only for dates most of a year away or more. */
-const isFar = (d: Date) => Math.abs(d.getTime() - Date.now()) > 330 * 86_400_000;
-const dayText = (d: Date) => d.toLocaleDateString('en-US', {
-  weekday: 'short', month: 'short', day: 'numeric', ...(isFar(d) ? { year: 'numeric' } : null),
-});
-const timeText = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-
 type Editing = { d: CreateDraft; month: number; open: 'event' | 'time' | null };
 const startFrom = (d: CreateDraft): Editing => ({ d, month: monthIndex(d.unlockAt), open: null });
 
-/** Edits a copy of the draft: the white button commits it, closing drops it. */
-export default function DateSheet({ visible, onClose, draft, onDone }: {
+/** Create's and Edit's opening date. Edits a copy of the draft: the white button commits it, closing drops it. */
+export default function DateSheet({ visible, onClose, onClosed, draft, saved, note, onDone }: {
   visible: boolean;
   onClose: () => void;
+  onClosed?: () => void;
   draft: CreateDraft;
+  /** What's on the server now, on Edit. */
+  saved?: Pick<CreateDraft, 'unlockMode' | 'unlockAt'>;
+  /** Above the button once the date changes: who it affects, on Edit. */
+  note?: string | null;
   onDone: (next: CreateDraft) => void;
 }) {
   const { accentColor } = useTheme();
@@ -100,24 +100,11 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
 
   const label = together
     ? 'Opens when you’re together'
-    : `Opens ${dayText(d.unlockAt)} · ${timeText(d.unlockAt)}`;
+    : `Opens ${dayAndTimeText(d.unlockAt, now)}`;
   const HeadingIcon = MOMENT_STYLE[d.occasion].Icon;
 
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      header={
-        <View style={styles.header}>
-          <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} accessibilityRole="header">
-            When does it open?
-          </Text>
-          <PressableScale style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
-            <Close size={16} strokeWidth={2} color="#FFFFFF" />
-          </PressableScale>
-        </View>
-      }
-    >
+    <Sheet visible={visible} onClose={onClose} onClosed={onClosed} title="When does it open?">
       <View style={styles.content}>
         <ScrollView
           ref={scroll}
@@ -132,6 +119,15 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
             value={d.unlockMode}
             onChange={unlockMode => setState(s => ({ d: { ...s.d, unlockMode }, month: monthIndex(s.d.unlockAt), open: null }))}
           />
+
+          {saved && (
+            <View style={styles.savedRow}>
+              <Clock size={16} strokeWidth={2} color="#888888" />
+              <Text style={styles.saved} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+                Now set for {saved.unlockMode === 'proximity' ? 'when you’re together' : dayAndTimeText(saved.unlockAt, now)}
+              </Text>
+            </View>
+          )}
 
           {together ? (
             <View style={styles.together}>
@@ -149,7 +145,7 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
                     compact
                     icon={<Calendar size={18} strokeWidth={2} color="#FFFFFF" />}
                     label={question}
-                    value={dayText(d.eventDay)}
+                    value={dayText(d.eventDay, now)}
                     open={pickingEvent}
                     onPress={() => toggle('event')}
                   />
@@ -175,10 +171,14 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
                       {[0, 2].filter(i => i < suggestions.length).map(i => (
                         <View key={i} style={styles.pair}>
                           {suggestions.slice(i, i + 2).map(s => (
-                            <Pick
+                            <SuggestionTile
                               key={s.id}
-                              suggestion={s}
-                              occasion={d.occasion}
+                              Icon={iconFor(s, d.occasion)}
+                              label={s.label}
+                              // A date in another year shows its year in place of the time.
+                              sub={s.date.getFullYear() === now.getFullYear()
+                                ? `${dayText(s.date, now)} · ${timeText(s.date)}`
+                                : dayText(s.date, now)}
                               selected={minute(s.date) === minute(d.unlockAt)}
                               onPress={() => chooseDate(s.date)}
                             />
@@ -212,52 +212,47 @@ export default function DateSheet({ visible, onClose, draft, onDone }: {
             That time has already passed. Pick a later one.
           </Text>
         )}
-        <PressableScale
-          style={[styles.done, past && styles.doneOff]}
-          disabled={past}
-          onPress={done}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: past }}
-        >
-          <RollingLabel text={label} color="#0A0A0A" style={styles.doneText} />
-        </PressableScale>
+        {!past && !together && note && saved && minute(d.unlockAt) !== minute(saved.unlockAt) ? (
+          <Text style={styles.note} maxFontSizeMultiplier={MAX_FONT_SCALE}>{note}</Text>
+        ) : null}
+        <CreateButton label={label} onPress={done} disabled={past} />
       </View>
     </Sheet>
   );
 }
 
-function Pick({ suggestion, occasion, selected, onPress }: {
-  suggestion: Suggestion;
-  occasion: OccasionKey;
+const iconFor = ({ label }: Suggestion, occasion: OccasionKey) =>
+  /^(Next morning|Tonight|Tomorrow)$/.test(label) ? Sun
+    : /anniversary|birthday/i.test(label) ? MOMENT_STYLE[occasion].Icon
+    : Calendar;
+
+/** One date on offer. UploadDateSheet's tiles are these too. */
+export function SuggestionTile({ Icon, label, sub, selected, onPress }: {
+  Icon?: typeof Calendar;
+  label: string;
+  sub?: string;
   selected: boolean;
   onPress: () => void;
 }) {
   const { accentColor } = useTheme();
-  const { label, date } = suggestion;
-  const Icon = /^(Next morning|Tonight|Tomorrow)$/.test(label) ? Sun
-    : /anniversary|birthday/i.test(label) ? MOMENT_STYLE[occasion].Icon
-    : Calendar;
-  // A far date shows its year in place of the time, as in Figma.
-  const when = isFar(date) ? dayText(date) : `${dayText(date)} · ${timeText(date)}`;
   return (
     <PressableScale
       style={[styles.pick, selected && { backgroundColor: `${accentColor}29`, borderColor: accentColor, borderWidth: 1.5 }]}
       haptic={false}
       onPress={() => { haptics.selection(); onPress(); }}
       accessibilityRole="button"
-      accessibilityLabel={`${label}, ${when}`}
+      accessibilityLabel={sub ? `${label}, ${sub}` : label}
       accessibilityState={{ selected }}
     >
       {/* The thicker selected border takes its half point from the padding. */}
       <View style={selected && styles.pickInset}>
-        <View style={styles.pickTitle}>
-          <Icon size={15} strokeWidth={2.2} color={selected ? accentColor : '#FFFFFF'} />
-          <Text style={[styles.pickLabel, selected && { color: accentColor }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>
+        <View style={[styles.pickTitle, !!sub && styles.pickTitleOver]}>
+          {Icon ? <Icon size={15} strokeWidth={2.2} color={selected ? accentColor : '#FFFFFF'} /> : null}
+          <Text style={[styles.pickLabel, selected && { color: accentColor }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={MAX_FONT_SCALE}>
             {label}
           </Text>
         </View>
-        <Text style={styles.pickWhen} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{when}</Text>
+        {sub ? <Text style={styles.pickWhen} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={MAX_FONT_SCALE}>{sub}</Text> : null}
       </View>
     </PressableScale>
   );
@@ -266,14 +261,14 @@ function Pick({ suggestion, occasion, selected, onPress }: {
 // Heights are kept tight so that, with the event day row and six week rows,
 // everything still fits a 393x852 screen. Smaller screens scroll the body.
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  title: { flexShrink: 1, fontSize: 22, fontWeight: '800', letterSpacing: -0.22, color: '#FFFFFF' },
-  close: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
   content: { flexShrink: 1, gap: 12 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   body: { gap: 9 },
   bodyRoomy: { gap: 12 },
   card: { backgroundColor: '#242424', borderRadius: 14 },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  saved: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: '#888888' },
+  note: { fontSize: 13, fontWeight: '500', color: '#888888', textAlign: 'center' },
   suggested: { gap: 8 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   headingText: { fontSize: 13, fontWeight: '600', color: '#888888' },
@@ -284,14 +279,12 @@ const styles = StyleSheet.create({
     paddingLeft: 12, paddingRight: 10, paddingVertical: 8,
   },
   pickInset: { margin: -0.5 },
-  pickTitle: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
+  pickTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pickTitleOver: { marginBottom: 3 },
   pickLabel: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
   pickWhen: { fontSize: 12, fontWeight: '500', color: '#888888' },
   together: { alignItems: 'center', gap: 8, backgroundColor: '#242424', borderRadius: 14, padding: 24 },
   togetherTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   togetherText: { fontSize: 13, lineHeight: 19, fontWeight: '500', color: '#888888', textAlign: 'center' },
   error: { fontSize: 13, fontWeight: '600', color: '#FF3B30', textAlign: 'center' },
-  done: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 16, overflow: 'hidden' },
-  doneOff: { opacity: 0.4 },
-  doneText: { fontSize: 16 },
 });

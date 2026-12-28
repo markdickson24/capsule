@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Avatar } from '../capsule/AwardsParts';
 import { Pencil, UserPlus } from '../capsule/CapsuleIcons';
 import PressableScale from '../PressableScale';
+import PersonAvatar from '../profile/PersonAvatar';
+import { hitSlopFor } from '../../lib/uiTokens';
 import type { CapsulePalette } from '../../lib/homeTypes';
 
 export interface CardPerson { id: string; name: string; avatarUrl: string | null }
@@ -28,9 +29,9 @@ export default function GroupCard({ palette, name, onChangeName, people, onPeopl
     <View style={styles.card}>
       {/* Corner to corner on a wide card: this end point keeps the middle colour in the other two corners. */}
       <LinearGradient colors={palette.hero} start={{ x: 0, y: 0 }} end={{ x: 0.37, y: 1.63 }} style={StyleSheet.absoluteFill} />
-      <PressableScale style={styles.faces} onPress={onPeople} accessibilityRole="button" accessibilityLabel={`${count}, open people`}>
+      <PressableScale style={styles.faces} hitSlop={hitSlopFor(44, 40)} onPress={onPeople} accessibilityRole="button" accessibilityLabel={`${count}, open people`}>
         {faces.map((person, i) => (
-          <Avatar key={person.id} member={person} size={40} fontSize={15} style={[styles.face, ring, i > 0 && styles.overlap]} />
+          <PersonAvatar key={person.id} id={person.id} name={person.name} url={person.avatarUrl} size={40} fontSize={15} style={[styles.face, ring, i > 0 && styles.overlap]} />
         ))}
         {people.length > faces.length && (
           <View style={[styles.face, styles.more, styles.overlap, ring]}>
@@ -80,7 +81,7 @@ export default function GroupCard({ palette, name, onChangeName, people, onPeopl
 const styles = StyleSheet.create({
   card: { height: 172, borderRadius: 24, overflow: 'hidden' },
   faces: { position: 'absolute', left: 18, top: 20, right: 74, flexDirection: 'row', alignItems: 'center' },
-  face: { borderWidth: 2.5, overflow: 'hidden' },
+  face: { borderWidth: 2.5 },
   overlap: { marginLeft: -10 },
   more: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
   moreText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
@@ -90,11 +91,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center',
   },
   label: { position: 'absolute', left: 18, top: 88, fontSize: 13, fontWeight: '500', color: '#FFFFFF' },
-  nameRow: { position: 'absolute', left: 18, right: 18, top: 106, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  nameRow: { position: 'absolute', left: 18, right: 18, top: 104, flexDirection: 'row', alignItems: 'center', gap: 10 },
   nameFill: { flex: 1 },
   nameHug: { flexShrink: 1 },
-  name: { height: 40, padding: 0, fontSize: 30, fontWeight: '800', letterSpacing: -0.6, color: '#FFFFFF' },
-  sizer: { opacity: 0, lineHeight: 40, paddingRight: 2 },
-  hint: { lineHeight: 40, color: 'rgba(255,255,255,0.5)' },
+  name: { height: 44, padding: 0, fontSize: 30, fontWeight: '800', letterSpacing: -0.6, color: '#FFFFFF' },
+  sizer: { opacity: 0, lineHeight: 44, paddingRight: 2 },
+  hint: { lineHeight: 44, color: 'rgba(255,255,255,0.5)' },
   length: { position: 'absolute', right: 18, bottom: 10, fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
 });

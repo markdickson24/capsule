@@ -10,8 +10,8 @@ import { joinNames, photoWinnersName, winnerMeta } from '../../lib/awardsPhase';
 import { myAward, StoryAward } from '../../lib/storyShare';
 import type { CategoryUI, WinnerRow } from '../../lib/awardsData';
 import type { CapsuleAwards } from '../../hooks/useCapsuleAwards';
-import { Share, Trophy } from './CapsuleIcons';
-import { Avatar, Divider, Play, Thumb, TrophyCircle, fullSource, styles as shared } from './AwardsParts';
+import { Play, Share, Trophy } from './CapsuleIcons';
+import { Avatar, Divider, Thumb, TrophyCircle, fullSource, styles as shared } from './AwardsParts';
 import type { AwardsMember, AwardsPhoto } from './AwardsSheet';
 
 type Entry = { category: CategoryUI; winners: WinnerRow[]; name: string; meta: string };
@@ -32,7 +32,7 @@ export default function AwardsWinners({ awards, members, photos, onOpenPhoto, on
     const winners = awards.winners.filter(w => w.category_id === category.id);
     const name = winners.length === 0 ? 'No winner'
       : category.target_type === 'person'
-        ? joinNames(winners.map(w => memberOf(w)?.name ?? 'Member'))
+        ? joinNames(winners.map(w => memberOf(w)?.name ?? 'Someone'))
         : photoWinnersName(winners.map(w => {
             const p = photoOf(w);
             return {

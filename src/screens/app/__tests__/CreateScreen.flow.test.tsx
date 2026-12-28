@@ -127,7 +127,7 @@ test('a time that passed while waiting shows the error on Details and does not s
   await fireEvent.press(screen.getByLabelText('Lock capsule'));
   jest.useRealTimers();
 
-  expect(screen.getByText('Unlock date must be in the future.')).toBeTruthy();
+  expect(screen.getByText('Opening date must be in the future.')).toBeTruthy();
   expect(screen.getByLabelText('Capsule name')).toBeTruthy();
   expect(submit).not.toHaveBeenCalled();
 });
@@ -147,6 +147,16 @@ test('closing a clean draft leaves at once, a dirty one asks first', async () =>
   expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
 });
 
+test('the last step has no Skip: Lock capsule locks with nobody invited', async () => {
+  await open();
+  await toDetails();
+  await press('Next: invite people');
+  expect(screen.queryByText('Skip')).toBeNull();
+  expect(screen.getByText('3 of 3')).toBeTruthy();
+  await press('Lock capsule');
+  expect(submit.mock.calls[0][0].invitees).toEqual([]);
+});
+
 test('a group start has two steps and skips People', async () => {
   mockParams = { groupId: 'g1', groupUnlockHours: 24 };
   await open();
@@ -158,4 +168,18 @@ test('a group start has two steps and skips People', async () => {
   expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0][0].group).toEqual({ id: 'g1', name: 'Climbers' });
   expect(screen.queryByText('Who’s in?')).toBeNull();
+});
+
+test('a retry hands submit the same record of the lost attempt', async () => {
+  submit.mockResolvedValue({ ok: false, reason: 'error', message: 'Failed to create capsule. Please try again.' });
+  await open();
+  await toDetails();
+  await press('Next: invite people');
+  await press('Lock capsule');
+  await press('Next: invite people');
+  await press('Lock capsule');
+
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[0][1].lost).toBeDefined();
+  expect(submit.mock.calls[1][1].lost).toBe(submit.mock.calls[0][1].lost);
 });

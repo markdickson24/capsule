@@ -63,13 +63,13 @@
         "expo-image-picker",
         {
           "photosPermission": "Capsule uses your photo library so you can add your photos and videos to a capsule.",
-          "cameraPermission": "Capsule uses the camera so you can capture photos to add to a capsule."
+          "cameraPermission": "Capsule uses the camera so you can take photos and videos for your capsules and scan QR codes."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Capsule uses the camera so you can capture photos and videos to seal inside your capsules.",
+          "cameraPermission": "Capsule uses the camera so you can take photos and videos for your capsules and scan QR codes.",
           "microphonePermission": "Capsule uses the microphone to record sound when you capture a video for a capsule."
         }
       ],
@@ -83,7 +83,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Capsule uses your location to unlock capsules when all members are together.",
+          "locationWhenInUsePermission": "Capsule uses your location to open capsules when everyone is together.",
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false
         }

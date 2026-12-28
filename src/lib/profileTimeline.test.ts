@@ -65,15 +65,15 @@ assert.equal(chooseSealed([], NOW), null);
 
 const dated = chooseSealed([row()], NOW)!;
 assert.deepEqual(sealedCard(dated, 41, NOW), {
-  title: 'Trip', subtitle: '41 memories sealed', countdown: '6d 4h', caption: 'to open',
+  title: 'Trip', subtitle: '41 memories', countdown: '6d 4h', caption: 'to open',
 });
-assert.equal(sealedCard(dated, 1, NOW).subtitle, '1 memory sealed');
+assert.equal(sealedCard(dated, 1, NOW).subtitle, '1 memory');
 assert.equal(sealedCard(dated, 0, NOW).subtitle, 'No memories yet');
 assert.equal(sealedCard(dated, null, NOW).subtitle, null); // count query failed
 // At zero, before the unlock cron has run.
 assert.deepEqual(
   [sealedCard(dated, 3, NOW + 7 * D).countdown, sealedCard(dated, 3, NOW + 7 * D).caption],
-  ['Unlocking…', null],
+  ['Opening…', null],
 );
 assert.deepEqual(sealedCard({ kind: 'together', id: 'c1', title: 'Trip' }, 41, NOW), {
   title: 'Trip', subtitle: "Opens when you're all together", countdown: null, caption: null,

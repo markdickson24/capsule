@@ -9,11 +9,15 @@ import { supabase } from '../../lib/supabase';
 import { blockStore } from '../../lib/blocks';
 import { isDemoAccountId } from '../../lib/demoAccounts';
 import { listFriends, type FriendProfile } from '../../lib/friends';
+import { usePeopleSearch } from '../../hooks/usePeopleSearch';
 import { capsuleCap, GROUP_FULL_MESSAGE } from '../../lib/tierLimits';
 import { proGateHit } from '../../lib/proGate';
 import { toast } from '../../lib/toast';
 import { reportError } from '../../lib/sentry';
 import { takenSpots } from '../../lib/capsulePeople';
+import { inviteText, joinUrl } from '../../lib/inviteText';
+import { hitSlopFor, MAX_FONT_SCALE } from '../../lib/uiTokens';
+import MainButton from '../MainButton';
 import { Avatar } from './AwardsParts';
 import { CapsuleWordmark } from '../brand/Logo';
 import PressableScale from '../PressableScale';
@@ -21,6 +25,8 @@ import Sheet, { SheetClose } from './Sheet';
 import { SheetDivider } from './SheetRow';
 import { useAfterClose } from './SheetAfterClose';
 import { ChevronLeft, Download, Qr, Share as ShareIcon } from './CapsuleIcons';
+
+const TAB_SLOP = { top: 4, bottom: 4 };
 
 type Props = {
   visible: boolean;
@@ -31,25 +37,25 @@ type Props = {
   /** Everyone already in, joined or invited. */
   existingMemberIds: string[];
   ownerTier: string;
+  /** From unsyncedPlan(): the owner may have Pro the server doesn't count yet. */
+  plan?: 'syncing' | 'checking' | null;
   /** A group's scheduled capsule follows the group's limit. */
   fromSchedule?: boolean;
   group?: { member_limit: number | null; photo_limit: number | null } | null;
   onInvited: () => void;
   /** Open straight on the QR code. */
   initialQR?: boolean;
+  /** The capsule has opened: the invite asks to see it, not to add to it. */
+  opened?: boolean;
 };
 
-const joinUrl = (capsuleId: string) => `https://getcapsuleapp.com/join/${capsuleId}`;
-
 /** The system share sheet with the capsule's invite. */
-export async function shareInviteLink(capsuleId: string, title: string) {
+export async function shareInviteLink(capsuleId: string, title: string, opened = false) {
   try {
-    await Share.share({
-      message: `Join my Capsule "${title}" — add your photos before it locks! ${joinUrl(capsuleId)}`,
-    });
+    await Share.share({ message: inviteText(title, capsuleId, opened) });
   } catch (err) {
     reportError(err, { where: 'shareInviteLink' });
-    toast.error("Couldn't open sharing — try again.");
+    toast.error("Couldn't open sharing. Try again.");
   }
 }
 
@@ -99,7 +105,7 @@ export default function InviteSheet(props: Props) {
 
 // Mounted by the Sheet only while it's up, so every opening starts clean.
 function Body({
-  capsuleId, title, isOwner, existingMemberIds, ownerTier, fromSchedule, group, onInvited, allFriends, showQR, onShowQR, closeThen,
+  capsuleId, title, isOwner, existingMemberIds, ownerTier, plan, fromSchedule, group, onInvited, opened, allFriends, showQR, onShowQR, closeThen,
 }: Props & { allFriends: FriendProfile[] | null; showQR: boolean; onShowQR: () => void; closeThen: (run: () => void) => void }) {
   const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
@@ -108,18 +114,14 @@ function Body({
   const qrSize = Math.min(210, Math.round(height * 0.28));
   const [tab, setTab] = useState<'friends' | 'search'>('friends');
   const friends = (allFriends ?? []).filter(f => !existingMemberIds.includes(f.id) && !blockStore.has(f.id) && !isDemoAccountId(f.id));
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<FriendProfile[]>([]);
+  const { search, setSearch, status, users } = usePeopleSearch();
   const [inviting, setInviting] = useState<string | null>(null);
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [qrMessage, setQrMessage] = useState<{ text: string; failed: boolean } | null>(null);
   const [keyboard, setKeyboard] = useState(0);
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inviteTimestamps = useRef<number[]>([]);
   const viewShotRef = useRef<any>(null);
-
-  useEffect(() => () => { if (debounce.current) clearTimeout(debounce.current); }, []);
 
   useEffect(() => {
     const ios = Platform.OS === 'ios';
@@ -128,25 +130,6 @@ function Body({
     return () => { show.remove(); hide.remove(); };
   }, []);
 
-  function onSearch(text: string) {
-    setQuery(text);
-    if (debounce.current) clearTimeout(debounce.current);
-    if (text.trim().length < 2) { setResults([]); return; }
-    debounce.current = setTimeout(async () => {
-      const { data } = await supabase
-        .from('users')
-        .select('id, display_name, avatar_url')
-        .ilike('display_name', `%${text.trim()}%`)
-        .limit(8);
-      if (data) {
-        setResults((data as FriendProfile[]).filter(
-          u => !existingMemberIds.includes(u.id) && !invitedIds.includes(u.id) && !blockStore.has(u.id)
-            && !isDemoAccountId(u.id),
-        ));
-      }
-    }, 300);
-  }
-
   async function invite(userId: string) {
     // The member cap keys off the capsule OWNER's tier.
     const limit = capsuleCap(
@@ -154,21 +137,22 @@ function Body({
     );
     if (limit && takenSpots(existingMemberIds, invitedIds) >= limit.cap) {
       // Said on the sheet's own toast: no upgrade to offer.
-      if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return; }
+      if (limit.fromGroup || ownerTier === 'pro') { toast.error(GROUP_FULL_MESSAGE); return; }
       // The limit sheet is its own Modal: this one has to leave first.
       Keyboard.dismiss();
       closeThen(() => proGateHit({
         currentUserIsHost: isOwner,
-        guestMessage: 'This capsule is full — its host is on the free plan.',
+        guestMessage: 'This capsule is full. Its host is on the free plan.',
         title: 'This capsule is full',
-        ownerMessage: 'Capsule Pro raises the limit to 50 members.',
+        ownerMessage: 'Capsule Pro raises the limit to 50 people.',
+        plan,
       }));
       return;
     }
     const now = Date.now();
     inviteTimestamps.current = inviteTimestamps.current.filter(t => now - t < 60_000);
     if (inviteTimestamps.current.length >= 10) {
-      setError('Too many invites — please wait a moment before sending more.');
+      setError('Too many invites. Wait a moment before sending more.');
       return;
     }
     inviteTimestamps.current.push(now);
@@ -182,10 +166,9 @@ function Body({
     if (err) {
       setError(err.message?.includes('MEMBER_LIMIT_REACHED')
         ? GROUP_FULL_MESSAGE
-        : 'Could not send invite. They may already be a member.');
+        : "Couldn't send the invite. They may already be in this capsule.");
     } else {
       setInvitedIds(prev => [...prev, userId]);
-      setResults(prev => prev.filter(u => u.id !== userId));
       onInvited();
       // Best effort: the in-app notification comes from a DB trigger anyway.
       supabase.functions.invoke('send-invite-push', { body: { capsuleId, inviteeId: userId } }).catch(() => {});
@@ -193,7 +176,7 @@ function Body({
     setInviting(null);
   }
 
-  const shareLink = () => shareInviteLink(capsuleId, title);
+  const shareLink = () => shareInviteLink(capsuleId, title, opened);
 
   async function saveQR() {
     // Said inline too: a toast sits behind this Modal.
@@ -209,22 +192,25 @@ function Body({
       setQrMessage({ text: 'QR code saved to camera roll', failed: false });
       toast.show('QR code saved to camera roll');
     } catch {
-      fail("Couldn't save the QR code — try again.");
+      fail("Couldn't save the QR code. Try again.");
     }
   }
 
   const pill = (label: string, Icon: typeof Qr, onPress: () => void, primary: boolean) => (
-    <PressableScale style={[styles.pill, primary && styles.pillWhite]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Icon size={20} color={primary ? '#0A0A0A' : '#FFFFFF'} />
-      <Text style={[styles.pillText, primary && styles.pillTextDark]} maxFontSizeMultiplier={1.3}>{label}</Text>
-    </PressableScale>
+    <MainButton
+      label={label}
+      tone={primary ? 'primary' : 'secondary'}
+      icon={<Icon size={20} color={primary ? '#0A0A0A' : '#FFFFFF'} />}
+      onPress={onPress}
+      style={styles.pill}
+    />
   );
 
   if (showQR) {
     return (
       <>
         <View style={styles.qrWrap}>
-          <Text style={styles.qrTitle} numberOfLines={2}>{title}</Text>
+          <Text style={styles.qrTitle} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE}>{title}</Text>
           <ViewShot ref={viewShotRef} options={{ format: 'png', quality: 1 }}>
             <View style={styles.qrBox} accessible accessibilityLabel="QR code to join this capsule">
               <QRCode value={joinUrl(capsuleId)} size={qrSize} color="#FFFFFF" backgroundColor="#1A1A1A" />
@@ -232,7 +218,7 @@ function Body({
               <CapsuleWordmark width={96} style={styles.qrMark} />
             </View>
           </ViewShot>
-          {qrMessage ? <Text style={[styles.message, qrMessage.failed ? styles.failed : styles.ok]}>{qrMessage.text}</Text> : null}
+          {qrMessage ? <Text style={[styles.message, qrMessage.failed ? styles.failed : styles.ok]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{qrMessage.text}</Text> : null}
         </View>
         <View style={styles.actions}>
           {pill('Share link', ShareIcon, shareLink, true)}
@@ -242,8 +228,13 @@ function Body({
     );
   }
 
+  const results = users.filter(u => !existingMemberIds.includes(u.id) && !invitedIds.includes(u.id) && !blockStore.has(u.id));
   const people = tab === 'search' ? results : friends.filter(f => !invitedIds.includes(f.id));
-  const empty = tab === 'search' ? null
+  const empty = tab === 'search'
+    ? (status === 'failed' ? 'Couldn’t search. Check your connection and try again.'
+      : status !== 'done' ? null
+      : users.length > 0 ? 'Everyone matching is already in this capsule.'
+      : 'No one found with that name.')
     : !allFriends ? ' ' // holds the line's place
     : friends.length === 0 ? 'No friends to add yet. Add friends from their profile.'
     : 'All your friends are already in this capsule.';
@@ -259,6 +250,7 @@ function Body({
                 style={[styles.tab, tab === t && { backgroundColor: accentColor }]}
                 onPress={() => setTab(t)}
                 accessibilityRole="button"
+                hitSlop={TAB_SLOP}
                 accessibilityState={{ selected: tab === t }}
                 accessibilityLabel={t === 'friends' ? 'Friends' : 'Search'}
               >
@@ -271,32 +263,33 @@ function Body({
           {tab === 'search' && (
             <TextInput
               style={styles.input}
-              placeholder="Search by username…"
+              placeholder="Search by name"
               placeholderTextColor={PLACEHOLDER_COLOR}
-              value={query}
-              onChangeText={onSearch}
+              value={search}
+              onChangeText={setSearch}
               autoCapitalize="none"
               autoCorrect={false}
               autoFocus
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
             />
           )}
           <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            {people.length === 0 && empty ? <Text style={styles.empty}>{empty}</Text> : null}
+            {people.length === 0 && empty ? <Text style={styles.empty} maxFontSizeMultiplier={MAX_FONT_SCALE}>{empty}</Text> : null}
             {people.map((u, i) => (
               <React.Fragment key={u.id}>
                 {i > 0 && <SheetDivider />}
                 <View style={styles.row}>
-                  <Avatar member={{ id: u.id, name: u.display_name, avatarUrl: u.avatar_url }} size={44} fontSize={18} />
-                  <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{u.display_name}</Text>
+                  <Avatar member={{ id: u.id, name: u.display_name ?? 'Someone', avatarUrl: u.avatar_url }} size={44} fontSize={18} />
+                  <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{u.display_name ?? 'Someone'}</Text>
                   <PressableScale
-                    style={[styles.invite, { backgroundColor: accentColor }]}
+                    style={styles.invite}
                     onPress={() => invite(u.id)}
                     disabled={!!inviting}
-                    hitSlop={6}
+                    hitSlop={hitSlopFor(64, 36)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Invite ${u.display_name}`}
+                    accessibilityLabel={`Invite ${u.display_name ?? 'Someone'}`}
                   >
-                    <Text style={[styles.inviteText, { color: onAccentColor }]} maxFontSizeMultiplier={1.3}>
+                    <Text style={styles.inviteText} maxFontSizeMultiplier={1.3}>
                       {inviting === u.id ? '…' : 'Invite'}
                     </Text>
                   </PressableScale>
@@ -304,9 +297,9 @@ function Body({
               </React.Fragment>
             ))}
           </ScrollView>
-          {error ? <Text style={[styles.message, styles.failed]}>{error}</Text> : null}
+          {error ? <Text style={[styles.message, styles.failed]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
           {invitedIds.length > 0 && (
-            <Text style={[styles.message, styles.ok]}>{invitedIds.length} invite{invitedIds.length > 1 ? 's' : ''} sent ✓</Text>
+            <Text style={[styles.message, styles.ok]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{invitedIds.length} invite{invitedIds.length > 1 ? 's' : ''} sent</Text>
           )}
         </>
       )}
@@ -342,17 +335,11 @@ const styles = StyleSheet.create({
   empty: { color: '#888888', fontSize: 14, textAlign: 'center', paddingVertical: 24, paddingHorizontal: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
   name: { flex: 1, fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
-  invite: { borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
-  inviteText: { fontWeight: '700', fontSize: 14 },
+  invite: { minWidth: 64, minHeight: 36, borderRadius: 18, paddingHorizontal: 16, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  inviteText: { fontWeight: '700', fontSize: 14, color: '#0A0A0A' },
   message: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   failed: { color: '#FF3B30' },
   ok: { color: '#30D158' },
-  actions: { gap: 10 },
-  pill: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    height: 52, borderRadius: 26, backgroundColor: '#2A2A2A', paddingHorizontal: 18,
-  },
-  pillWhite: { backgroundColor: '#FFFFFF' },
-  pillText: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
-  pillTextDark: { color: '#0A0A0A' },
+  actions: { flexDirection: 'row', gap: 10 },
+  pill: { flex: 1 },
 });

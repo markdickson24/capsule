@@ -22,7 +22,7 @@ export function NudgeCard({ onAdd, onDismiss }: { onAdd: () => void; onDismiss: 
         <UserPlus size={18} color="#FFFFFF" />
         <Text style={styles.pillText} maxFontSizeMultiplier={1.3}>Add people</Text>
       </PressableScale>
-      <PressableScale style={styles.dismiss} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Dismiss add members prompt">
+      <PressableScale style={styles.dismiss} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Dismiss add people prompt">
         <Close size={16} color="#888888" />
       </PressableScale>
     </View>

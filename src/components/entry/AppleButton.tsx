@@ -7,7 +7,7 @@ export default function AppleButton({ onPress }: { onPress: () => void }) {
   if (Platform.OS !== 'ios') return null;
   return (
     <AppleAuthentication.AppleAuthenticationButton
-      buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+      buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
       buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
       cornerRadius={26}
       style={styles.button}

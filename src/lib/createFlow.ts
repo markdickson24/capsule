@@ -3,6 +3,8 @@
 import type { CreateDraft, FieldErrors } from '../components/create/types';
 import type { OccasionKey } from './awardPool';
 import { defaultUnlockTonight } from './calendarRange';
+import { dayAndTimeText, durationText } from './dateText';
+import { relativeDay } from './relativeDay';
 
 export const MOMENTS: { key: OccasionKey; label: string; hint: string }[] = [
   { key: 'wedding', label: 'Wedding', hint: 'Opens next morning' },
@@ -142,16 +144,23 @@ export function withEventDay(d: CreateDraft, day: Date, now: Date): CreateDraft 
 }
 
 /** First failure only, in the order the old create screen checked them. */
-export function validateDraft(d: CreateDraft, now: Date): FieldErrors | null {
+export function validateDraft(
+  d: CreateDraft,
+  now: Date,
+  /** Set for a saved capsule being changed; left out by Create. */
+  editing?: { unlockChanged: boolean },
+): FieldErrors | null {
   if (!d.title.trim()) return { title: 'Give your capsule a name.' };
   if (d.title.trim().length > 100) return { title: 'Name must be 100 characters or less.' };
   if (d.note.trim().length > 500) return { note: 'Description must be 500 characters or less.' };
   if (d.unlockMode !== 'proximity') {
-    if (!d.unlockAt || Number.isNaN(d.unlockAt.getTime())) return { unlockAt: 'Set a valid unlock date.' };
-    if (d.unlockAt <= now) return { unlockAt: 'Unlock date must be in the future.' };
-    if (d.startAt && d.startAt >= d.unlockAt) return { startAt: 'Start date must be before the unlock date.' };
-    if (d.closeAt && d.closeAt >= d.unlockAt) return { closeAt: 'Uploads deadline must be before the unlock date.' };
+    if (!d.unlockAt || Number.isNaN(d.unlockAt.getTime())) return { unlockAt: 'Set a valid opening date.' };
+    // An old capsule's passed date is only refused once it's being changed.
+    if (d.unlockAt <= now && (!editing || editing.unlockChanged)) return { unlockAt: 'Opening date must be in the future.' };
+    if (d.startAt && d.startAt >= d.unlockAt) return { startAt: 'Start date must be before the opening date.' };
+    if (d.closeAt && d.closeAt >= d.unlockAt) return { closeAt: 'Uploads deadline must be before the opening date.' };
   }
+  if (!editing && d.closeAt && d.closeAt <= now) return { closeAt: 'Uploads deadline must be in the future.' };
   // Independent of unlock_mode: unlock_at is just a placeholder in proximity
   // mode, but the start/deadline RLS gates apply regardless of mode, so this
   // must always run or a proximity capsule can end up with Starts after the
@@ -160,7 +169,7 @@ export function validateDraft(d: CreateDraft, now: Date): FieldErrors | null {
     return { startAt: 'Start date must be before the uploads deadline.' };
   }
   if (d.votingHours < 1 || d.votingHours > 720) {
-    return { votingHours: 'Voting window must be between 1 and 720 hours.' };
+    return { votingHours: 'Voting must stay open for 1 hour to 30 days.' };
   }
   return null;
 }
@@ -174,51 +183,65 @@ export function isDirty(d: CreateDraft, initial: CreateDraft): boolean {
   return snapshot(d) !== snapshot(initial);
 }
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TOGETHER = 'When you’re together';
-
-/** 'Dec 27 · 9:00 AM', with the year only when it isn't `now`'s. */
-function dayAndTime(date: Date, now: Date): string {
-  const year = date.getFullYear() === now.getFullYear() ? '' : `, ${date.getFullYear()}`;
-  const h = date.getHours();
-  const min = String(date.getMinutes()).padStart(2, '0');
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}${year} · ${h % 12 || 12}:${min} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
-/** Whole calendar days, so times of day and DST don't count. */
-function daysBetween(from: Date, to: Date): number {
-  const utc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  return Math.round((utc(to) - utc(from)) / 86_400_000);
-}
 
 export function opensLine(d: CreateDraft, now: Date): { title: string; sub: string } {
   if (d.unlockMode === 'proximity') return { title: TOGETHER, sub: 'Opens once everyone is in the same place' };
-  const title = `${WEEKDAYS[d.unlockAt.getDay()]}, ${dayAndTime(d.unlockAt, now)}`;
+  const title = dayAndTimeText(d.unlockAt, now);
   if (d.unlockMode === 'both') return { title, sub: 'Then once you’re all together' };
   const match = suggestionAt(d, allSuggestions(d.occasion, d.eventDay, now));
   if (match) return { title, sub: match.caption };
-  const days = daysBetween(now, d.unlockAt);
-  return { title, sub: days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days` };
+  return { title, sub: relativeDay(d.unlockAt, now) ?? 'That time has passed' };
 }
 
 export function shortOpens(d: CreateDraft): string {
   if (d.unlockMode === 'proximity') return TOGETHER;
-  const now = new Date();
-  const when = dayAndTime(d.unlockAt, now);
-  // With a year there's no room for the weekday too.
-  if (d.unlockAt.getFullYear() !== now.getFullYear()) return when;
-  return `${WEEKDAYS[d.unlockAt.getDay()].slice(0, 3)}, ${when}`;
+  return dayAndTimeText(d.unlockAt, new Date());
 }
 
-/**
- * Where a deadline starts when it's switched on: the picker's own default, or,
- * when that is past the opening, a day before it (half way there if that's sooner).
- */
-export function firstDeadline(d: CreateDraft, fallback: Date, now: Date): Date {
-  if (d.unlockMode === 'proximity' || fallback < d.unlockAt) return fallback;
-  const left = d.unlockAt.getTime() - now.getTime();
-  return new Date(d.unlockAt.getTime() - Math.min(86_400_000, left / 2));
+/** The custom voting field takes whole days. Over 30 saves 30, not the digits typed on the way. */
+export function votingHoursFromDays(text: string): number | null {
+  const days = /^\d+$/.test(text.trim()) ? Number(text) : 0;
+  return days >= 1 ? Math.min(days, 30) * 24 : null;
+}
+
+/** 'start' is when uploads open, 'close' when they stop. */
+export type UploadDate = 'start' | 'close';
+
+const minuteOf = (d: Date) => Math.floor(d.getTime() / 60_000);
+
+/** Why this upload date can't be used. Null (no date) is always fine. */
+export function uploadDateProblem(kind: UploadDate, value: Date | null, d: CreateDraft, now: Date): string | null {
+  if (!value) return null;
+  const at = minuteOf(value);
+  if (d.unlockMode !== 'proximity' && at >= minuteOf(d.unlockAt)) return 'Pick a time before it opens.';
+  if (kind === 'start') {
+    return d.closeAt && at >= minuteOf(d.closeAt) ? 'Pick a time before uploads close.' : null;
+  }
+  if (d.startAt && at <= minuteOf(d.startAt)) return 'Pick a time after uploads open.';
+  // A deadline already saved may have passed; only a new one has to be ahead.
+  if (at <= minuteOf(now) && !(d.closeAt && at === minuteOf(d.closeAt))) return 'That time has already passed.';
+  return null;
+}
+
+/** Noon dates on offer for an upload date, only the ones that would be accepted. */
+export function uploadSuggestions(kind: UploadDate, d: CreateDraft, now: Date): { label: string; date: Date }[] {
+  const at = (label: string, step: Step) => ({ label, date: stepped(now, step, 12) });
+  const all = kind === 'start'
+    ? [
+      at('Tomorrow', { days: 1 }),
+      at('This weekend', { days: (6 - now.getDay() + 7) % 7 }),
+      at('In 3 days', { days: 3 }),
+      at('In a week', { days: 7 }),
+    ]
+    : [
+      at('Tomorrow', { days: 1 }),
+      at('In 3 days', { days: 3 }),
+      at('In a week', { days: 7 }),
+      at('In a month', { months: 1 }),
+    ];
+  // On a Saturday afternoon "This weekend" at noon is already gone.
+  return all.filter(s => s.date > now && !uploadDateProblem(kind, s.date, d, now));
 }
 
 export function optionsSummary(d: CreateDraft, liveSupported: boolean): string {
@@ -227,7 +250,7 @@ export function optionsSummary(d: CreateDraft, liveSupported: boolean): string {
     // Only mentioned when the platform can actually do it, so the summary
     // never advertises something the device won't show.
     ...(liveSupported ? [d.liveActivity ? 'Live countdown' : 'Live countdown off'] : []),
-    `${d.votingHours}h voting`,
+    `${durationText(d.votingHours)} voting`,
   ].join(' · ');
 }
 

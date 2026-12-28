@@ -1,34 +1,23 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireCronSecret } from '../_shared/cronAuth.ts';
+import { drain, respondThenRun, RUN_BUDGET_MS } from '../_shared/cronRun.ts';
+import { pushToUsers } from '../_shared/expoPush.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 );
 
-type Row = {
-  id: string;
+type Push = {
   user_id: string;
+  token: string;
   capsule_id: string;
   type: 'superlative_suggested' | 'superlative_closing_soon' | 'superlative_won';
-  capsules: { title: string } | null;
-  users: { push_token: string | null } | null;
+  title: string | null;
 };
 
-// Expo's push API rejects a request with more than 100 messages (the whole batch
-// fails), so chunk into ≤100-message requests, sequentially.
-async function sendExpoPush(messages: object[]): Promise<void> {
-  for (let i = 0; i < messages.length; i += 100) {
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(messages.slice(i, i + 100)),
-    });
-  }
-}
-
-function buildPayload(row: Row): { title: string; body: string } | null {
-  const capsuleTitle = row.capsules?.title ?? 'a capsule';
+function buildPayload(row: Push): { title: string; body: string } {
+  const capsuleTitle = row.title ?? 'a capsule';
   switch (row.type) {
     case 'superlative_suggested':
       return {
@@ -45,8 +34,6 @@ function buildPayload(row: Row): { title: string; body: string } | null {
         title: '🏆 You won an award!',
         body: `Check out your win in "${capsuleTitle}".`,
       };
-    default:
-      return null;
   }
 }
 
@@ -54,56 +41,26 @@ Deno.serve(async (req) => {
   const denied = requireCronSecret(req);
   if (denied) return denied;
 
-  const { data: notifs, error } = await supabase
-    .from('notifications')
-    // Disambiguate the users embed: notifications has TWO FKs to users
-    // (user_id AND actor_id, the latter added by the friends feature), so a bare
-    // `users(...)` embed is ambiguous and PostgREST errors (→ this function 500s
-    // and superlative pushes never send). Pin it to the recipient FK.
-    .select('id, user_id, capsule_id, type, capsules(title), users!notifications_user_id_fkey(push_token)')
-    .is('pushed_at', null)
-    .in('type', ['superlative_suggested', 'superlative_closing_soon', 'superlative_won'])
-    .limit(200);
-
-  if (error) {
-    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
-  }
-
-  if (!notifs?.length) {
-    return new Response(JSON.stringify({ pushed: 0 }));
-  }
-
-  const rows = notifs as unknown as Row[];
-  const messages: object[] = [];
-
-  for (const row of rows) {
-    const token = row.users?.push_token;
-    if (!token) continue;
-
-    const payload = buildPayload(row);
-    if (!payload) continue;
-
-    messages.push({
-      to: token,
-      title: payload.title,
-      body: payload.body,
-      data: { capsuleId: row.capsule_id, type: row.type },
-      sound: 'default',
+  return respondThenRun(async () => {
+    const counts = { claimed: 0, pushed: 0 };
+    counts.claimed = await drain(Date.now() + RUN_BUDGET_MS, async () => {
+      const { data, error } = await supabase.rpc('claim_award_pushes');
+      if (error) {
+        console.error('claim_award_pushes failed:', error.message);
+        return 0;
+      }
+      await pushToUsers(supabase, (data.pushes as Push[]).map((p) => ({
+        userId: p.user_id,
+        message: {
+          to: p.token,
+          ...buildPayload(p),
+          data: { capsuleId: p.capsule_id, type: p.type },
+          sound: 'default' as const,
+        },
+      })));
+      counts.pushed += data.pushes.length;
+      return data.claimed;
     });
-  }
-
-  if (messages.length > 0) {
-    await sendExpoPush(messages);
-  }
-
-  // Mark every row we processed (including ones without a push_token) so the
-  // dispatcher does not loop on them forever.
-  await supabase
-    .from('notifications')
-    .update({ pushed_at: new Date().toISOString() })
-    .in('id', rows.map(r => r.id));
-
-  return new Response(
-    JSON.stringify({ checked: rows.length, pushed: messages.length })
-  );
+    return counts;
+  });
 });

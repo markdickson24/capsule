@@ -1,24 +1,26 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
-import { paletteFor } from '../../lib/homeCapsules';
+import { personColor } from '../../lib/personColor';
+import { onAccent } from '../../lib/accentContrast';
 import { transformAvatarUrl } from '../../lib/avatarUrl';
 
-/** Someone else's picture: their photo, else their initial on their own gradient. */
-export default function PersonAvatar({ id, name, url, size, fontSize }: {
+/** The one avatar: their photo, else their initial on their own colour. */
+export default function PersonAvatar({ id, name, url, size, fontSize = Math.round(size * 0.4), style }: {
   id: string;
   name: string;
-  url: string | null;
+  url?: string | null;
   size: number;
-  fontSize: number;
+  fontSize?: number;
+  style?: StyleProp<ViewStyle>;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const src = transformAvatarUrl(url, size);
+  const src = transformAvatarUrl(url ?? null, size);
   const photo = src && src !== failedUrl ? src : null;
-  const round = { width: size, height: size, borderRadius: size / 2 };
+  const color = personColor(id);
+  const round = { width: size, height: size, borderRadius: size / 2, backgroundColor: color };
   return (
-    <LinearGradient colors={paletteFor(id).hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.base, round]}>
+    <View style={[styles.base, round, style]}>
       {photo ? (
         <Image
           source={{ uri: photo }}
@@ -31,16 +33,16 @@ export default function PersonAvatar({ id, name, url, size, fontSize }: {
         />
       ) : (
         // Array.from keeps a leading emoji's surrogate pair together.
-        <Text style={[styles.initial, { fontSize }]} allowFontScaling={false}>
+        <Text style={[styles.initial, { fontSize, color: onAccent(color) }]} allowFontScaling={false}>
           {(Array.from(name.trim())[0] ?? '?').toUpperCase()}
         </Text>
       )}
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   base: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   photo: { backgroundColor: '#1A1A1A' },
-  initial: { color: '#FFFFFF', fontWeight: '700' },
+  initial: { fontWeight: '700' },
 });

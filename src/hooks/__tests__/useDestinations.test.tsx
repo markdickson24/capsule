@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook } from '@testing-library/react-native';
 import { sessionStore } from '../../lib/sessionStore';
 import { useDestinations } from '../useDestinations';
@@ -31,6 +32,7 @@ const fail = (i: number) => act(async () => { mockRequests[i]({ data: null, erro
 beforeEach(() => {
   sessionStore.set({ user: { id: 'user-1' } } as any);
   mockRequests.length = 0;
+  return AsyncStorage.clear();
 });
 
 test('the newest reload wins', async () => {
@@ -40,7 +42,7 @@ test('the newest reload wins', async () => {
   await reply(1, ski);
   await reply(0, lake);
 
-  expect(result.current.capsules).toEqual([ski]);
+  expect(result.current.capsules).toMatchObject([ski]);
   expect(onLoaded).toHaveBeenCalledTimes(1);
 });
 
@@ -61,7 +63,7 @@ test('a refresh keeps the known list, even if it fails', async () => {
   await fail(1);
 
   expect(result.current.load).toBe('ready');
-  expect(result.current.capsules).toEqual([lake]);
+  expect(result.current.capsules).toMatchObject([lake]);
 });
 
 test('each reload gets the full timeout', async () => {
@@ -90,4 +92,20 @@ test('a target the known list lacks reloads from scratch', async () => {
   expect(result.current.load).toBe('loading');
   await reply(1, lake, ski);
   expect(result.current.load).toBe('ready');
+});
+
+test('a late answer replaces the saved list without choosing again', async () => {
+  await AsyncStorage.setItem('destinations:v1:user-1', JSON.stringify([lake]));
+  jest.useFakeTimers();
+  const onLoaded = jest.fn();
+  const { result } = await renderHook(() => useDestinations(undefined, onLoaded));
+  await act(async () => { result.current.reload(); });
+  await act(async () => { jest.advanceTimersByTime(8000); });
+  expect(result.current.load).toBe('ready');
+  expect(result.current.capsules).toMatchObject([lake]);
+  await reply(0, lake, ski);
+
+  expect(result.current.capsules).toHaveLength(2);
+  expect(onLoaded).toHaveBeenCalledTimes(1);
+  jest.useRealTimers();
 });

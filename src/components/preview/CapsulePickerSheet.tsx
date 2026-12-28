@@ -4,7 +4,7 @@ import Sheet from '../capsule/Sheet';
 import { useAfterClose } from '../capsule/SheetAfterClose';
 import PressableScale from '../PressableScale';
 import CapsuleCover from '../CapsuleCover';
-import SheetButton from './SheetButton';
+import MainButton from '../MainButton';
 import { Check, PlusIcon } from '../capsule/CapsuleIcons';
 import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
 import { useTheme } from '../../context/ThemeContext';
@@ -30,17 +30,19 @@ export default function CapsulePickerSheet({ visible, capsules, counts, selected
     <Sheet visible={visible} onClose={onClose} onClosed={flush} title="Add to">
       <ScrollView style={styles.scroll}>
         {capsules.map(c => {
-          const checked = selected.has(c.id);
-          const sub = capsuleSub(c, counts[c.id], now);
+          const disabled = !!c.refusal;
+          const checked = !disabled && selected.has(c.id);
+          const sub = c.refusal ?? capsuleSub(c, counts[c.id], now);
           return (
             <PressableScale
               key={c.id}
-              style={styles.row}
+              style={[styles.row, disabled && styles.refused]}
+              disabled={disabled}
               scaleTo={0.98}
               haptic={false}
               onPress={() => { haptics.selection(); onToggle(c.id); }}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked }}
+              accessibilityState={{ checked, disabled }}
               accessibilityLabel={`${c.title}, ${sub}`}
             >
               <CapsuleCover capsuleId={c.id} cover={covers[c.id]} style={styles.picture} />
@@ -68,7 +70,7 @@ export default function CapsulePickerSheet({ visible, capsules, counts, selected
           </View>
         </PressableScale>
       </ScrollView>
-      <SheetButton label="Done" tone="primary" onPress={onClose} />
+      <MainButton label="Done" onPress={onClose} />
     </Sheet>
   );
 }
@@ -78,6 +80,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, height: 68 },
   picture: { width: 52, height: 52, borderRadius: 14 },
   plus: { backgroundColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
+  refused: { opacity: 0.4 },
   text: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   sub: { fontSize: 13, fontWeight: '500', color: '#888888' },

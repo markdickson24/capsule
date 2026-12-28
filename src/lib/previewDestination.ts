@@ -16,16 +16,32 @@ export type Destination = {
   owner: { subscription_tier: string } | null;
   from_schedule?: boolean;
   group?: { member_limit: number | null; photo_limit: number | null } | null;
+  contribution_start_at?: string | null;
+  contribution_lock_at?: string | null;
+  /** Why it takes no uploads, as of the load; see refusalLabel. */
+  refusal?: string | null;
 };
 
 export type LoadState = 'loading' | 'ready' | 'error';
 export type MediaKind = 'photo' | 'video';
 
+/** Why the server would refuse this user's upload, or null. */
+export function refusalLabel(c: Destination, userId: string | undefined, now: number): string | null {
+  const start = c.contribution_start_at ? Date.parse(c.contribution_start_at) : NaN;
+  if (start > now) return `Photos from ${dayLabel(new Date(start), now)}`;
+  // The owner may still add after the lock date: documented intent, which the server policy follows.
+  if (c.contribution_lock_at && Date.parse(c.contribution_lock_at) <= now && c.owner_id !== userId) {
+    return 'Closed to new photos';
+  }
+  return null;
+}
+
 export function opensLabel(c: Destination, now: number): string {
+  if (c.status === 'unlocked') return 'Already open';
   if (waitsForPeople(c, now)) return 'Opens when you’re together';
   const d = new Date(c.unlock_at);
   // Due, but the status hasn't flipped yet.
-  if (d.getTime() <= now) return 'Unlocking…';
+  if (d.getTime() <= now) return 'Opening…';
   return `Opens ${dayLabel(d, now)}`;
 }
 
@@ -34,20 +50,22 @@ export function capsuleSub(c: Destination, count: number | undefined, now: numbe
   return count ? `${opensLabel(c, now)} · ${count} inside` : opensLabel(c, now);
 }
 
-/** Preselected first, then soonest opening; capsules with no date last. */
+/** Preselected first, then soonest opening; no date after those, refusing ones last. */
 export function pickerOrder(list: Destination[], preselected: ReadonlySet<string>, now: number): Destination[] {
   const first = (c: Destination) => (preselected.has(c.id) ? 0 : 1);
   const undated = (c: Destination) => (waitsForPeople(c, now) ? 1 : 0);
+  const refused = (c: Destination) => (c.refusal ? 1 : 0);
   return [...list].sort((a, b) =>
-    (first(a) - first(b))
+    (refused(a) - refused(b))
+    || (first(a) - first(b))
     || (undated(a) - undated(b))
     || (undated(a) ? 0 : Date.parse(a.unlock_at) - Date.parse(b.unlock_at))
     || a.id.localeCompare(b.id));
 }
 
-/** "photo", "video" or "4 items". */
+/** "photo", "video" or "4 memories". */
 export function mediaNoun(itemCount: number, kind: MediaKind | undefined): string {
-  if (itemCount > 1) return `${itemCount} items`;
+  if (itemCount > 1) return `${itemCount} memories`;
   return kind === 'video' ? 'video' : 'photo';
 }
 
@@ -68,7 +86,7 @@ export function pillLines(s: DestinationState, counts: Record<string, number>, n
   if (s.load === 'error') return { title: 'Couldn’t load capsules', sub: 'Tap to try again' };
   const several = s.itemCount > 1;
   if (noCapsuleExists(s)) {
-    const what = several ? `these ${s.itemCount} items` : `this ${mediaNoun(1, s.kind)}`;
+    const what = several ? `these ${s.itemCount} memories` : `this ${mediaNoun(1, s.kind)}`;
     return { title: 'No capsule yet', sub: `Make one for ${what}` };
   }
   if (s.selected.size === 0) {
@@ -86,7 +104,8 @@ export function pillLines(s: DestinationState, counts: Record<string, number>, n
 }
 
 export function buttonLabel(s: DestinationState): string {
-  if (s.load === 'error') return 'Try again';
+  // With a capsule in hand, no signal still lets the shot be queued.
+  if (s.load === 'error' && s.selected.size === 0) return 'Try again';
   if (noCapsuleExists(s)) return 'Create a capsule';
   if (s.selected.size === 0) return 'Choose a capsule';
   if (s.selected.size > 1) return `Add to ${s.selected.size} capsules`;
@@ -96,12 +115,12 @@ export function buttonLabel(s: DestinationState): string {
 
 export function newCapsuleSub(itemCount: number, kind: MediaKind | undefined): string {
   return itemCount > 1
-    ? 'Your items go in once it’s made'
+    ? 'Your memories go in once it’s made'
     : `Your ${mediaNoun(1, kind)} goes in once it’s made`;
 }
 
 export function discardSubtitle(itemCount: number, kind: MediaKind | undefined): string {
-  const what = itemCount > 1 ? `These ${itemCount} items` : `This ${mediaNoun(1, kind)}`;
+  const what = itemCount > 1 ? `These ${itemCount} memories` : `This ${mediaNoun(1, kind)}`;
   return `${what} won’t be saved to any capsule.`;
 }
 

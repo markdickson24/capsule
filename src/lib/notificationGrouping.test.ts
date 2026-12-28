@@ -90,22 +90,22 @@ assert.equal(notificationKey(others[0]), 'c2');
 const unlockAt = '2026-11-02T19:43:04Z';
 const at = (iso: string) => new Date(iso).getTime();
 // Unlock already happened (the reviewer's card on Nov 4).
-assert.equal(unlockReminderText(unlockAt, at('2026-11-04T12:00:00Z')), 'has unlocked');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-04T12:00:00Z')), 'has opened');
 // 10m tier.
-assert.equal(unlockReminderText(unlockAt, at('2026-11-02T19:34:01Z')), 'unlocks in 9 minutes');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-02T19:34:01Z')), 'opens in 9 minutes');
 // 1h tier.
-assert.equal(unlockReminderText(unlockAt, at('2026-11-02T18:44:01Z')), 'unlocks in about an hour');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-02T18:44:01Z')), 'opens in about an hour');
 // Reviewer re-arm lands ~3h out, so the "1 day" tier fires with 3h left.
-assert.equal(unlockReminderText(unlockAt, at('2026-11-02T16:44:02Z')), 'unlocks in about 3 hours');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-02T16:44:02Z')), 'opens in about 3 hours');
 // Normal 1d tier.
-assert.equal(unlockReminderText(unlockAt, at('2026-11-01T19:43:04Z')), 'unlocks tomorrow');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-01T19:43:04Z')), 'opens tomorrow');
 // Re-armed far into the future while an old row is still unread.
-assert.equal(unlockReminderText(unlockAt, at('2026-10-30T19:43:04Z')), 'unlocks in 3 days');
+assert.equal(unlockReminderText(unlockAt, at('2026-10-30T19:43:04Z')), 'opens in 3 days');
 // Last-moment.
-assert.equal(unlockReminderText(unlockAt, at('2026-11-02T19:42:30Z')), 'unlocks in moments');
+assert.equal(unlockReminderText(unlockAt, at('2026-11-02T19:42:30Z')), 'opens any moment now');
 // Capsule embed missing (RLS/tombstone) or garbage: fall back to old copy.
-assert.equal(unlockReminderText(null, Date.now()), 'is unlocking soon');
-assert.equal(unlockReminderText('not a date', Date.now()), 'is unlocking soon');
+assert.equal(unlockReminderText(null, Date.now()), 'is opening soon');
+assert.equal(unlockReminderText('not a date', Date.now()), 'is opening soon');
 
 // 10. Each unlock shows only once: the reminders that led up to it are hidden,
 //     and a second unlock row (re-run cron) folds into the newest.

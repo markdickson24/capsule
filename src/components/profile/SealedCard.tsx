@@ -8,6 +8,7 @@ import { sealedCard, SealedChoice } from '../../lib/profileTimeline';
 import { paletteFor } from '../../lib/homeCapsules';
 import PressableScale from '../PressableScale';
 import type { MorphOrigin } from '../CapsuleMorph';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 export default function SealedCard({ choice, count, cover, onPress }: {
   choice: SealedChoice;
@@ -35,13 +36,13 @@ export default function SealedCard({ choice, count, cover, onPress }: {
         <LockIcon size={22} color={cover ? '#FFFFFF' : accentColor} />
       </Animated.View>
       <View style={styles.text}>
-        <Text style={styles.title} numberOfLines={1}>{card.title}</Text>
-        {card.subtitle ? <Text style={styles.subtitle}>{card.subtitle}</Text> : null}
+        <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>{card.title}</Text>
+        {card.subtitle ? <Text style={styles.subtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>{card.subtitle}</Text> : null}
       </View>
       {card.countdown ? (
         <View style={styles.right}>
-          <Text style={[styles.countdown, { color: accentColor }]}>{card.countdown}</Text>
-          {card.caption ? <Text style={styles.caption}>{card.caption}</Text> : null}
+          <Text style={[styles.countdown, { color: accentColor }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{card.countdown}</Text>
+          {card.caption ? <Text style={styles.caption} maxFontSizeMultiplier={MAX_FONT_SCALE}>{card.caption}</Text> : null}
         </View>
       ) : null}
     </>

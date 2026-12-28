@@ -1,6 +1,5 @@
 import { zipSync } from 'fflate';
-
-export type ExportItem = { url: string; filename: string };
+import { EXPORT_CANCELLED, runExport, type ExportFile } from './exportRun';
 
 export function isExportSupported(): boolean {
   return typeof document !== 'undefined';
@@ -13,25 +12,28 @@ export function buildZipBlobParts(files: { name: string; data: Uint8Array }[]): 
   return zipSync(record);
 }
 
-// Thrown when the caller's shouldCancel() returns true (mirror of the native side).
-export const EXPORT_CANCELLED = 'export-cancelled';
+export { EXPORT_CANCELLED, type ExportFile };
 
 export async function exportCapsule(opts: {
   title: string;
-  items: ExportItem[];
+  files: ExportFile[];
+  sign: (keys: string[]) => Promise<Record<string, string>>;
   onProgress?: (done: number, total: number) => void;
   shouldCancel?: () => boolean;
-}): Promise<void> {
-  const { title, items, onProgress, shouldCancel } = opts;
+}): Promise<{ missing: number }> {
+  const { title, sign, onProgress, shouldCancel } = opts;
   const files: { name: string; data: Uint8Array }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    if (shouldCancel?.()) throw new Error(EXPORT_CANCELLED);
-    const res = await fetch(items[i].url);
-    if (!res.ok) throw new Error(`download failed (${res.status})`);
-    const buf = new Uint8Array(await res.arrayBuffer());
-    files.push({ name: items[i].filename, data: buf });
-    onProgress?.(i + 1, items.length);
-  }
+  const result = await runExport({
+    files: opts.files,
+    sign,
+    download: async (url, file) => {
+      const res = await fetch(url);
+      if (res.status === 200) files.push({ name: file.filename, data: new Uint8Array(await res.arrayBuffer()) });
+      return res.status;
+    },
+    onProgress,
+    shouldCancel,
+  });
   if (shouldCancel?.()) throw new Error(EXPORT_CANCELLED);
   const zip = buildZipBlobParts(files);
   // Browser download via an anchor element.
@@ -44,6 +46,7 @@ export async function exportCapsule(opts: {
   a.click();
   a.remove();
   URL.revokeObjectURL(href);
+  return result;
 }
 
 function sanitize(name: string): string {

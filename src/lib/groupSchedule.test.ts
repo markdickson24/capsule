@@ -112,6 +112,19 @@ assert.deepEqual([year.anchor.month, year.anchor.day, year.anchor.hour], [12, 31
 const off8 = shown({ recurrence_interval: 'manual', time_zone: null, anchor_weekday: null, anchor_hour: null });
 assert.deepEqual([off8.timeZone, off8.anchor.weekday, off8.anchor.hour], ['Europe/London', 0, 20]);
 
+// Clocks go forward on Mar 14: the server keeps an old group at the same UTC time, an hour later here,
+// until its schedule is changed and saved with a zone.
+const march = Date.UTC(2027, 2, 5, 12);
+const legacy: ScheduleDraft = {
+  recurrence: 'weekly', reminderLeadHours: null,
+  ...editableSchedule({ ...stored, time_zone: null, anchor_weekday: 1, anchor_hour: 1 }, 'America/New_York', new Date(march)),
+};
+const opens = (draft: ScheduleDraft) => whatHappensNext({ draft, people: 2, now: march, mode: 'manage' }).slice(0, 2).map(r => r.title);
+assert.deepEqual(opens(legacy), ['Sun, Mar 7 at 8 PM', 'Sun, Mar 14 at 9 PM']);
+assert.deepEqual(opens({ ...legacy, anchor: { ...legacy.anchor, weekday: 1 } }), ['Mon, Mar 8 at 8 PM', 'Mon, Mar 15 at 8 PM']);
+// Changed and put back: nothing is saved, so it is an old group again.
+assert.deepEqual(opens({ ...legacy, anchor: { ...legacy.anchor } }), opens(legacy));
+
 // The group page's line.
 const line = (over: object, zone = 'Europe/London') => scheduleLine({ ...stored, ...over }, zone, at);
 assert.equal(line({}), 'Opens Sundays at 8 PM');

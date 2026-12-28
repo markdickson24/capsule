@@ -74,7 +74,7 @@ describe('CreateGroupScreen', () => {
     const gate = jest.spyOn(limitSheet, 'show');
     await open();
     await press('Monthly');
-    expect(gate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Recurring groups are a Pro feature' }));
+    expect(gate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Repeating groups come with Capsule Pro' }));
     expect(screen.getByText('Only when someone in the group starts one.')).toBeTruthy();
     expect(screen.getByText('Want it to repeat?')).toBeTruthy();
   });

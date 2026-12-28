@@ -62,7 +62,7 @@ export default function ManageGroupScreen() {
     `group-members:${groupId}`,
     () => getGroupMembers(groupId),
   );
-  // A failed read comes back empty, and a group always holds its creator.
+  // A group always holds its creator, so an empty read is not a roster.
   const lastRoster = useRef<GroupMemberProfile[] | null>(null);
   if (members?.length) lastRoster.current = members;
   const roster = lastRoster.current;
@@ -115,7 +115,7 @@ export default function ManageGroupScreen() {
     setSaving(true);
     const { error } = await updateGroup(groupId, patch);
     setSaving(false);
-    if (error) { toast.error("Couldn't save the group — try again."); return; }
+    if (error) { toast.error("Couldn't save the group. Try again."); return; }
     invalidate();
     navigation.goBack();
   }
@@ -132,7 +132,7 @@ export default function ManageGroupScreen() {
     setPausing(false);
     if (error) {
       setPaused(wasPaused);
-      toast.error(wasPaused ? "Couldn't resume this group — try again." : "Couldn't pause this group — try again.");
+      toast.error(wasPaused ? "Couldn't resume this group. Try again." : "Couldn't pause this group. Try again.");
       return;
     }
     invalidate();
@@ -180,7 +180,7 @@ export default function ManageGroupScreen() {
   const { draft } = form;
   const setDraft = (next: ScheduleDraft) => setForm({ ...form, draft: next });
   const people = ownerFirst(roster.filter(m => !blocked.has(m.user_id)), myId!)
-    .map(m => ({ id: m.user_id, name: m.users?.display_name ?? 'Member', avatarUrl: m.users?.avatar_url ?? null }));
+    .map(m => ({ id: m.user_id, name: m.users?.display_name ?? 'Someone', avatarUrl: m.users?.avatar_url ?? null }));
 
   function selectRecurrence(recurrence: RecurrenceInterval) {
     // A lapsed owner can keep, pause or turn off what's saved, not pick a new one.

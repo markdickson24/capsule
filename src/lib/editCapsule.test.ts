@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  EditRow, editOpensLine, editOptionsSummary, isEdited, movesFor, quickDates, toForm, toUpdate, votingLabel, whenLabel,
+  EditRow, editOpensLine, editOptionsSummary, isEdited, movesFor, unlockChanged, toForm, toUpdate,
 } from './editCapsule';
 
 process.env.TZ = 'America/New_York';
@@ -36,7 +36,7 @@ assert.equal(isEdited({ ...form, closeAt: null }, form), true);
 assert.equal(isEdited({ ...form, liveActivity: false }, form), true);
 
 // A date that happens to match one of Create's suggestions still counts the days.
-assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 29, 19, 0) }, now).sub, 'In 7 days');
+assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 29, 19, 0) }, now).sub, 'In 1 week');
 assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 23, 19, 0) }, now).sub, 'Tomorrow');
 assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 22, 23, 59) }, now).sub, 'Today');
 // A past date (a Together capsule's old placeholder) doesn't read as "Today".
@@ -44,38 +44,25 @@ assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 10, 1) }, now).su
 assert.equal(editOpensLine({ ...form, unlockMode: 'proximity' }, now).title, 'When you’re together');
 
 // The full weekday and a year together wrapped "PM" onto a second line.
-assert.equal(editOpensLine({ ...form, unlockAt: new Date(2027, 8, 29, 12, 59) }, now).title, 'Wed, Sep 29, 2027 · 12:59 PM');
-assert.equal(editOpensLine({ ...form, unlockMode: 'both', unlockAt: new Date(2027, 0, 21, 19, 54) }, now).title, 'Thu, Jan 21, 2027 · 7:54 PM');
-assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 30, 12, 59) }, now).title, 'Wednesday, Dec 30 · 12:59 PM');
+assert.equal(editOpensLine({ ...form, unlockAt: new Date(2027, 8, 29, 12, 59) }, now).title, 'Wed, Sep 29, 2027 at 12:59 PM');
+assert.equal(editOpensLine({ ...form, unlockMode: 'both', unlockAt: new Date(2027, 0, 21, 19, 54) }, now).title, 'Thu, Jan 21, 2027 at 7:54 PM');
+assert.equal(editOpensLine({ ...form, unlockAt: new Date(2026, 11, 30, 12, 59) }, now).title, 'Wed, Dec 30 at 12:59 PM');
+
+// Only a new date or a new mode re-opens the "must be in the future" check.
+assert.equal(unlockChanged({ ...form, title: 'x', closeAt: null }, form), false);
+assert.equal(unlockChanged({ ...form, unlockAt: new Date(2026, 11, 27, 9, 0) }, form), false);
+assert.equal(unlockChanged({ ...form, unlockAt: new Date(2026, 11, 27, 9, 1) }, form), true);
+// Together -> On a date keeps the old placeholder date, so it must be checked.
+assert.equal(unlockChanged(form, { ...form, unlockMode: 'proximity' }), true);
 
 assert.equal(movesFor(1), null);
 assert.equal(movesFor(2), 'This moves the countdown for both of you.');
 assert.equal(movesFor(7), 'This moves the countdown for all 7 people.');
 
-assert.equal(votingLabel(24), '1 day');
-assert.equal(votingLabel(168), '7 days');
-assert.equal(votingLabel(36), '36 hours');
-assert.equal(votingLabel(1), '1 hour');
-assert.equal(editOptionsSummary(form, true), 'Uploads · Countdown · 2 days voting');
-assert.equal(editOptionsSummary({ ...form, liveActivity: false }, true), 'Uploads · Countdown off · 2 days voting');
+// The More options row on the edit screen.
+assert.equal(editOptionsSummary(form, true), 'Uploads · Live countdown · 2 days voting');
+assert.equal(editOptionsSummary({ ...form, liveActivity: false }, true), 'Uploads · Live countdown off · 2 days voting');
 // No countdown to mention where the platform has none.
 assert.equal(editOptionsSummary(form, false), 'Uploads · 2 days voting');
-
-const ymdhm = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
-const nine = new Date(2026, 0, 1, 9, 30);
-// Jan 31: a month later is the last day of February, three months later April 30.
-const fromJan = quickDates(new Date(2027, 0, 31, 12), nine);
-assert.deepEqual(ymdhm(fromJan[2].date), [2027, 2, 28, 9, 30]);
-assert.deepEqual(ymdhm(fromJan[3].date), [2027, 4, 30, 9, 30]);
-// Across the March clock change the chosen time stays put.
-const overDst = quickDates(new Date(2027, 2, 13, 12), nine);
-assert.deepEqual(ymdhm(overDst[0].date), [2027, 3, 14, 9, 30]);
-assert.deepEqual(ymdhm(overDst[1].date), [2027, 3, 20, 9, 30]);
-// Across New Year.
-assert.deepEqual(ymdhm(quickDates(now, nine)[1].date), [2026, 12, 29, 9, 30]);
-assert.deepEqual(ymdhm(quickDates(now, nine)[3].date), [2027, 3, 22, 9, 30]);
-
-assert.equal(whenLabel(new Date(2027, 0, 2, 9, 0), now), 'Sat, Jan 2 · 9:00 AM');
-assert.match(whenLabel(new Date(2028, 0, 2, 9, 0), now), /2028/);
 
 console.log('editCapsule: all assertions passed');

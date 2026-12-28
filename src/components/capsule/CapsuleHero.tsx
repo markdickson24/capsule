@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import HeroImage, { CapsuleLook } from './HeroImage';
-import { Lock } from './CapsuleIcons';
+import { Lock, Play } from './CapsuleIcons';
+import PressableScale from '../PressableScale';
 import { HERO_LOCKED_FADE } from '../../lib/capsuleHero';
 import { EASE_OUT, springTo } from '../../lib/motion';
 
@@ -65,7 +66,7 @@ function Arrive({ spring, delay, children }: { spring: boolean; delay: number; c
  * The words over the bottom of the hero. Its container ends 16 above the stats
  * and both blocks are pinned to that edge, so long titles grow upwards.
  */
-export function HeroTitle({ opened, revealing, chip, title, countdown, countdownRef }: {
+export function HeroTitle({ opened, revealing, chip, title, countdown, countdownRef, onReplay }: {
   opened: boolean;
   revealing: boolean;
   chip: string;
@@ -73,6 +74,8 @@ export function HeroTitle({ opened, revealing, chip, title, countdown, countdown
   /** The locked block's numbers; kept while it leaves. */
   countdown: React.ReactNode;
   countdownRef?: React.Ref<View>;
+  /** Adds the Replay chip beside the opened one. */
+  onReplay?: () => void;
 }) {
   const t = useLeave(revealing);
   // The leaving block keeps the chip it was showing.
@@ -103,8 +106,18 @@ export function HeroTitle({ opened, revealing, chip, title, countdown, countdown
       {opened && (
         <View key="opened" style={styles.opened}>
           <Arrive spring={revealing} delay={140}>
-            <View style={[styles.chip, styles.openedChip]}>
-              <Text style={[styles.chipText, styles.openedChipText]} maxFontSizeMultiplier={1.3}>{chip}</Text>
+            <View style={styles.openedRow}>
+              <View style={[styles.chip, styles.openedChip]}>
+                <Text style={[styles.chipText, styles.openedChipText]} maxFontSizeMultiplier={1.3}>{chip}</Text>
+              </View>
+              {onReplay && (
+                <PressableScale style={styles.replayTarget} onPress={onReplay} accessibilityRole="button" accessibilityLabel="Replay">
+                  <View style={[styles.chip, styles.replayChip]}>
+                    <Play size={11} color="#FFFFFF" />
+                    <Text style={styles.chipText} maxFontSizeMultiplier={1.3}>Replay</Text>
+                  </View>
+                </PressableScale>
+              )}
             </View>
           </Arrive>
           <Arrive spring={revealing} delay={200}>
@@ -127,6 +140,11 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600', color: '#FFFFFF' },
   openedChip: { backgroundColor: '#30D158' },
   openedChipText: { color: '#0A0A0A' },
+  openedRow: { flexDirection: 'row', gap: 8 },
+  // A 44pt target around a chip half that. Padding rather than hitSlop, which
+  // iOS ignores outside the parent's bounds; the margin keeps the layout.
+  replayTarget: { paddingVertical: 9, marginVertical: -9 },
+  replayChip: { gap: 5 },
   lockedTitle: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
   opened: { position: 'absolute', left: 16, right: 16, bottom: 0, alignItems: 'center', gap: 8 },
   openedTitle: { fontSize: 32, fontWeight: '900', color: '#FFFFFF', textAlign: 'center' },

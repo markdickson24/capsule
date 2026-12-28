@@ -1,15 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ImageIcon, Close } from './capsule/CapsuleIcons';
+import { Person } from './entry/EntryIcons';
+import { icon } from './home/HomeIcons';
+import { ChevronUpIcon, RefreshIcon } from './OutlineIcons';
+import { ChevronDown } from './PeopleIcons';
 import LoadingBrand from './LoadingBrand';
+import MainButton from './MainButton';
 import { useTheme } from '../context/ThemeContext';
 import { haptics } from '../lib/haptics';
 import { supabase } from '../lib/supabase';
 import { OccasionKey, PresetAward, pickDefaults, pickReplacement } from '../lib/awardPool';
 import { summarizeAwards } from '../lib/awardSummary';
 import { toast } from '../lib/toast';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../lib/uiTokens';
+import { reportError } from '../lib/sentry';
 
 const MAX_AWARDS = 4;
+
+const Shuffle = icon(24, 2, ['M16 3h5v5', 'M4 20L21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5']);
 
 // Two modes, one shared presentational card:
 //   'preview' — before the capsule exists. Fully controlled —
@@ -53,18 +62,30 @@ export default function DefaultAwardsCard(props: Props) {
   const [loading, setLoading] = useState(!isPreview);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // A failed load must not look like "no awards": Shuffle would replace the real ones.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadSeq = useRef(0);
 
   const loadManage = useCallback(async () => {
     if (isPreview || !capsuleId) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
-    const { data } = await supabase
-      .from('superlative_categories')
-      .select('label, target_type')
-      .eq('capsule_id', capsuleId)
-      .eq('is_default', true)
-      .order('created_at', { ascending: true });
-    const loaded = (data ?? []) as PresetAward[];
-    setManageAwards(loaded);
+    setLoadFailed(false);
+    try {
+      const { data, error: loadError } = await supabase
+        .from('superlative_categories')
+        .select('label, target_type')
+        .eq('capsule_id', capsuleId)
+        .eq('is_default', true)
+        .order('created_at', { ascending: true });
+      if (seq !== loadSeq.current) return;
+      if (loadError) throw loadError;
+      setManageAwards((data ?? []) as PresetAward[]);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      reportError(err, { where: 'DefaultAwardsCard.load', extra: { capsuleId } });
+      setLoadFailed(true);
+    }
     setLoading(false);
   }, [isPreview, capsuleId]);
 
@@ -91,8 +112,8 @@ export default function DefaultAwardsCard(props: Props) {
     setSaving(false);
     if (rpcError) {
       setManageAwards(prev);
-      setError('Could not update awards. Try again.');
-      toast.error('Could not update awards. Try again.');
+      setError("Couldn't update the awards. Try again.");
+      toast.error("Couldn't update the awards. Try again.");
     }
   }
 
@@ -126,6 +147,15 @@ export default function DefaultAwardsCard(props: Props) {
     );
   }
 
+  if (loadFailed && !isPreview) {
+    return (
+      <View style={styles.loading}>
+        <Text style={styles.loadError} maxFontSizeMultiplier={MAX_FONT_SCALE}>Couldn't load the awards.</Text>
+        <MainButton label="Try again" tone="secondary" onPress={loadManage} style={styles.retryBtn} />
+      </View>
+    );
+  }
+
   return (
     <View style={isPreview ? styles.card : styles.bare}>
       {/* Whole header row is the toggle. "Shuffle all" is a nested touchable
@@ -141,68 +171,64 @@ export default function DefaultAwardsCard(props: Props) {
         accessibilityLabel={open ? 'Collapse suggested awards' : `Expand suggested awards. ${summarizeAwards(awards)}`}
       >
         <View style={styles.headerText}>
-          {isPreview && <Text style={styles.title}>Suggested awards</Text>}
+          {isPreview && <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE}>Suggested awards</Text>}
           {open ? (
-            <Text style={styles.subtitle}>
+            <Text style={styles.subtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>
               {isPreview
-                ? 'Live the moment this capsule unlocks — members can suggest more too.'
-                : 'Live the moment this capsule unlocks. Change them any time before then.'}
+                ? 'People can vote on these once the capsule opens, and suggest more.'
+                : 'People can vote on these once the capsule opens. Change them any time before then.'}
             </Text>
           ) : (
-            <Text style={styles.summary} numberOfLines={1}>{summarizeAwards(awards)}</Text>
+            <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>{summarizeAwards(awards)}</Text>
           )}
         </View>
         {open && (
           <TouchableOpacity
-            style={[styles.shuffleBtn, { borderColor: accentColor }, saving && styles.disabled]}
+            style={[styles.shuffleBtn, saving && styles.disabled]}
             onPress={shuffleAll}
             disabled={saving}
             accessibilityRole="button"
           >
-            <Ionicons name="shuffle-outline" size={14} color={accentColor} />
-            <Text style={[styles.shuffleText, { color: accentColor }]}>Shuffle all</Text>
+            <Shuffle size={16} color="#FFFFFF" />
+            <Text style={styles.shuffleText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Shuffle all</Text>
           </TouchableOpacity>
         )}
         {isPreview && (
-          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color="#888888" style={styles.chevron} />
+          <View style={styles.chevron}>
+            {open ? <ChevronUpIcon size={18} color={TEXT_GREY} /> : <ChevronDown size={18} color={TEXT_GREY} />}
+          </View>
         )}
       </TouchableOpacity>
 
       {open && (
         <>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text style={styles.error} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
 
           {awards.length === 0 ? (
-            <Text style={styles.emptyText}>No default awards — tap "Shuffle all" to add some.</Text>
+            <Text style={styles.emptyText} maxFontSizeMultiplier={MAX_FONT_SCALE}>No default awards. Tap Shuffle all to add some.</Text>
           ) : (
             <View style={styles.list}>
               {awards.map((a, i) => (
-                <View key={`${a.label}-${i}`} style={[styles.chip, saving && styles.disabled]}>
-                  <Ionicons
-                    name={a.target_type === 'person' ? 'person-outline' : 'images-outline'}
-                    size={14}
-                    color="#888"
-                  />
-                  <Text style={styles.chipLabel} numberOfLines={1}>{a.label}</Text>
+                <View key={`${a.label}-${i}`} style={[styles.row, i > 0 && styles.divided, saving && styles.disabled]}>
+                  {a.target_type === 'person' ? <Person size={20} color="#FFFFFF" /> : <ImageIcon size={20} color="#FFFFFF" />}
+                  <Text style={styles.rowLabel} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE}>{a.label}</Text>
                   <TouchableOpacity
                     style={styles.iconBtn}
                     onPress={() => swapOne(i)}
                     disabled={saving}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Swap "${a.label}" for another award`}
                   >
-                    <Ionicons name="refresh-outline" size={15} color="#888888" />
+                    <RefreshIcon size={20} color={TEXT_GREY} />
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.iconBtn}
                     onPress={() => removeOne(i)}
                     disabled={saving}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove "${a.label}" award`}
                   >
-                    <Ionicons name="close" size={15} color="#888888" />
+                    <Close size={20} color={TEXT_GREY} />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -218,37 +244,31 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#1A1A1A',
     borderRadius: 16,
-    borderWidth: 1, borderColor: '#2A2A2A',
     paddingHorizontal: 16, paddingVertical: 14,
     gap: 12,
   },
   bare: { gap: 12, paddingBottom: 8 },
   // About as tall as four awards, so the sheet barely moves when they arrive.
-  loading: { height: 230, alignItems: 'center', justifyContent: 'center' },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  loading: { height: 270, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  loadError: { color: '#888888', fontSize: 13 },
+  retryBtn: { minWidth: 160 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   headerText: { flex: 1 },
   title: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
-  subtitle: { fontSize: 12, color: '#888888', marginTop: 3, lineHeight: 16 },
-  // Collapsed-state one-liner. #888888 (not #555555) — this is the only content
-  // shown when collapsed, so it has to be readable, not decorative.
-  summary: { fontSize: 12, color: '#888888', marginTop: 3, lineHeight: 16 },
+  // Also the collapsed one-liner, the only content then, so it has to be readable.
+  subtitle: { fontSize: 13, color: '#888888', marginTop: 3, lineHeight: 17 },
   chevron: { marginTop: 1 },
   shuffleBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 7,
-    borderRadius: 10, borderWidth: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    minHeight: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: '#2A2A2A',
   },
-  shuffleText: { fontSize: 12, fontWeight: '700' },
+  shuffleText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
   disabled: { opacity: 0.5 },
-  error: { color: '#FF3B30', fontSize: 12 },
-  emptyText: { color: '#666666', fontSize: 13 },
-  list: { gap: 8 },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: '#111111',
-    borderRadius: 10, borderWidth: 1, borderColor: '#2A2A2A',
-    paddingHorizontal: 12, paddingVertical: 9,
-  },
-  chipLabel: { flex: 1, color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  iconBtn: { padding: 2 },
+  error: { color: '#FF3B30', fontSize: 13 },
+  emptyText: { color: '#888888', fontSize: 13 },
+  list: { backgroundColor: '#242424', borderRadius: 16, paddingLeft: 14, paddingRight: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
+  divided: { borderTopWidth: 1, borderTopColor: '#333333' },
+  rowLabel: { flex: 1, marginLeft: 12, color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

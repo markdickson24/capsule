@@ -46,7 +46,7 @@ describe('BlockedUsersScreen unblock', () => {
     expect(screen.getByText('Member')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Unblock Jordan'));
-    await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t unblock — try again.'));
+    await waitFor(() => expect(toast.get()?.message).toBe('Couldn’t unblock. Try again.'));
     expect(screen.getByText('Jordan')).toBeTruthy();
   });
 });

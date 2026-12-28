@@ -3,7 +3,6 @@ import { Animated, View, Text, FlatList, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
 import PressableScale from '../PressableScale';
 import type { MorphOrigin } from '../CapsuleMorph';
 import { useEntrance } from '../../lib/motion';
@@ -12,6 +11,7 @@ import { ringProgress, ringStatus } from '../../lib/homeCapsules';
 import type { HomeCapsule, HomeInvite } from '../../lib/homeTypes';
 import { Lock, Mail, Users } from './HomeIcons';
 import ProgressArc from './ProgressArc';
+import { LockOpen } from '../PeopleIcons';
 
 const SIZE = 76;
 const STROKE = 3.8;
@@ -58,7 +58,7 @@ function RingItem({ index, enter, title, status, statusColor, label, onPress, on
         {children}
         <Animated.View ref={face} collapsable={false} pointerEvents="none" style={[styles.faceArea, { opacity: shown }]}>{picture}</Animated.View>
       </View>
-      <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>{title}</Text>
+      <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.2}>{title}</Text>
       <Text style={[styles.status, { color: statusColor }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{status}</Text>
     </PressableScale>
     </Animated.View>
@@ -138,7 +138,7 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
               />
             ) : null}
             {locked && c.cover ? <View style={styles.scrim} /> : null}
-            {!locked ? (c.cover ? null : <Ionicons name="lock-open-outline" size={22} color="#FFFFFF" />)
+            {!locked ? (c.cover ? null : <LockOpen size={22} strokeWidth={2.2} />)
               : c.phase === 'together' ? <Users size={22} strokeWidth={2.2} />
               : <Lock size={22} strokeWidth={2.2} />}
           </LinearGradient>
@@ -172,8 +172,9 @@ export default function StatusTray({ invites, capsules, now, onPressInvite, onPr
 
 const styles = StyleSheet.create({
   list: { flexGrow: 0 },
-  content: { paddingHorizontal: 16, gap: 14 },
-  item: { width: SIZE, alignItems: 'center', gap: 6 },
+  content: { paddingHorizontal: 11, gap: 4 },
+  // Wider than the ring so names fit; the rings stay 90pt apart, the first at 16.
+  item: { width: 86, alignItems: 'center', gap: 6 },
   ring: { width: SIZE, height: SIZE },
   face: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   faceArea: { position: 'absolute', top: 6, left: 6, width: 64, height: 64 },

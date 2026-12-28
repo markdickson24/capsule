@@ -1,15 +1,19 @@
 import React, { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { Person, ROLE_LABEL, peopleSummary, sortPeople, spotsLine } from '../../lib/capsulePeople';
+import { Person, ROLE_LABEL, peopleLine, sortPeople } from '../../lib/capsulePeople';
 import { Avatar } from './AwardsParts';
 import PressableScale from '../PressableScale';
 import ProBadge from '../ProBadge';
+import MainButton from '../MainButton';
 import Sheet from './Sheet';
 import { SheetDivider } from './SheetRow';
 import { useAfterClose } from './SheetAfterClose';
 import { Check, UserPlus } from './CapsuleIcons';
 
 export type { Person };
+
+// "Manage" is small text; this brings it to 44pt.
+const MANAGE_SLOP = { top: 14, bottom: 14, left: 12, right: 12 };
 
 /** Who's in. It closes itself and calls the chosen action once it is gone. */
 export default function PeopleSheet({ visible, onClose, people, limit, isOwner, onManage, onAdd, onOpenPerson }: {
@@ -25,20 +29,17 @@ export default function PeopleSheet({ visible, onClose, people, limit, isOwner, 
 }) {
   const { closeThen, flush } = useAfterClose(onClose);
   const sorted = useMemo(() => sortPeople(people), [people]);
-  const spots = spotsLine(people.length, limit);
 
   return (
-    <Sheet visible={visible} onClose={onClose} onClosed={flush} title="People" subtitle={peopleSummary(people)}>
-      {spots || isOwner ? (
-        <View style={styles.spots}>
-          <Text style={styles.spotsText} maxFontSizeMultiplier={1.3}>{spots}</Text>
-          {isOwner ? (
-            <PressableScale onPress={() => closeThen(onManage)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Manage people">
-              <Text style={styles.manage} maxFontSizeMultiplier={1.3}>Manage</Text>
-            </PressableScale>
-          ) : null}
-        </View>
-      ) : null}
+    <Sheet visible={visible} onClose={onClose} onClosed={flush} title="People">
+      <View style={styles.spots}>
+        <Text style={styles.spotsText} maxFontSizeMultiplier={1.3}>{peopleLine(people, limit)}</Text>
+        {isOwner ? (
+          <PressableScale onPress={() => closeThen(onManage)} hitSlop={MANAGE_SLOP} accessibilityRole="button" accessibilityLabel="Manage people">
+            <Text style={styles.manage} maxFontSizeMultiplier={1.3}>Manage</Text>
+          </PressableScale>
+        ) : null}
+      </View>
       <FlatList
         style={styles.list}
         data={sorted}
@@ -73,10 +74,7 @@ export default function PeopleSheet({ visible, onClose, people, limit, isOwner, 
           </PressableScale>
         )}
       />
-      <PressableScale style={styles.add} onPress={() => closeThen(onAdd)} accessibilityRole="button" accessibilityLabel="Add people">
-        <UserPlus size={20} color="#0A0A0A" />
-        <Text style={styles.addText} maxFontSizeMultiplier={1.3}>Add people</Text>
-      </PressableScale>
+      <MainButton label="Add people" icon={<UserPlus size={20} color="#0A0A0A" />} onPress={() => closeThen(onAdd)} />
     </Sheet>
   );
 }
@@ -94,9 +92,4 @@ const styles = StyleSheet.create({
   sub: { fontSize: 13, fontWeight: '500', color: '#888888' },
   here: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   hereText: { color: '#30D158' },
-  add: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', paddingHorizontal: 18,
-  },
-  addText: { fontSize: 17, fontWeight: '700', color: '#0A0A0A' },
 });

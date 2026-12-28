@@ -1,6 +1,7 @@
 // The join card's data and wording: one shape for the capsule_join_preview row.
 // No react-native imports: tested by joinPreview.test.ts under plain tsx.
-import { dayLabel, waitsForPeople } from './publicProfile';
+import { waitsForPeople } from './publicProfile';
+import { dayAndTimeText } from './dateText';
 
 export type JoinPreview = {
   id: string;
@@ -44,25 +45,26 @@ export function openingLine(p: Pick<JoinPreview, 'opensAt' | 'together' | 'opene
   const d = new Date(p.opensAt);
   if (Number.isNaN(d.getTime())) return null;
   // Due, but the status hasn't flipped yet.
-  if (d.getTime() <= now) return 'Unlocking…';
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : `, ${d.getFullYear()}`;
-  const time = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
-  // dayLabel against itself: "Dec 27", leaving the year to the rule above.
-  return `Opens ${weekday}, ${dayLabel(d, d.getTime())}${year} · ${time}`;
+  if (d.getTime() <= now) return 'Opening…';
+  return `Opens ${dayAndTimeText(d, now)}`;
 }
 
 export function memberLine(n: number): string {
-  return `${n} ${n === 1 ? 'member' : 'members'}`;
+  return `${n} ${n === 1 ? 'person' : 'people'}`;
 }
 
 export const LOOKUP_ERRORS = {
   badCode: { title: 'Not a valid Capsule invite', sub: 'Try again.' },
   notFound: { title: 'This invite doesn’t work', sub: 'The capsule doesn’t exist or the invite has expired.' },
   signedOut: { title: 'You’re not signed in', sub: 'Sign in to join a capsule.' },
-  other: { title: 'Something went wrong', sub: 'Please try again.' },
+  connection: { title: 'Couldn’t load this invite', sub: 'Check your connection and try again.' },
 };
 export type LookupError = { title: string; sub: string };
+/** The scanner re-arms itself, so there scanning again is the retry. */
+export const SCAN_CONNECTION_ERROR: LookupError = {
+  title: LOOKUP_ERRORS.connection.title,
+  sub: 'Check your connection and scan again.',
+};
 
 // JoinCard's measurements, here so the contrast test uses the real ones.
 export const CARD = {

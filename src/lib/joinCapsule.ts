@@ -6,14 +6,17 @@ import { reportError } from './sentry';
 import { JoinPreview, parseJoinPreview } from './joinPreview';
 
 /**
- * Null when there is no such capsule. A user about to join is not yet a member,
- * and the capsules SELECT policy is membership-gated — so read the preview via a
+ * Null when there is no such capsule; throws when it couldn't be loaded.
+ * A user about to join is not yet a member, and the capsules SELECT policy is membership-gated — so read the preview via a
  * SECURITY DEFINER RPC that returns only minimal, non-sensitive fields.
  */
 export async function fetchJoinPreview(capsuleId: string): Promise<JoinPreview | null> {
   const { data, error } = await supabase.rpc('capsule_join_preview', { p_capsule_id: capsuleId });
+  // supabase-js resolves with `error` set. 22P02 is an id that isn't a uuid: a bad
+  // invite, where retrying can't help. Anything else must not read as one.
+  if (error && error.code !== '22P02') throw error;
   const row = (data as any)?.[0];
-  return error || !row ? null : parseJoinPreview(row);
+  return row ? parseJoinPreview(row) : null;
 }
 
 export type JoinResult = 'joined' | 'full' | 'failed';
@@ -66,7 +69,7 @@ export async function joinCapsule(preview: JoinPreview, userId: string): Promise
   }
 }
 
-export const FULL_MESSAGE = 'This capsule is full. Ask the owner to upgrade for more members.';
+export const FULL_MESSAGE = 'This capsule is full. Ask the owner to upgrade for more people.';
 
 /** The cover for someone who may not be a member yet. Null keeps the gradient. */
 export async function fetchJoinCover(capsuleId: string): Promise<string | null> {

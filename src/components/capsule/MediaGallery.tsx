@@ -2,8 +2,11 @@ import React from 'react';
 import { Dimensions, FlatList, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import ScriptTitle, { SCRIPT_BAR } from '../brand/ScriptTitle';
+import { Play } from './CapsuleIcons';
+import { SheetClose } from './Sheet';
 import { galleryItemLayout } from '../../lib/galleryLayout';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import type { MediaItem } from './MediaViewer';
 
 /** Every photo in a three-up grid. */
@@ -29,11 +32,10 @@ export default function MediaGalleryModal({
       <SafeAreaProvider>
       <SafeAreaView style={gal.container}>
         <View style={gal.header}>
-          <Text style={gal.title}>All Media</Text>
-          <Text style={gal.count}>{items.length}</Text>
-          <TouchableOpacity onPress={onClose} style={gal.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
-            <Ionicons name="close" size={22} color="#888888" />
-          </TouchableOpacity>
+          <ScriptTitle text="All memories" height={SCRIPT_BAR} />
+          <Text style={gal.count} maxFontSizeMultiplier={MAX_FONT_SCALE}>{items.length}</Text>
+          <View style={{ flex: 1 }} />
+          <SheetClose onPress={onClose} />
         </View>
         <FlatList
           data={items}
@@ -49,6 +51,8 @@ export default function MediaGalleryModal({
               style={[gal.thumb, { width: thumbSize, height: thumbSize }]}
               onPress={() => onSelect(index)}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.mediaType === 'video' ? 'Video' : 'Photo'} ${index + 1} of ${items.length}`}
             >
               {(item.mediaType === 'photo' || item.thumbnailUri) && (
                 <Image
@@ -70,7 +74,7 @@ export default function MediaGalleryModal({
               )}
               {item.mediaType === 'video' && (
                 <View style={gal.playOverlay}>
-                  <Ionicons name="play" size={20} color="#fff" />
+                  <Play size={20} color="#FFFFFF" />
                 </View>
               )}
             </TouchableOpacity>
@@ -91,10 +95,7 @@ const gal = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 8,
   },
-  title: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', flex: 1 },
   count: { fontSize: 15, color: '#888888', fontWeight: '600' },
-  closeBtn: { padding: 8 },
-  closeText: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
   thumb: { overflow: 'hidden', backgroundColor: '#1A1A1A' },
   playOverlay: {
     ...StyleSheet.absoluteFillObject,

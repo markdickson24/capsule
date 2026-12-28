@@ -5,19 +5,22 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
-import { Ionicons } from '@expo/vector-icons';
+import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import LoadingBrand from '../LoadingBrand';
+import MainButton from '../MainButton';
+import { CheckCircleIcon, RefreshIcon } from '../OutlineIcons';
+import { Flag } from '../PeopleIcons';
 import ReportModal from '../ReportModal';
 import RemoveSheet from './RemoveSheet';
-import { chunk, readAllPages } from '../../../supabase/functions/_shared/paging';
-import { useTheme, PLACEHOLDER_COLOR } from '../../context/ThemeContext';
+import { Avatar } from './AwardsParts';
+import { Close, Download, Pencil, Trash } from './CapsuleIcons';
+import { ReactionsBar, useReactions } from './Reactions';
+import { PLACEHOLDER_COLOR } from '../../context/ThemeContext';
 import { supabase } from '../../lib/supabase';
-import { sessionStore } from '../../lib/sessionStore';
-import { randomUUID } from '../../lib/uuid';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
-import { haptics } from '../../lib/haptics';
-import { blockStore } from '../../lib/blocks';
+import { countLabel, momentLabel, momentOf } from '../../lib/relive';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { mountedSlides, shouldMountVideoPlayer } from '../../lib/viewerWindow';
 import { viewerClaimsTouch } from '../../lib/viewerGestures';
 import { clampPan, distanceBetween, scaleFromPinch, shouldSnapBack } from '../../lib/zoomMath';
@@ -28,12 +31,16 @@ export const MEDIA_CACHE_TTL = 3 * 60 * 1000;
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SCREEN_HEIGHT = Dimensions.get('window').height;
+/** Clear of a video's native controls. */
+const ROW_BOTTOM = 48;
 
 export type MediaItem = {
   id: string;
   storage_key: string;
   uploader_id: string;
   uploaded_at: string;
+  /** Unset for items added before this was kept, and for picked videos. */
+  taken_at?: string | null;
   mediaType: 'photo' | 'video';
   signedUrl: string;
   /** Resized signed URL for grid/preview thumbnails — full-res signedUrl is for the viewer only. */
@@ -47,99 +54,82 @@ export type MediaItem = {
   caption?: string | null;
 };
 
-const REACTION_EMOJIS = ['❤️', '😂', '😮', '🔥', '😢', '👏', '🤯'];
-
-
-type Reaction = { id: string; media_id: string; user_id: string; emoji: string };
-
-function ReactionsBar({
-  mediaId,
-  reactions,
-  currentUserId,
-  onAdd,
-  onRemove,
-}: {
-  mediaId: string;
-  reactions: Reaction[];
-  currentUserId: string;
-  onAdd: (mediaId: string, emoji: string) => void;
-  onRemove: (reactionId: string) => void;
-}) {
-  const { accentColor } = useTheme();
-  const [showPicker, setShowPicker] = useState(false);
-
-  const groups = REACTION_EMOJIS
-    .map(emoji => {
-      const matching = reactions.filter(r => r.media_id === mediaId && r.emoji === emoji);
-      const mine = matching.find(r => r.user_id === currentUserId);
-      return { emoji, count: matching.length, myReactionId: mine?.id ?? null };
-    })
-    .filter(g => g.count > 0);
-
-  const reactedEmojis = new Set(
-    reactions.filter(r => r.media_id === mediaId && r.user_id === currentUserId).map(r => r.emoji)
-  );
-
-  return (
-    <View style={{ position: 'absolute', bottom: 48, left: 0, right: 0, paddingHorizontal: 16 }}>
-      {showPicker && (
-        <View style={rs.picker}>
-          {REACTION_EMOJIS.filter(e => !reactedEmojis.has(e)).map(emoji => (
-            <TouchableOpacity
-              key={emoji}
-              onPress={() => { haptics.light(); onAdd(mediaId, emoji); setShowPicker(false); }}
-              style={rs.pickerEmoji}
-            >
-              <Text style={{ fontSize: 28 }}>{emoji}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-      <View style={rs.bar}>
-        {groups.map(g => (
-          <TouchableOpacity
-            key={g.emoji}
-            style={[rs.pill, g.myReactionId && [rs.pillMine, { borderColor: accentColor, backgroundColor: `${accentColor}40` }]]}
-            onPress={() => g.myReactionId ? onRemove(g.myReactionId) : onAdd(mediaId, g.emoji)}
-          >
-            <Text style={{ fontSize: 16 }}>{g.emoji}</Text>
-            <Text style={rs.pillCount}>{g.count}</Text>
-          </TouchableOpacity>
-        ))}
-        <TouchableOpacity
-          style={rs.pill}
-          onPress={() => setShowPicker(p => !p)}
-          accessibilityRole="button"
-          accessibilityLabel={showPicker ? 'Close reactions' : 'Add reaction'}
-        >
-          <Ionicons name={showPicker ? 'close' : 'add'} size={16} color="#fff" />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-}
-
-const rs = StyleSheet.create({
-  bar: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'transparent' },
-  pillMine: { backgroundColor: 'rgba(255,107,53,0.25)', borderColor: '#FF6B35' },
-  pillCount: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  picker: { flexDirection: 'row', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.92)', borderRadius: 24, padding: 12, marginBottom: 10 },
-  pickerEmoji: { padding: 4 },
-});
-
 function VideoSlide({ item, isActive }: { item: MediaItem; isActive: boolean }) {
-  const player = useVideoPlayer(item.signedUrl, p => { p.loop = true; });
+  // A re-signed URL is a new source, and a new source replaces the playing
+  // player. So hold on to the first one (the slide is keyed by item id).
+  const url = useRef(item.signedUrl);
+  if (!url.current) url.current = item.signedUrl;
+  const player = useVideoPlayer(url.current, p => { p.loop = true; });
   useEffect(() => {
     if (isActive) player.play();
     else player.pause();
-  }, [isActive]);
+  }, [isActive, player]);
   return (
     <View style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center', backgroundColor: '#000' }}>
       <VideoView player={player} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT }} contentFit="contain" />
     </View>
   );
 }
+
+function SwapButton({ onPress }: { onPress: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <TouchableOpacity
+      style={[styles.swapBubble, { top: insets.top + 64 }]}
+      activeOpacity={0.8}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Swap front and back photo"
+    >
+      <RefreshIcon size={18} color="#FFFFFF" />
+    </TouchableOpacity>
+  );
+}
+
+/** Who took the one on screen, when, where it is in the list, and Close. */
+function TopBar({ items, index, people, onClose }: {
+  items: MediaItem[];
+  index: number;
+  people: Person[];
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const item = items[index];
+  const uploader = item ? people.find(p => p.id === item.uploader_id) ?? null : null;
+  const name = uploader?.name ?? 'Someone';
+  const time = item ? momentLabel(momentOf(item), items) : '';
+  const count = countLabel(index, items.length);
+  return (
+    <>
+      <LinearGradient colors={['rgba(0,0,0,0.6)', 'rgba(0,0,0,0)']} style={styles.topShade} pointerEvents="none" />
+      {item && (
+        <View
+          style={[styles.header, { top: insets.top + 12 }]}
+          pointerEvents="none"
+          accessible
+          accessibilityLabel={`${item.mediaType === 'video' ? 'Video' : 'Photo'} by ${name}, ${time}, ${count}`}
+        >
+          <Avatar member={uploader} size={36} fontSize={15} style={styles.face} />
+          <View style={styles.who}>
+            <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1}>{name}</Text>
+            <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1}>{time}</Text>
+          </View>
+          <Text style={styles.count} maxFontSizeMultiplier={1}>{count}</Text>
+        </View>
+      )}
+      <TouchableOpacity
+        style={[styles.close, { top: insets.top + 8 }]}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+      >
+        <Close size={22} color="#FFFFFF" />
+      </TouchableOpacity>
+    </>
+  );
+}
+
+type Person = { id: string; name: string; avatarUrl: string | null };
 
 /** What an early look group's owner can take down from here. */
 export type Moderation = {
@@ -160,6 +150,7 @@ export default function MediaViewerModal({
   capsuleId,
   currentUserId,
   moderation,
+  people = [],
   onClose,
   onCaptionSave,
 }: {
@@ -168,6 +159,7 @@ export default function MediaViewerModal({
   capsuleId: string;
   currentUserId: string;
   moderation?: Moderation;
+  people?: Person[];
   onClose: () => void;
   onCaptionSave: (itemId: string, caption: string | null) => void;
 }) {
@@ -195,7 +187,6 @@ export default function MediaViewerModal({
   // would silently swap in a different photo under the user's finger, and
   // reactions/captions would target the wrong media id.
   const [currentItemId, setCurrentItemId] = useState<string | null>(items[startIndex]?.id ?? null);
-  const [reactions, setReactions] = useState<Reaction[]>([]);
   const [downloading, setDownloading] = useState(false);
   const [downloadDone, setDownloadDone] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -231,28 +222,9 @@ export default function MediaViewerModal({
   const shownUrl = (item: MediaItem) =>
     swapped[item.id] && item.altSignedUrl ? item.altSignedUrl : item.signedUrl;
 
-  useEffect(() => {
-    loadReactions();
-    // items.length (not the whole `items` array) — re-run when media is
-    // appended to the capsule while the viewer is open (e.g. a background
-    // upload landing), without re-fetching on every parent re-render that
-    // hands down a new-but-same-length `items` reference.
-  }, [items.length, moderation?.early]);
-
-  async function loadReactions() {
-    if (moderation?.early) return;
-    // In pieces: a dorm week's ids don't fit one URL, nor its reactions one response.
-    const results = await Promise.all(chunk(items.map(i => i.id), 200).map(ids =>
-      readAllPages((from, to) => supabase
-        .from('reactions')
-        .select('id, media_id, user_id, emoji')
-        .in('media_id', ids)
-        .order('id')
-        .range(from, to))));
-    if (results.some(r => r.error)) return;
-    // Hide reactions from users this person has blocked.
-    setReactions(results.flatMap(r => r.rows as Reaction[]).filter(r => !blockStore.has(r.user_id)));
-  }
+  const { reactions, addReaction, removeReaction } = useReactions(items, moderation?.early);
+  /** The bottom row grows as reactions wrap; the caption sits above it. */
+  const [rowHeight, setRowHeight] = useState(44);
 
   /** The item being removed, held so nothing retargets under the sheet. */
   const [removing, setRemoving] = useState<MediaItem | null>(null);
@@ -264,34 +236,6 @@ export default function MediaViewerModal({
     const at = currentIndexRef.current;
     const next = items.slice(at + 1).find(i => !gone(i)) ?? items.slice(0, at).reverse().find(i => !gone(i));
     if (next) setCurrentItemId(next.id);
-  }
-
-  async function addReaction(mediaId: string, emoji: string) {
-    const session = sessionStore.get();
-    if (!session) return;
-    const userId = session.user.id;
-    if (reactions.some(r => r.media_id === mediaId && r.emoji === emoji && r.user_id === userId)) return;
-
-    // Unique constraint is (media_id, user_id) — swap if user already reacted with a different emoji
-    const existing = reactions.find(r => r.media_id === mediaId && r.user_id === userId);
-    if (existing) {
-      setReactions(prev => prev.map(r => r.id === existing.id ? { ...r, emoji } : r));
-      await supabase.from('reactions').update({ emoji }).eq('id', existing.id);
-      return;
-    }
-
-    const newId = randomUUID();
-    const optimistic = { id: newId, media_id: mediaId, user_id: userId, emoji };
-    setReactions(prev => [...prev, optimistic]);
-    const { error } = await supabase
-      .from('reactions')
-      .insert({ id: newId, media_id: mediaId, emoji, user_id: userId });
-    if (error) setReactions(prev => prev.filter(r => r.id !== newId));
-  }
-
-  async function removeReaction(reactionId: string) {
-    setReactions(prev => prev.filter(r => r.id !== reactionId));
-    await supabase.from('reactions').delete().eq('id', reactionId);
   }
 
   async function downloadCurrent() {
@@ -324,7 +268,7 @@ export default function MediaViewerModal({
       setDownloadDone(true);
       setTimeout(() => setDownloadDone(false), 2000);
     } catch {
-      toast.error("Couldn't save — try again.");
+      toast.error("Couldn't save. Try again.");
     } finally {
       setDownloading(false);
     }
@@ -431,7 +375,7 @@ export default function MediaViewerModal({
           freshCachedMedia.map(m => (m.id === item.id ? { ...m, caption: previousCaption } : m))
         );
       }
-      toast.error("Couldn't save caption — try again.");
+      toast.error("Couldn't save the caption. Try again.");
     }
   }
 
@@ -651,6 +595,7 @@ export default function MediaViewerModal({
   // be revealing.
   return (
     <Modal testID="media-viewer" visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <Animated.View style={{ flex: 1, backgroundColor: '#000', opacity: bgOpacity }}>
         <Animated.View
           testID="viewer-surface"
@@ -742,16 +687,12 @@ export default function MediaViewerModal({
                         // current index ±1 rather than set on every cell. A remote
                         // placeholder is fetched over the network like any other source
                         // (ImageView.swift's `placeholderSources` didSet ->
-                        // loadPlaceholderIfNecessary -> imageManager.loadImage), and
-                        // fetchPhotos' `Image.prefetch` warm-up does NOT cover it —
-                        // prefetch takes no cacheKey, so it fills the URL-keyed slot,
-                        // never the `:thumb` slot this reads. Set on every cell (all N were mounted then), opening
+                        // loadPlaceholderIfNecessary -> imageManager.loadImage). Set
+                        // on every cell (all N were mounted then), opening
                         // a capsule fired one thumbnail request per photo, queued ahead
                         // of the full-res bytes for the photo actually on screen in
                         // SDWebImage's 6-slot downloader (making the tapped photo
-                        // slower), and every uncached one spends a Supabase render-API
-                        // request against the hard 100-origin-images/month quota — see
-                        // CLAUDE.md "Image Transforms".
+                        // slower).
                         //
                         // Moving the window while paging causes no churn: expo-image
                         // only loads/shows a placeholder while the view is still empty
@@ -788,23 +729,17 @@ export default function MediaViewerModal({
                     </Animated.View>
                     {/* swap button stays here, OUTSIDE the Animated.View — unscaled */}
                     {item.altSignedUrl && (
-                      <TouchableOpacity
-                        style={styles.swapBubble}
-                        activeOpacity={0.8}
-                        onPress={() => setSwapped(s => ({ ...s, [item.id]: !s[item.id] }))}
-                        accessibilityRole="button"
-                        accessibilityLabel="Swap front and back photo"
-                      >
-                        <Ionicons name="sync-outline" size={16} color="#FFFFFF" />
-                      </TouchableOpacity>
+                      <SwapButton onPress={() => setSwapped(s => ({ ...s, [item.id]: !s[item.id] }))} />
                     )}
                   </View>
                 )}
+                {/* Lighter over a video, whose own controls are under it. */}
+                <LinearGradient colors={['rgba(0,0,0,0)', item.mediaType === 'video' ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.7)']} style={styles.bottomShade} pointerEvents="none" />
                 {/* Caption rides inside the slide cell so it moves with translateX — swiping
                     carries each photo's caption in/out together with the photo. */}
                 {item.caption ? (
-                  <View style={styles.captionBanner} pointerEvents="none">
-                    <Text style={styles.captionBannerText}>{item.caption}</Text>
+                  <View style={[styles.caption, { bottom: ROW_BOTTOM + rowHeight + 14 }]} pointerEvents="none">
+                    <Text style={styles.captionText} maxFontSizeMultiplier={MAX_FONT_SCALE}>{item.caption}</Text>
                   </View>
                 ) : null}
               </View>
@@ -812,90 +747,69 @@ export default function MediaViewerModal({
             })}
           </Animated.View>
 
-          {/* Reactions */}
-          {!moderation?.early && (
-            <ReactionsBar
-              mediaId={items[currentIndex]?.id ?? ''}
-              reactions={reactions}
-              currentUserId={currentUserId}
-              onAdd={addReaction}
-              onRemove={removeReaction}
-            />
-          )}
+          <TopBar items={items} index={currentIndex} people={people} onClose={onClose} />
 
-          {/* Header gradient + controls */}
-          <LinearGradient
-            colors={['rgba(0,0,0,0.6)', 'rgba(0,0,0,0)']}
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 120 }}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginTop: 56 }}>
-              {/* Left and right clusters both flex: 1 so the counter stays screen-centred
-                  when the uploader-only edit button adds width on the right. */}
-              <View style={{ flex: 1, flexBasis: 0, flexDirection: 'row' }}>
-                <TouchableOpacity onPress={onClose} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Close">
-                  <Ionicons name="close" size={24} color="#fff" />
-                </TouchableOpacity>
-              </View>
-              <View style={{ alignItems: 'center', gap: 2 }}>
-                <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>
-                  {currentIndex + 1} / {items.length}
-                </Text>
-                {items[currentIndex]?.uploaded_at ? (
-                  <Text style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>
-                    {new Date(items[currentIndex].uploaded_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={{ flex: 1, flexBasis: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
-                {/* Caption edit — uploader only */}
-                {items[currentIndex]?.uploader_id === currentUserId && (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setCaptionDraft(items[currentIndex]?.caption ?? '');
-                      setEditingCaption(true);
-                    }}
-                    style={{ padding: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit caption"
-                  >
-                    <Ionicons name="pencil-outline" size={22} color="#fff" />
-                  </TouchableOpacity>
-                )}
-                {/* Three buttons is what fits beside the date, so an owner who can remove
-                    their own photo isn't also offered to report it. */}
-                {!(moderation && items[currentIndex]?.uploader_id === currentUserId) && (
-                  <TouchableOpacity onPress={() => setShowReport(true)} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report">
-                    <Ionicons name="flag-outline" size={22} color="#fff" />
-                  </TouchableOpacity>
-                )}
-                {!moderation?.early && (
-                  <TouchableOpacity
-                    onPress={downloadCurrent}
-                    disabled={downloading}
-                    style={{ padding: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
-                  >
-                    {downloading ? (
-                      <LoadingBrand size="small" color="#fff" />
-                    ) : (
-                      <Ionicons name={downloadDone ? 'checkmark-circle' : 'download-outline'} size={24} color={downloadDone ? '#30D158' : '#fff'} />
-                    )}
-                  </TouchableOpacity>
-                )}
-                {moderation && (
-                  <TouchableOpacity
-                    onPress={() => { setRemoving(items[currentIndex] ?? null); setShowRemove(true); }}
-                    style={{ padding: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove"
-                  >
-                    <Ionicons name="trash-outline" size={22} color="#fff" />
-                  </TouchableOpacity>
-                )}
-              </View>
+          <View style={styles.bottomRow} pointerEvents="box-none" onLayout={e => setRowHeight(e.nativeEvent.layout.height)}>
+            <View style={styles.reactions} pointerEvents="box-none">
+              {!moderation?.early && (
+                <ReactionsBar
+                  mediaId={items[currentIndex]?.id ?? ''}
+                  reactions={reactions}
+                  currentUserId={currentUserId}
+                  onAdd={addReaction}
+                  onRemove={removeReaction}
+                />
+              )}
             </View>
-          </LinearGradient>
+            {/* Caption edit — uploader only */}
+            {items[currentIndex]?.uploader_id === currentUserId && (
+              <TouchableOpacity
+                onPress={() => {
+                  setCaptionDraft(items[currentIndex]?.caption ?? '');
+                  setEditingCaption(true);
+                }}
+                style={styles.action}
+                accessibilityRole="button"
+                accessibilityLabel="Edit caption"
+              >
+                <Pencil size={22} color="#FFFFFF" strokeWidth={1.8} />
+              </TouchableOpacity>
+            )}
+            {/* Three is what leaves the reactions room, so an owner who can remove
+                their own photo isn't also offered to report it. */}
+            {!(moderation && items[currentIndex]?.uploader_id === currentUserId) && (
+              <TouchableOpacity onPress={() => setShowReport(true)} style={styles.action} accessibilityRole="button" accessibilityLabel="Report">
+                <Flag size={22} color="#FFFFFF" strokeWidth={1.8} />
+              </TouchableOpacity>
+            )}
+            {!moderation?.early && (
+              <TouchableOpacity
+                onPress={downloadCurrent}
+                disabled={downloading}
+                style={styles.action}
+                accessibilityRole="button"
+                accessibilityLabel={downloadDone ? 'Saved to Photos' : 'Save to Photos'}
+              >
+                {downloading ? (
+                  <LoadingBrand size="small" color="#fff" />
+                ) : downloadDone ? (
+                  <CheckCircleIcon size={22} color="#30D158" />
+                ) : (
+                  <Download size={22} color="#FFFFFF" strokeWidth={1.8} />
+                )}
+              </TouchableOpacity>
+            )}
+            {moderation && (
+              <TouchableOpacity
+                onPress={() => { setRemoving(items[currentIndex] ?? null); setShowRemove(true); }}
+                style={styles.action}
+                accessibilityRole="button"
+                accessibilityLabel="Remove"
+              >
+                <Trash size={22} color="#FFFFFF" strokeWidth={1.8} />
+              </TouchableOpacity>
+            )}
+          </View>
 
           {/* Caption edit overlay. Fills the modal with the box anchored to the
               bottom (justifyContent: flex-end); the box glides up by the animated
@@ -912,7 +826,7 @@ export default function MediaViewerModal({
                 accessibilityLabel="Dismiss caption editor"
               />
               <Animated.View style={[styles.captionEditBox, { transform: [{ translateY: kbOffset }] }]}>
-                <Text style={styles.captionEditLabel}>Caption</Text>
+                <Text style={styles.captionEditLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>Caption</Text>
                 <TextInput
                   style={styles.captionEditInput}
                   value={captionDraft}
@@ -921,18 +835,15 @@ export default function MediaViewerModal({
                   placeholder="Add a caption…"
                   placeholderTextColor={PLACEHOLDER_COLOR}
                   autoFocus
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
                   multiline={false}
                   returnKeyType="done"
                   onSubmitEditing={saveCaption}
                 />
-                <Text style={styles.captionEditCount}>{captionDraft.length}/150</Text>
+                <Text style={styles.captionEditCount} maxFontSizeMultiplier={MAX_FONT_SCALE}>{captionDraft.length}/150</Text>
                 <View style={styles.captionEditBtns}>
-                  <TouchableOpacity style={styles.captionEditCancel} onPress={() => setEditingCaption(false)}>
-                    <Text style={styles.captionEditCancelText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.captionEditSave} onPress={saveCaption}>
-                    <Text style={styles.captionEditSaveText}>Save</Text>
-                  </TouchableOpacity>
+                  <MainButton label="Cancel" tone="secondary" onPress={() => setEditingCaption(false)} style={styles.captionEditBtn} />
+                  <MainButton label="Save" onPress={saveCaption} style={styles.captionEditBtn} />
                 </View>
               </Animated.View>
             </View>
@@ -959,6 +870,7 @@ export default function MediaViewerModal({
           />
         </Animated.View>
       </Animated.View>
+      </SafeAreaProvider>
     </Modal>
   );
 }
@@ -966,8 +878,7 @@ export default function MediaViewerModal({
 const styles = StyleSheet.create({
   swapBubble: {
     position: 'absolute',
-    top: 100,
-    right: 20,
+    right: 12,
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -977,12 +888,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  captionBanner: {
-    position: 'absolute', bottom: 140, left: 0, right: 0,
-    paddingHorizontal: 24, paddingVertical: 10,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  captionBannerText: { color: '#FFFFFF', fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  // The top and bottom of the screen look like Relive it's (RelivePlayer, ReliveSlide).
+  topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 160 },
+  bottomShade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 220 },
+  header: { position: 'absolute', left: 16, right: 64, height: 36, flexDirection: 'row', alignItems: 'center' },
+  face: { overflow: 'hidden' },
+  who: { flex: 1, marginLeft: 10, marginRight: 8 },
+  name: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  time: { color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: '500', marginTop: 1 },
+  count: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '600' },
+  close: { position: 'absolute', right: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(10,10,10,0.6)', alignItems: 'center', justifyContent: 'center' },
+  bottomRow: { position: 'absolute', bottom: ROW_BOTTOM, left: 16, right: 16, flexDirection: 'row', alignItems: 'flex-end' },
+  // 5 up centres a 34pt pill on the 44pt actions.
+  reactions: { flex: 1, marginRight: 8, paddingBottom: 5 },
+  action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  caption: { position: 'absolute', left: 16, right: 16 },
+  captionText: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontWeight: '600' },
   captionEditOverlay: {
     position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 20,
     justifyContent: 'flex-end',
@@ -999,12 +920,5 @@ const styles = StyleSheet.create({
   },
   captionEditCount: { color: '#888888', fontSize: 12, textAlign: 'right' },
   captionEditBtns: { flexDirection: 'row', gap: 10 },
-  captionEditCancel: {
-    flex: 1, backgroundColor: '#2A2A2A', borderRadius: 12, paddingVertical: 12, alignItems: 'center',
-  },
-  captionEditCancelText: { color: '#888888', fontSize: 15, fontWeight: '600' },
-  captionEditSave: {
-    flex: 1, backgroundColor: '#FFFFFF', borderRadius: 12, paddingVertical: 12, alignItems: 'center',
-  },
-  captionEditSaveText: { color: '#0A0A0A', fontSize: 15, fontWeight: '700' },
+  captionEditBtn: { flex: 1 },
 });

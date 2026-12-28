@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   View, Text, StyleSheet, Animated,
   TouchableOpacity, RefreshControl,
@@ -14,6 +14,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { SkeletonNotificationRow } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import TabSafeArea from '../../components/TabSafeArea';
+import ConfirmModal from '../../components/ConfirmModal';
 import AlertRow, { CapsulePicture, PersonPicture } from '../../components/alerts/AlertRow';
 import NeedsAnswerCard from '../../components/alerts/NeedsAnswerCard';
 import { Bell } from '../../components/PeopleIcons';
@@ -23,16 +24,18 @@ import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
-import { acceptFriendRequest, removeFriendship } from '../../lib/friends';
+import { acceptFriendRequest, declineFriendRequest } from '../../lib/friends';
 import { haptics } from '../../lib/haptics';
 import { useListItemEntrance, useFadeIn } from '../../lib/animations';
 import { capsuleCap, GROUP_FULL_MESSAGE } from '../../lib/tierLimits';
 import { proGateHit } from '../../lib/proGate';
 import { reportError } from '../../lib/sentry';
+import { hitSlopFor } from '../../lib/uiTokens';
 import {
   alertSections,
   coverRows,
   inviteSubtitle,
+  isFromBlocked,
   type DisplayNotification,
   type NotificationRow,
 } from '../../lib/alertsList';
@@ -42,6 +45,8 @@ import {
   notificationKey,
   sweptTypes,
 } from '../../lib/notificationGrouping';
+import { blockStore } from '../../lib/blocks';
+import { useBlockedUsers } from '../../hooks/useBlockedUsers';
 
 function isCapsuleNav(type: NotificationRow['type']) {
   return (
@@ -89,6 +94,8 @@ export default function NotificationsScreen() {
   const [loaded, setLoaded] = useState(!!cached);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // The invite or friend request whose decline is waiting on a yes.
+  const [declining, setDeclining] = useState<DisplayNotification | null>(null);
   const headerAnim = useFadeIn(0, 250);
 
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -100,6 +107,36 @@ export default function NotificationsScreen() {
       listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => setBarShown(e.nativeEvent.contentOffset.y >= 46),
     },
   ), [scrollY]);
+
+  const blockedIds = useBlockedUsers();
+  // By content: the hook hands out a new Set on every refresh.
+  const blockedKey = [...blockedIds].sort().join();
+  const seenBlockedKey = useRef(blockedKey);
+  useEffect(() => {
+    if (seenBlockedKey.current === blockedKey) return;
+    seenBlockedKey.current = blockedKey;
+    // Grouped counts can only be redone by a refetch.
+    cache.invalidate('notifications');
+  }, [blockedKey]);
+
+  // The tab badge counts every unread row, so hidden ones are marked read.
+  // Once per id: a silently refused update must not loop.
+  const sweptIds = useRef(new Set<string>());
+  async function markBlockedRead(userId: string, ids: string[]) {
+    const fresh = ids.filter(id => !sweptIds.current.has(id));
+    if (fresh.length === 0 || sessionStore.get()?.user?.id !== userId) return;
+    for (const id of fresh) sweptIds.current.add(id);
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .in('id', fresh);
+    if (error) {
+      reportError(error, { where: 'NotificationsScreen.markBlockedRead' });
+      return;
+    }
+    cache.invalidate('notifications');
+  }
 
   // Null on failure: cache.get reads it as a miss, so the next focus refetches
   // instead of showing an empty "all caught up".
@@ -137,7 +174,10 @@ export default function NotificationsScreen() {
         return null;
       }
 
-      const notifs = processNotifications((notifsRes.data ?? []) as unknown as NotificationRow[]);
+      const blocked = blockStore.get();
+      const rows = (notifsRes.data ?? []) as unknown as NotificationRow[];
+      const notifs = processNotifications(rows.filter(n => !isFromBlocked(n, blocked)));
+      void markBlockedRead(userId, rows.filter(n => isFromBlocked(n, blocked)).map(n => n.id));
       const map: Record<string, string> = {};
       for (const m of (pendingRes.data ?? []) as PendingMember[]) {
         map[m.capsule_id] = m.id;
@@ -150,6 +190,9 @@ export default function NotificationsScreen() {
       return { notifications: notifs, pendingMap: map };
     },
   );
+
+  // Hides a fresh block at once; grouped rows wait for the refetch.
+  const visible = notifications.filter(n => isGroupedPerCapsule(n) || !isFromBlocked(n, blockedIds));
 
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(!loaded && !failed);
   const covers = useCapsuleCovers(coverRows(notifications));
@@ -191,7 +234,7 @@ export default function NotificationsScreen() {
     const { error } = await query;
     if (error) {
       console.warn('Failed to mark notification read:', error.message);
-      toast.error("Couldn't sync — the card may reappear.");
+      toast.error("Couldn't save that. The alert may come back.");
       return;
     }
     cache.invalidate('notifications');
@@ -252,7 +295,7 @@ export default function NotificationsScreen() {
       if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return; }
       proGateHit({
         currentUserIsHost: false,
-        guestMessage: 'This capsule is full — its host is on the free plan.',
+        guestMessage: 'This capsule is full. Its host is on the free plan.',
         title: 'This capsule is full',
       });
       return;
@@ -275,7 +318,7 @@ export default function NotificationsScreen() {
         if (error) {
           reinsertNotification(notif);
           setPendingMap(prev => ({ ...prev, [capsuleId]: memberId }));
-          toast.error("Couldn't accept the invite — try again.");
+          toast.error("Couldn't accept the invite. Try again.");
         } else {
           void persistRead(notif);
           cache.invalidate('capsules', 'profile', 'home-invites');
@@ -321,7 +364,11 @@ export default function NotificationsScreen() {
         if (error || !data || data.length === 0) {
           reinsertNotification(item);
           setPendingMap(prev => ({ ...prev, [capsuleId]: memberId }));
-          toast.error("Couldn't decline the invite — try again.");
+          toast.error("Couldn't decline the invite. Try again.");
+          reportError(error ?? new Error('Declining an invite removed no row'), {
+            where: 'NotificationsScreen.declineInvite',
+            extra: { capsuleId },
+          });
         } else {
           void persistRead(item);
           cache.invalidate('home-invites');
@@ -333,10 +380,13 @@ export default function NotificationsScreen() {
     if (!item.actor_id) return;
     haptics.success();
     setNotifications(prev => prev.filter(n => n.id !== item.id));
-    acceptFriendRequest(item.actor_id).then(({ error }) => {
+    acceptFriendRequest(item.actor_id).then(({ error, status }) => {
       if (error) {
         reinsertNotification(item);
-        toast.error("Couldn't accept the request — try again.");
+        toast.error("Couldn't accept the request. Try again.");
+      } else if (status !== undefined && status !== 'friends') {
+        void persistRead(item);
+        toast.error('That request is no longer there.');
       } else {
         void persistRead(item);
         cache.invalidate('profile');
@@ -348,10 +398,10 @@ export default function NotificationsScreen() {
     if (!item.actor_id) return;
     haptics.light();
     setNotifications(prev => prev.filter(n => n.id !== item.id));
-    removeFriendship(item.actor_id).then(({ error }) => {
+    declineFriendRequest(item.actor_id).then(({ error }) => {
       if (error) {
         reinsertNotification(item);
-        toast.error("Couldn't decline — try again.");
+        toast.error("Couldn't decline the request. Try again.");
       } else {
         void persistRead(item);
       }
@@ -380,7 +430,7 @@ export default function NotificationsScreen() {
   function markAllRead() {
     const session = sessionStore.get();
     if (!session) return;
-    const toClear = notifications.filter(n => !isActionable(n));
+    const toClear = visible.filter(n => !isActionable(n));
     if (toClear.length === 0) return;
 
     haptics.light();
@@ -404,7 +454,7 @@ export default function NotificationsScreen() {
     ]).then(results => {
       if (results.some(r => r.error)) {
         setNotifications(snapshot);
-        toast.error("Couldn't mark all read — try again.");
+        toast.error("Couldn't mark all as read. Try again.");
       } else {
         cache.invalidate('notifications');
       }
@@ -428,6 +478,14 @@ export default function NotificationsScreen() {
     }
   }
 
+  function confirmDecline() {
+    const item = declining;
+    if (!item) return;
+    setDeclining(null);
+    if (item.type === 'friend_request') declineFriend(item);
+    else declineInvite(item);
+  }
+
   function renderCard(item: DisplayNotification) {
     const cover = covers[item.capsule_id ?? ''];
     if (item.type === 'friend_request') {
@@ -435,12 +493,12 @@ export default function NotificationsScreen() {
       const actorId = item.actor_id;
       return (
         <NeedsAnswerCard
-          picture={<PersonPicture name={name} url={item.actor?.avatar_url} />}
+          picture={<PersonPicture id={actorId ?? item.id} name={name} url={item.actor?.avatar_url} />}
           title={name}
           subtitle="Wants to be friends"
           onOpen={actorId ? () => navigation.navigate('PublicProfile', { userId: actorId }) : undefined}
           onAccept={() => acceptFriend(item)}
-          onDecline={() => declineFriend(item)}
+          onDecline={() => setDeclining(item)}
           acceptLabel={`Accept friend request from ${name}`}
           declineLabel={`Decline friend request from ${name}`}
         />
@@ -453,7 +511,7 @@ export default function NotificationsScreen() {
         title={title}
         subtitle={inviteSubtitle(item.capsules?.owner?.display_name)}
         onAccept={() => accept(item)}
-        onDecline={() => declineInvite(item)}
+        onDecline={() => setDeclining(item)}
         acceptLabel={`Accept invite to ${title}`}
         declineLabel="Decline invite"
       />
@@ -472,8 +530,8 @@ export default function NotificationsScreen() {
   }
 
   const now = Date.now();
-  const sections = alertSections(notifications, isActionable, now);
-  const canClear = notifications.some(n => !isActionable(n));
+  const sections = alertSections(visible, isActionable, now);
+  const canClear = visible.some(n => !isActionable(n));
   let index = 0;
 
   return (
@@ -492,7 +550,7 @@ export default function NotificationsScreen() {
             {canClear && (
               <TouchableOpacity
                 onPress={markAllRead}
-                hitSlop={12}
+                hitSlop={hitSlopFor(90, 18)}
                 accessibilityRole="button"
                 accessibilityLabel="Mark all notifications read"
               >
@@ -514,7 +572,7 @@ export default function NotificationsScreen() {
               </View>
               <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>You’re all caught up</Text>
               <Text style={styles.emptySubtext} maxFontSizeMultiplier={1.3}>
-                Invites, unlocks and reactions will show up here.
+                Invites, opened capsules and reactions show up here.
               </Text>
             </View>
           ) : (
@@ -551,6 +609,17 @@ export default function NotificationsScreen() {
           <Text style={styles.navTitle} maxFontSizeMultiplier={1.3}>Alerts</Text>
         </Animated.View>
       </View>
+      <ConfirmModal
+        visible={!!declining}
+        title={declining?.type === 'friend_request' ? 'Decline this request?' : 'Decline this invite?'}
+        message={declining?.type === 'friend_request'
+          ? `${declining.actor?.display_name ?? 'They'} won’t be told.`
+          : `You’ll need a new invite to join ${declining?.capsules?.title ?? 'this capsule'}.`}
+        confirmLabel="Decline"
+        destructive
+        onConfirm={confirmDecline}
+        onCancel={() => setDeclining(null)}
+      />
     </TabSafeArea>
   );
 }

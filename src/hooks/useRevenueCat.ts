@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import { configurePurchases, identifyUser, resetUser } from '../lib/purchases';
 
 /**
@@ -7,27 +8,31 @@ import { configurePurchases, identifyUser, resetUser } from '../lib/purchases';
  * usePushNotifications(session?.user.id) — call once from RootNavigator.
  *
  * - configure on mount (idempotent)
- * - logIn when a user id appears / changes
- * - logOut when the user signs out (guarded so we never logOut an anonymous
- *   user, which the SDK treats as an error)
+ * - logIn when a user id appears / changes, and again on foreground (a no-op
+ *   once it has succeeded)
+ * - logOut when the user signs out
  */
 export function useRevenueCat(userId?: string) {
-  const identifiedRef = useRef<string | null>(null);
+  const signedInRef = useRef<string | null>(null);
 
   useEffect(() => {
     configurePurchases();
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    if (userId && identifiedRef.current !== userId) {
-      identifyUser(userId).then((ok) => {
-        if (!cancelled && ok) identifiedRef.current = userId;
-      });
-    } else if (!userId && identifiedRef.current) {
-      identifiedRef.current = null;
-      resetUser();
+    if (!userId) {
+      // Even if logIn failed here: a tap on Upgrade may have recovered it since.
+      if (signedInRef.current) {
+        signedInRef.current = null;
+        resetUser();
+      }
+      return;
     }
-    return () => { cancelled = true; };
+    signedInRef.current = userId;
+    identifyUser(userId);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') identifyUser(userId);
+    });
+    return () => sub.remove();
   }, [userId]);
 }

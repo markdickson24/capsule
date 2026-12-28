@@ -89,6 +89,9 @@ export default function ColorPicker({ value, onChange, originalValue, onDragStar
     if (hsv) { setHue(hsv[0]); setSat(hsv[1]); setVal(hsv[2]); }
   }
 
+  const adjust = [{ name: 'increment' }, { name: 'decrement' }];
+  const direction = (action: string) => (action === 'increment' ? 1 : action === 'decrement' ? -1 : 0);
+
   const thumbLeft = sat * svSize.w;
   const thumbTop = (1 - val) * svSize.h;
   const hueThumbLeft = (hue / 360) * hueSize.w;
@@ -108,6 +111,15 @@ export default function ColorPicker({ value, onChange, originalValue, onDragStar
 
       <View
         style={styles.svPanel}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="Shade"
+        accessibilityValue={{ text: `Saturation ${Math.round(sat * 100)}%, brightness ${Math.round(val * 100)}%` }}
+        accessibilityActions={adjust}
+        onAccessibilityAction={e => {
+          const step = direction(e.nativeEvent.actionName) * 0.05;
+          setVal(v => Math.max(0, Math.min(1, v + step)));
+        }}
         onLayout={e => setSvSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
@@ -139,6 +151,15 @@ export default function ColorPicker({ value, onChange, originalValue, onDragStar
 
       <View
         style={styles.hueSlider}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="Hue"
+        accessibilityValue={{ text: `${Math.round(hue) % 360} degrees` }}
+        accessibilityActions={adjust}
+        onAccessibilityAction={e => {
+          const step = direction(e.nativeEvent.actionName) * 10;
+          setHue(h => (h + step + 360) % 360);
+        }}
         onLayout={e => setHueSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
@@ -167,6 +188,7 @@ export default function ColorPicker({ value, onChange, originalValue, onDragStar
         <Text style={styles.hexLabel}>HEX</Text>
         <TextInput
           style={styles.hexInput}
+          accessibilityLabel="Color code"
           value={hexInput}
           onChangeText={handleHexInput}
           autoCapitalize="characters"

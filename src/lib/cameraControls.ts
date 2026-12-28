@@ -36,8 +36,9 @@ export function cameraTarget(
   // Without a list there's nothing to check the choice against, and an opened
   // capsule is never in it.
   if (load !== 'ready' || (opened && remembered)) return remembered;
-  if (capsules.some(c => c.id === remembered)) return remembered;
-  return capsules.length === 1 ? capsules[0].id : undefined;
+  const usable = capsules.filter(c => !c.refusal);
+  if (usable.some(c => c.id === remembered)) return remembered;
+  return usable.length === 1 ? usable[0].id : undefined;
 }
 
 export function cameraPill(

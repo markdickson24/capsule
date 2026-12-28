@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Platform,
+  Linking, Platform,
   View, Text, StyleSheet, PanResponder,
   TouchableOpacity, Animated, Dimensions, StyleProp, ViewStyle, useWindowDimensions,
 } from 'react-native';
@@ -11,7 +11,6 @@ import { useIsFocused, useNavigation, useRoute, RouteProp } from '@react-navigat
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList, AppTabParamList } from '../../types/navigation';
 import { useTheme } from '../../context/ThemeContext';
 import InfoTooltip from '../../components/InfoTooltip';
@@ -20,13 +19,17 @@ import LockTrack from '../../components/camera/LockTrack';
 import RecordShutter from '../../components/camera/RecordShutter';
 import ZoomStops from '../../components/camera/ZoomStops';
 import { Dual, Flash, FlashOff, Flip, Split } from '../../components/camera/CameraIcons';
-import { Close, ImageIcon } from '../../components/capsule/CapsuleIcons';
+import { Camera, Close, ImageIcon } from '../../components/capsule/CapsuleIcons';
 import CapsulePickerSheet from '../../components/preview/CapsulePickerSheet';
 import DestinationPill from '../../components/preview/DestinationPill';
 import { useDestinations } from '../../hooks/useDestinations';
 import { useEntitlements } from '../../hooks/useEntitlements';
 import { cameraPill, cameraTarget, clampZoom, recordLimit } from '../../lib/cameraControls';
 import { pickMedia } from '../../lib/pickMedia';
+import { reportError } from '../../lib/sentry';
+import { toast } from '../../lib/toast';
+import MainButton from '../../components/MainButton';
+import { hitSlopFor, MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { sessionStore } from '../../lib/sessionStore';
 import { stitchVideos } from '../../../modules/expo-video-stitcher';
 import {
@@ -71,6 +74,18 @@ function getPinchDistance(touches: ArrayLike<{ pageX: number; pageY: number }>) 
   const dx = t[0].pageX - t[1].pageX;
   const dy = t[0].pageY - t[1].pageY;
   return Math.sqrt(dx * dx + dy * dy);
+}
+
+function warnNoMic(canAskAgain: boolean) {
+  toast.error(
+    'Capsule needs the microphone to record video.',
+    canAskAgain === false ? { label: 'Settings', onPress: () => Linking.openSettings() } : undefined,
+  );
+}
+
+function photoFailed(err: unknown) {
+  reportError(err, { where: 'Camera.takePhoto' });
+  toast.error('Couldn’t take the photo. Try again.');
 }
 
 /** A control that keeps its space while hidden, so nothing around it moves. */
@@ -168,6 +183,8 @@ export default function CameraScreen() {
   // capture (retiring the idle hint) and navigates. Replaces all direct
   // navigation.navigate('Preview', …) calls in the capture paths.
   function goToPreview(params: any) {
+    // A capture can finish after the user has left the camera: don't pull them back.
+    if (!focusedRef.current) return;
     setCaptureCount(c => {
       const next = c + 1;
       AsyncStorage.setItem(CAMERA_CAPTURES_KEY, String(next)).catch(() => {});
@@ -175,6 +192,9 @@ export default function CameraScreen() {
     });
     navigation.navigate('Preview', { ...params, targetCapsuleId: targetRef.current });
   }
+
+  const focusedRef = useRef(isFocused);
+  focusedRef.current = isFocused;
 
   // The single-camera CameraView only knows front/back; Dual swaps in DualCameraView.
   const facing: 'front' | 'back' = cameraMode === 'front' ? 'front' : 'back';
@@ -274,15 +294,19 @@ export default function CameraScreen() {
     triggerCaptureFlash();
     haptics.medium();
     setCapturing(true);
+    const takenAt = new Date().toISOString();
+    setDualError(null);
     try {
       const photo = await cameraRef.current.takePictureAsync({ quality: 0.88, skipProcessing: false });
-      if (!photo?.uri) return;
+      if (!photo?.uri) throw new Error('no photo uri');
       // Go straight to Preview with the raw capture — no resize/spinner here, so
       // it feels instant. The background upload queue resizes to 1920px at upload
       // time (uploadQueue.prepareForUpload → resizeForUpload), so nothing is
       // skipped, just deferred to where there's already progress UI.
-      goToPreview({ uri: photo.uri, mediaType: 'photo' });
-    } catch {} finally {
+      goToPreview({ uri: photo.uri, mediaType: 'photo', takenAt });
+    } catch (err) {
+      if (focusedRef.current) photoFailed(err);
+    } finally {
       setCapturing(false);
     }
   }
@@ -293,13 +317,19 @@ export default function CameraScreen() {
     triggerCaptureFlash();
     haptics.medium();
     setCapturing(true);
+    const takenAt = new Date().toISOString();
+    setDualError(null);
     try {
       const res = await dualRef.current.capturePhoto();
       // Raw composite(s) straight to Preview — resize is deferred to the upload
       // queue (which resizes altUri too), so dual capture feels instant as well.
-      goToPreview({ uri: res.uri, mediaType: 'photo', altUri: res.altUri });
+      goToPreview({ uri: res.uri, mediaType: 'photo', altUri: res.altUri, takenAt });
     } catch (e: any) {
-      setDualError(e?.message ?? 'Dual capture failed. Try again.');
+      // ERR_VIEW_GONE: the Dual view was closed during the shot.
+      if (e?.code !== 'ERR_VIEW_GONE') {
+        setDualError("Couldn't take the photo. Try again.");
+        reportError(e, { where: 'Camera.dualPhoto' });
+      }
     } finally {
       setCapturing(false);
     }
@@ -308,9 +338,10 @@ export default function CameraScreen() {
   async function startRecording() {
     if (!cameraRef.current || isRecordingRef.current) return;
     abortedByBlurRef.current = false;
+    setDualError(null);
     if (!micPermission?.granted) {
       const result = await requestMicPermission();
-      if (!result.granted) return;
+      if (!result.granted) { warnNoMic(result.canAskAgain); return; }
       // The permission prompt can take several seconds to resolve — the user
       // may have already released the shutter while it was up. Don't arm a
       // recording that no gesture is left to stop.
@@ -337,6 +368,10 @@ export default function CameraScreen() {
 
     // Segment loop: keeps recording across camera flips until the user stops or
     // the app-max total cap (MAX_RECORD_SECONDS) is reached.
+    // When each clip started, in step with segmentsRef: a joined video takes the
+    // first, and unjoined clips keep their own so they stay in order.
+    const startedAt: string[] = [];
+    let failure: unknown;
     while (isRecordingRef.current) {
       // Budget against footage actually captured, not wall-clock elapsed, so
       // flip gaps don't eat the cap.
@@ -346,10 +381,13 @@ export default function CameraScreen() {
         const segmentStart = Date.now();
         const video = await cameraRef.current!.recordAsync({ maxDuration: remaining });
         recordedMsRef.current += Date.now() - segmentStart;
-        if (video?.uri) segmentsRef.current.push(video.uri);
-      } catch {
+        if (video?.uri) {
+          segmentsRef.current.push(video.uri);
+          startedAt.push(new Date(segmentStart).toISOString());
+        }
+      } catch (err) {
         // A flip right after a clip starts can leave it empty; carry on to the next.
-        if (!pendingFlipRef.current) break;
+        if (!pendingFlipRef.current) { failure = err; break; }
       }
 
       if (!pendingFlipRef.current || stopRequestedRef.current) break;
@@ -361,6 +399,11 @@ export default function CameraScreen() {
     }
 
     const segments = segmentsRef.current;
+    // Leaving the tab aborts on purpose; with a saved clip there is still something to show.
+    if (failure && !abortedByBlurRef.current) {
+      reportError(failure, { where: 'Camera.record' });
+      if (segments.length === 0) toast.error('Couldn’t record the video. Try again.');
+    }
     // If the tab lost focus while recordAsync() was still awaiting, the blur
     // effect below already force-stopped and cleaned up this recording — don't
     // navigate the user into Preview for a recording they've already left.
@@ -369,7 +412,7 @@ export default function CameraScreen() {
         // recordedMsRef, not the wall-clock timer: with a flip the timer counts
         // the dead lens-switch time too, so it overstates the file's real
         // length — which then feeds Preview's tier video-length gate.
-        goToPreview({ uri: segments[0], mediaType: 'video', facing: facingRef.current, durationMs: recordedMsRef.current });
+        goToPreview({ uri: segments[0], mediaType: 'video', facing: facingRef.current, durationMs: recordedMsRef.current, takenAt: startedAt[0] });
       } else {
         let stitchedUri: string | null = null;
         try {
@@ -378,14 +421,14 @@ export default function CameraScreen() {
         } catch { /* native module not yet built, or stitching failed */ }
 
         if (stitchedUri) {
-          goToPreview({ uri: stitchedUri, mediaType: 'video', facing: facingRef.current, durationMs: recordedMsRef.current });
+          goToPreview({ uri: stitchedUri, mediaType: 'video', facing: facingRef.current, durationMs: recordedMsRef.current, takenAt: startedAt[0] });
         } else {
           // Fallback: show all clips as a multi-item Preview so no segment is lost.
           // Per-segment duration is unknown here (recordSecondsRef is the TOTAL
           // recording length, not any one segment's) — omit durationMs so the
           // length gate fails open instead of misjudging a short segment as full-length.
           goToPreview({
-            media: segments.map(uri => ({ uri, mediaType: 'video' as const })),
+            media: segments.map((uri, i) => ({ uri, mediaType: 'video' as const, takenAt: startedAt[i] })),
             source: 'camera',
           });
         }
@@ -425,9 +468,10 @@ export default function CameraScreen() {
   async function startDualRecording() {
     if (!dualRef.current || isRecordingRef.current) return;
     abortedByBlurRef.current = false;
+    setDualError(null);
     if (!micPermission?.granted) {
       const result = await requestMicPermission();
-      if (!result.granted) return;
+      if (!result.granted) { warnNoMic(result.canAskAgain); return; }
       // Same race as startRecording: bail out if the finger already lifted
       // while the permission prompt was up.
       if (!pressActiveRef.current) { cleanupRecording(); return; }
@@ -444,16 +488,18 @@ export default function CameraScreen() {
       });
     }, 1000);
     maxDurationTimer.current = setTimeout(stopDualRecording, MAX_RECORD_SECONDS * 1000);
+    const takenAt = new Date().toISOString();
     try {
       const video = await dualRef.current.recordAsync({ maxDuration: MAX_RECORD_SECONDS });
       // If the tab lost focus while recordAsync() was still awaiting, the blur
       // effect below already force-stopped and cleaned up this recording —
       // don't navigate the user into Preview for a recording they've already left.
       if (video?.uri && !abortedByBlurRef.current) {
-        goToPreview({ uri: video.uri, mediaType: 'video', durationMs: recordSecondsRef.current * 1000 });
+        goToPreview({ uri: video.uri, mediaType: 'video', durationMs: recordSecondsRef.current * 1000, takenAt });
       }
     } catch (e: any) {
-      setDualError(e?.message ?? 'Recording failed. Try again.');
+      setDualError("Couldn't record the video. Try again.");
+      reportError(e, { where: 'Camera.dualRecord' });
     }
     cleanupRecording();
   }
@@ -585,7 +631,9 @@ export default function CameraScreen() {
       if (!wasPinching && Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
         const now = Date.now();
         if (now - lastTapRef.current < DOUBLE_TAP_MS) {
-          if (isDualRef.current) {
+          if (isDualRef.current && isRecordingRef.current) {
+            // The layout is fixed once a Dual recording has started.
+          } else if (isDualRef.current) {
             // In dual, double-tap flips the view format (split <-> picture-in-picture).
             setDualLayout(l => (l === 'sideBySide' ? 'pip' : 'sideBySide'));
           } else if (isRecordingRef.current) {
@@ -681,12 +729,15 @@ export default function CameraScreen() {
     return (
       <View style={styles.permContainer}>
         <View style={[styles.permClose, { top: insets.top + 12 }]}>{closeButton}</View>
-        <Ionicons name="camera-outline" size={52} color={accentColor} />
-        <Text style={styles.permTitle}>Camera access needed</Text>
-        <Text style={styles.permSubtext}>Allow Capsule to use your camera</Text>
-        <TouchableOpacity style={[styles.permBtn, { backgroundColor: accentColor }]} onPress={requestCameraPermission}>
-          <Text style={[styles.permBtnText, { color: onAccentColor }]}>Grant Access</Text>
-        </TouchableOpacity>
+        <Camera size={52} color="#888888" />
+        <Text style={styles.permTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Camera access needed</Text>
+        <Text style={styles.permSubtext} maxFontSizeMultiplier={MAX_FONT_SCALE}>Allow camera access to take photos and videos.</Text>
+        {/* iOS asks once; after that only Settings can grant it. */}
+        <MainButton
+          label={cameraPermission.canAskAgain === false ? 'Open Settings' : 'Allow camera'}
+          onPress={cameraPermission.canAskAgain === false ? () => Linking.openSettings() : requestCameraPermission}
+          style={styles.permBtn}
+        />
       </View>
     );
   }
@@ -739,7 +790,8 @@ export default function CameraScreen() {
             mirrorFront
             onInitError={(e) => {
               // Hardware/permission failure — fall back to the single back camera.
-              setDualError(e.nativeEvent.message);
+              toast.error("The two-camera mode didn't start. Using the back camera.");
+              reportError(new Error(e.nativeEvent.message), { where: 'Camera.dualInit' });
               changeCamera('back');
             }}
           />
@@ -788,8 +840,8 @@ export default function CameraScreen() {
         {isDualCameraSupported && (
           <Slot hidden={isRecording} style={styles.dualRow}>
             <InfoTooltip
-              title="Dual Camera"
-              body={"Captures front and back cameras at the same time — like BeReal or Snapchat's dual-lens mode.\n\nSide-by-side shows both feeds next to each other. PiP (picture-in-picture) puts the front camera in a small bubble over the back camera.\n\nIn PiP mode, tap the swap icon in preview to flip which camera is the main view."}
+              title="Dual camera"
+              body="Uses the front and back cameras at the same time. Double-tap the screen to switch between split and a small picture in the corner."
               size={16}
               color="rgba(255,255,255,0.5)"
             />
@@ -800,7 +852,7 @@ export default function CameraScreen() {
         )}
 
         <View style={styles.bottom} pointerEvents="box-none">
-          {dualError && <Text style={styles.dualError}>{dualError}</Text>}
+          {dualError && <Text style={styles.dualError} maxFontSizeMultiplier={MAX_FONT_SCALE}>{dualError}</Text>}
 
           {isDual ? (
             /* Live layout switcher — disabled during recording */
@@ -816,6 +868,7 @@ export default function CameraScreen() {
                     key={value}
                     style={[styles.layoutOption, active && { backgroundColor: accentColor }]}
                     activeOpacity={0.85}
+                    hitSlop={hitSlopFor(44, 36)}
                     disabled={isRecording}
                     onPress={() => setDualLayout(value)}
                     accessibilityRole="button"
@@ -837,7 +890,7 @@ export default function CameraScreen() {
               {...shutterResponder.panHandlers}
               accessible
               accessibilityRole="button"
-              accessibilityLabel={locked ? 'Stop recording' : 'Shutter — tap for photo, hold for video'}
+              accessibilityLabel={locked ? 'Stop recording' : 'Shutter. Tap for photo, hold for video'}
             >
               <RecordShutter
                 state={!isRecording ? 'idle' : locked ? 'locked' : 'recording'}
@@ -890,10 +943,10 @@ export default function CameraScreen() {
           onPress={dismissCoach}
         >
           <View style={styles.coachCard}>
-            <Text style={styles.coachLine}>Tap for photo</Text>
-            <Text style={styles.coachLine}>Hold for video</Text>
-            <Text style={styles.coachLine}>Slide right to lock</Text>
-            <Text style={styles.coachDismiss}>Tap anywhere to start</Text>
+            <Text style={styles.coachLine} maxFontSizeMultiplier={MAX_FONT_SCALE}>Tap for photo</Text>
+            <Text style={styles.coachLine} maxFontSizeMultiplier={MAX_FONT_SCALE}>Hold for video</Text>
+            <Text style={styles.coachLine} maxFontSizeMultiplier={MAX_FONT_SCALE}>Slide right to lock</Text>
+            <Text style={styles.coachDismiss} maxFontSizeMultiplier={MAX_FONT_SCALE}>Tap anywhere to start</Text>
           </View>
         </TouchableOpacity>
       )}
@@ -932,11 +985,7 @@ const styles = StyleSheet.create({
   permClose: { position: 'absolute', left: 16 },
   permTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
   permSubtext: { fontSize: 15, color: '#888888', textAlign: 'center' },
-  permBtn: {
-    marginTop: 8, backgroundColor: '#FF6B35', borderRadius: 14,
-    paddingHorizontal: 32, paddingVertical: 14,
-  },
-  permBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  permBtn: { marginTop: 8, alignSelf: 'stretch' },
   hidden: { opacity: 0 },
   topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: 150 },
   bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 280 },

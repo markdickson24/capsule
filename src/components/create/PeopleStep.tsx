@@ -1,18 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, Platform, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
-import { Image } from 'expo-image';
+import { Animated, Keyboard, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PLACEHOLDER_COLOR, useTheme } from '../../context/ThemeContext';
-import { transformAvatarUrl } from '../../lib/avatarUrl';
 import { blockStore } from '../../lib/blocks';
 import { listFriends, type FriendProfile } from '../../lib/friends';
 import { haptics } from '../../lib/haptics';
 import { reduceMotion, springTo, useReorderSlide } from '../../lib/motion';
 import { reportError } from '../../lib/sentry';
-import { colorFor } from '../home/AvatarStack';
+import { dayText } from '../../lib/dateText';
 import { icon } from '../home/HomeIcons';
 import { Late } from '../Enter';
 import LoadingBrand from '../LoadingBrand';
 import PressableScale from '../PressableScale';
+import PersonAvatar from '../profile/PersonAvatar';
 import { Search } from './CreateIcons';
 import type { CreateDraft, PatchDraft } from './types';
 
@@ -25,23 +24,7 @@ const BOTTOM_ROOM = 130;
 const CHIP = 52;
 const CHIP_GAP = 14;
 
-/** A person as the create frames draw them: photo, or two initials on their colour. */
-export function Face({ id, name, avatarUrl, size, fontSize, color, style }: {
-  id: string; name: string; avatarUrl: string | null; size: number; fontSize: number;
-  color?: string; style?: StyleProp<ViewStyle>;
-}) {
-  const uri = transformAvatarUrl(avatarUrl, size);
-  // Array.from keeps a leading emoji's surrogate pair together.
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(w => Array.from(w)[0] ?? '').join('').toUpperCase() || '?';
-  return (
-    <View style={[styles.face, { width: size, height: size, borderRadius: size / 2, backgroundColor: color ?? colorFor(id) }, style]}>
-      <Text style={[styles.initials, { fontSize }]} allowFontScaling={false}>{initials}</Text>
-      {uri ? <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="disk" /> : null}
-    </View>
-  );
-}
-
-const day = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const day = (d: Date) => dayText(d, Date.now());
 
 function subtitle(d: CreateDraft): string {
   const from = d.startAt && d.startAt.getTime() > Date.now() ? ` from ${day(d.startAt)}` : '';
@@ -70,7 +53,7 @@ function Chip({ person, index, pop, onRemove }: {
         accessibilityLabel={`Remove ${person.display_name}`}
       >
         <View>
-          <Face id={person.id} name={person.display_name} avatarUrl={person.avatar_url} size={CHIP} fontSize={19} />
+          <PersonAvatar id={person.id} name={person.display_name} url={person.avatar_url} size={CHIP} fontSize={19} />
           <View style={styles.remove}><Cross size={11} /></View>
         </View>
         <Text style={styles.chipName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
@@ -103,7 +86,7 @@ function FriendRow({ friend, selected, onToggle }: {
       accessibilityState={{ checked: selected }}
       accessibilityLabel={friend.display_name}
     >
-      <Face id={friend.id} name={friend.display_name} avatarUrl={friend.avatar_url} size={44} fontSize={16} />
+      <PersonAvatar id={friend.id} name={friend.display_name} url={friend.avatar_url} size={44} fontSize={16} />
       <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{friend.display_name}</Text>
       <Animated.View
         style={[styles.check, selected ? { backgroundColor: accentColor } : styles.unchecked, { transform: [{ scale }] }]}
@@ -296,8 +279,6 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 36, top: -2, width: 20, height: 20, borderRadius: 10,
     backgroundColor: '#3A3A3A', borderWidth: 2, borderColor: '#0A0A0A', alignItems: 'center', justifyContent: 'center',
   },
-  face: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  initials: { color: '#FFFFFF', fontWeight: '700' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   name: { flex: 1, fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   check: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },

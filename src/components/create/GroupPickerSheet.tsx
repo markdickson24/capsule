@@ -70,7 +70,7 @@ export default function GroupPickerSheet({ visible, onClose, onPick }: {
         keyExtractor={g => g.id}
         ItemSeparatorComponent={SheetDivider}
         renderItem={({ item }) => {
-          const members = `${item.members} ${item.members === 1 ? 'member' : 'members'}`;
+          const members = `${item.members} ${item.members === 1 ? 'person' : 'people'}`;
           return (
             <SheetRow
               Icon={Users}

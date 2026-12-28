@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NavigationAction, usePreventRemove } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import PressableScale from '../../components/PressableScale';
 import RetryPrompt from '../../components/RetryPrompt';
@@ -8,11 +9,14 @@ import SkeletonBox from '../../components/Skeleton';
 import { ChevronLeft, ChevronRight, Users } from '../../components/capsule/CapsuleIcons';
 import CreateButton from '../../components/create/CreateButton';
 import { Calendar, Sliders } from '../../components/create/CreateIcons';
+import DateSheet from '../../components/create/DateSheet';
 import ModeTabs from '../../components/create/ModeTabs';
 import type { FieldErrors } from '../../components/create/types';
 import EditCard, { CARD_HEIGHT } from '../../components/edit/EditCard';
-import EditDateSheet from '../../components/edit/EditDateSheet';
-import EditOptionsSheet from '../../components/edit/EditOptionsSheet';
+import OptionsSheet from '../../components/create/OptionsSheet';
+import UploadDateSheet from '../../components/create/UploadDateSheet';
+import { useAfterClose } from '../../components/capsule/SheetAfterClose';
+import ConfirmModal from '../../components/ConfirmModal';
 import FormTopBar from '../../components/group/FormTopBar';
 import { useTheme } from '../../context/ThemeContext';
 import { useCapsuleCovers } from '../../hooks/useCapsuleCovers';
@@ -21,7 +25,7 @@ import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import { cache } from '../../lib/cache';
 import { validateDraft } from '../../lib/createFlow';
 import {
-  EditForm, EditRow, editOpensLine, editOptionsSummary, isEdited, toDraft, toForm, toUpdate,
+  EditForm, EditRow, editOpensLine, editOptionsSummary, isEdited, movesFor, toDraft, toForm, toUpdate, unlockChanged,
 } from '../../lib/editCapsule';
 import { sessionStore } from '../../lib/sessionStore';
 import { supabase } from '../../lib/supabase';
@@ -58,7 +62,14 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
   const [saving, setSaving] = useState(false);
   /** It unlocked while this screen was open, so nothing may change. */
   const [opened, setOpened] = useState(false);
-  const [sheet, setSheet] = useState<'date' | 'options' | null>(null);
+  const [sheet, setSheet] = useState<'date' | 'start' | 'close' | 'options' | null>(null);
+  /** The open date sheet came from More options, which returns once it's gone. */
+  const fromOptions = useRef(false);
+  const reopen = useAfterClose(() => setSheet(null));
+  const [saved, setSaved] = useState(false);
+  // The navigation the user attempted while there were unsaved changes.
+  const [leaveAction, setLeaveAction] = useState<NavigationAction | null>(null);
+  const savingRef = useRef(false);
   const attempt = useRef(0);
 
   const load = useCallback(async () => {
@@ -102,6 +113,19 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
     ? [{ id: capsuleId, owner_id: loaded.ownerId, cover_key: loaded.coverKey, status: 'active' }]
     : null);
 
+  const dirty = !!form && !!loaded && isEdited(form, loaded.form);
+
+  // As on Edit profile: covers the back chevron, swipe back and hardware back.
+  // An opened capsule can't be saved, so there is nothing to ask about.
+  usePreventRemove(!saved && !opened && (dirty || saving), ({ data }) => {
+    if (!savingRef.current) setLeaveAction(data.action);
+  });
+
+  // Declared after usePreventRemove so the guard is already off when this runs.
+  useEffect(() => {
+    if (saved) navigation.goBack();
+  }, [saved, navigation]);
+
   const bar = (
     <FormTopBar
       title="Edit capsule"
@@ -139,15 +163,17 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
   const together = form.unlockMode === 'proximity';
   const opens = editOpensLine(form, now);
   const optionsError = errors.startAt ?? errors.closeAt ?? errors.votingHours;
-  const dirty = isEdited(form, loaded.form);
 
   async function handleSave() {
-    if (!form) return;
+    if (!form || !loaded || savingRef.current) return;
     Keyboard.dismiss();
-    const invalid = validateDraft(toDraft(form, new Date()), new Date());
+    const invalid = validateDraft(toDraft(form, new Date()), new Date(), {
+      unlockChanged: unlockChanged(form, loaded.form),
+    });
     setErrors(invalid ?? {});
     if (invalid) return;
 
+    savingRef.current = true;
     setSaving(true);
     // Only while still locked: it may have opened since this screen loaded.
     const { error, count } = await supabase
@@ -155,15 +181,24 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
       .update(toUpdate(form), { count: 'exact' })
       .eq('id', capsuleId)
       .eq('status', 'active');
-    setSaving(false);
-
-    if (error) { toast.error('Failed to save changes. Please try again.'); return; }
-    cache.invalidate('capsules');
-    if (count === 0) { setOpened(true); return; }
-    navigation.goBack();
+    if (!error) cache.invalidate('capsules');
+    if (error || count === 0) {
+      savingRef.current = false;
+      setSaving(false);
+      if (error) toast.error("Couldn't save. Try again.");
+      else setOpened(true);
+      return;
+    }
+    setSaved(true);
   }
 
   const open = (next: 'date' | 'options') => () => { Keyboard.dismiss(); setSheet(next); };
+  const closeDateSheet = () => {
+    if (!fromOptions.current) { setSheet(null); return; }
+    fromOptions.current = false;
+    reopen.closeThen(() => setSheet('options'));
+  };
+  const draft = toDraft(form, now, loaded.surprise);
 
   const dateRow = (
     <>
@@ -242,23 +277,52 @@ export default function EditCapsuleScreen({ route, navigation }: Props) {
         <CreateButton label="Save changes" onPress={handleSave} loading={saving} disabled={!dirty || opened} />
       </View>
 
-      <EditDateSheet
+      <DateSheet
         visible={sheet === 'date'}
-        onClose={() => setSheet(null)}
-        value={form}
+        onClose={closeDateSheet}
+        onClosed={reopen.flush}
+        draft={draft}
         saved={loaded.form}
-        people={loaded.people}
-        onDone={next => { patch(next); setSheet(null); }}
+        note={movesFor(loaded.people)}
+        onDone={({ unlockMode, unlockAt }) => { patch({ unlockMode, unlockAt }); closeDateSheet(); }}
       />
-      <EditOptionsSheet
+      {(['start', 'close'] as const).map(kind => (
+        <UploadDateSheet
+          key={kind}
+          kind={kind}
+          visible={sheet === kind}
+          onClose={closeDateSheet}
+          onClosed={reopen.flush}
+          draft={draft}
+          onDone={date => {
+            patch(kind === 'start' ? { startAt: date } : { closeAt: date });
+            closeDateSheet();
+          }}
+        />
+      ))}
+      <OptionsSheet
         visible={sheet === 'options'}
         onClose={() => setSheet(null)}
-        form={form}
+        draft={draft}
         patch={patch}
         errors={errors}
         liveSupported={liveSupported}
-        surprise={loaded.surprise}
-        onOpenDate={() => setSheet('date')}
+        created
+        onOpenDate={which => { fromOptions.current = true; setSheet(which); }}
+      />
+      <ConfirmModal
+        visible={!!leaveAction}
+        title="Discard changes?"
+        message="Your changes haven't been saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        destructive
+        onCancel={() => setLeaveAction(null)}
+        onConfirm={() => {
+          const action = leaveAction;
+          setLeaveAction(null);
+          if (action) navigation.dispatch(action);
+        }}
       />
     </View>
   );

@@ -108,6 +108,9 @@ export function useWidgetSync(userId: string | null | undefined): void {
     let debounce: ReturnType<typeof setTimeout> | undefined;
 
     async function run() {
+      // iOS would suspend the pass and its timeout would fire on resume; the
+      // 'active' listener asks again. Not 'inactive' or an unknown launch state.
+      if (AppState.currentState === 'background') return;
       // Passes don't overlap: a request during one runs a single pass after it.
       if (running) { again = true; return; }
       running = true;

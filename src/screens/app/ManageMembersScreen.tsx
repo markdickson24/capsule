@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { toast } from '../../lib/toast';
 import { cache } from '../../lib/cache';
 import {
@@ -8,17 +8,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
-import ScriptTitle from '../../components/brand/ScriptTitle';
 import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
-import { Ionicons } from '@expo/vector-icons';
 import { AppStackParamList } from '../../types/navigation';
-import { Avatar } from './ProfileScreen';
-import { useTheme } from '../../context/ThemeContext';
+import PersonAvatar from '../../components/profile/PersonAvatar';
+import ScreenHeader from '../../components/ScreenHeader';
+import { SheetDivider } from '../../components/capsule/SheetRow';
 import { SkeletonMemberRow } from '../../components/Skeleton';
 import RetryPrompt from '../../components/RetryPrompt';
 import { useLoadingTimeout } from '../../hooks/useLoadingTimeout';
 import ConfirmModal from '../../components/ConfirmModal';
+import { reportError } from '../../lib/sentry';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../../lib/uiTokens';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'ManageMembers'>;
 
@@ -36,11 +37,15 @@ const roleLabel: Record<string, string> = {
 };
 
 export default function ManageMembersScreen({ route, navigation }: Props) {
-  const { accentColor } = useTheme();
   const { capsuleId } = route.params;
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [currentUserId, setCurrentUserId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  // True once the list has loaded: later failures and refocuses keep the rows.
+  const loaded = useRef(false);
+  // Outlives pendingRemoval, so the sheet keeps its title while it closes.
+  const removalName = useRef('');
   const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; displayName: string } | null>(null);
   const { timedOut, reset: resetTimeout } = useLoadingTimeout(loading);
 
@@ -49,21 +54,39 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
     if (!session) { navigation.goBack(); return; }
     setCurrentUserId(session.user.id);
 
-    const { data } = await supabase
-      .from('capsule_members')
-      .select('user_id, role, joined_at, users(display_name, avatar_url)')
-      .eq('capsule_id', capsuleId)
-      .order('joined_at', { ascending: true });
+    try {
+      const { data, error } = await supabase
+        .from('capsule_members')
+        .select('user_id, role, joined_at, users(display_name, avatar_url)')
+        .eq('capsule_id', capsuleId)
+        .order('joined_at', { ascending: true });
+      if (error) throw error;
 
-    setMembers((data ?? []) as MemberRow[]);
+      loaded.current = true;
+      setFailed(false);
+      setMembers((data ?? []) as MemberRow[]);
+    } catch (error) {
+      reportError(error, { where: 'ManageMembers.fetchMembers', extra: { capsuleId } });
+      if (loaded.current) toast.error("Couldn't refresh. Try again.");
+      else setFailed(true);
+    }
+  }
+
+  function load() {
+    if (!loaded.current) {
+      setLoading(true);
+      setFailed(false);
+      resetTimeout();
+    }
+    fetchMembers().finally(() => setLoading(false));
   }
 
   useFocusEffect(useCallback(() => {
-    setLoading(true);
-    fetchMembers().finally(() => setLoading(false));
+    load();
   }, [capsuleId]));
 
   function requestRemove(userId: string, displayName: string) {
+    removalName.current = displayName;
     setPendingRemoval({ userId, displayName });
   }
 
@@ -86,6 +109,7 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
       .eq('user_id', userId)
       .then(({ error }) => {
         if (error) {
+          reportError(error, { where: 'ManageMembers.confirmRemove', extra: { capsuleId } });
           if (removedMember) {
             setMembers(prev =>
               prev.some(m => m.user_id === userId)
@@ -95,7 +119,7 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
                   )
             );
           }
-          toast.error(`Couldn't remove ${displayName} — try again.`);
+          toast.error(`Couldn't remove ${displayName}. Try again.`);
         } else {
           // A still-mounted CapsuleDetailScreen has its own copy of this
           // member list cached under `capsule:${capsuleId}` — invalidate it
@@ -106,29 +130,26 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
       });
   }
 
-  if (loading) {
-    if (timedOut) {
-      return (
-        <SafeAreaView style={styles.container}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-            <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-          </TouchableOpacity>
-          <RetryPrompt onRetry={() => { resetTimeout(); fetchMembers().finally(() => setLoading(false)); }} />
-        </SafeAreaView>
-      );
-    }
+  const header = <ScreenHeader title="People" onBack={() => navigation.goBack()} />;
+
+  if (failed || (loading && timedOut)) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.backBtn}>
-          <View style={{ width: 60, height: 16, borderRadius: 6, backgroundColor: '#1A1A1A' }} />
-        </View>
-        <View style={{ width: 120, height: 28, borderRadius: 8, backgroundColor: '#1A1A1A', marginLeft: 24, marginTop: 8 }} />
-        <View style={{ width: 180, height: 14, borderRadius: 6, backgroundColor: '#1A1A1A', marginLeft: 24, marginTop: 8, marginBottom: 16 }} />
+        {header}
+        <RetryPrompt message={failed ? "Couldn't load the people here." : undefined} onRetry={load} />
+      </SafeAreaView>
+    );
+  }
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        {header}
         <View style={styles.list}>
           <SkeletonMemberRow />
-          <View style={styles.sep} />
+          <SheetDivider />
           <SkeletonMemberRow />
-          <View style={styles.sep} />
+          <SheetDivider />
           <SkeletonMemberRow />
         </View>
       </SafeAreaView>
@@ -137,12 +158,10 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-        <Text style={[styles.backText, { color: accentColor }]}>← Back</Text>
-      </TouchableOpacity>
-
-      <ScriptTitle text="Members" style={styles.title} />
-      <Text style={styles.subtitle}>{members.length} people in this capsule</Text>
+      {header}
+      <Text style={styles.subtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+        {members.length === 1 ? '1 person' : `${members.length} people`} in this capsule
+      </Text>
 
       <FlatList
         data={members}
@@ -151,54 +170,40 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
         renderItem={({ item }) => {
           const isOwner = item.role === 'owner';
           const isSelf = item.user_id === currentUserId;
-          const displayName = item.users?.display_name ?? 'Member';
+          const displayName = item.users?.display_name ?? 'Someone';
           const isPending = item.joined_at === null;
 
           return (
             <View style={styles.row}>
-              <Avatar url={item.users?.avatar_url ?? null} name={displayName} size={40} />
+              <View style={isPending && styles.dimmed}>
+                <PersonAvatar id={item.user_id} name={displayName} url={item.users?.avatar_url} size={44} fontSize={18} />
+              </View>
               <View style={styles.info}>
-                <Text style={styles.name}>{displayName}</Text>
-                <View style={styles.badges}>
-                  <View style={[styles.roleBadge, isOwner && [styles.roleBadgeOwner, { borderColor: `${accentColor}50` }]]}>
-                    <Text style={[styles.roleText, isOwner && [styles.roleTextOwner, { color: accentColor }]]}>
-                      {roleLabel[item.role] ?? item.role}
-                    </Text>
-                  </View>
-                  {isPending && (
-                    <View style={styles.pendingBadge}>
-                      <Text style={styles.pendingText}>Pending</Text>
-                    </View>
-                  )}
-                </View>
+                <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>{displayName}</Text>
+                <Text style={styles.sub} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+                  {isPending ? 'Invited' : roleLabel[item.role] ?? item.role}
+                </Text>
               </View>
               {!isOwner && !isSelf ? (
                 <TouchableOpacity
                   style={styles.removeBtn}
                   onPress={() => requestRemove(item.user_id, displayName)}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${displayName}`}
                 >
-                  <Ionicons name="person-remove-outline" size={20} color="#FF3B30" />
+                  <Text style={styles.removeText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Remove</Text>
                 </TouchableOpacity>
-              ) : (
-                <View style={styles.removeBtnPlaceholder} />
-              )}
+              ) : null}
             </View>
           );
         }}
-        ItemSeparatorComponent={() => <View style={styles.sep} />}
+        ItemSeparatorComponent={SheetDivider}
       />
 
       <ConfirmModal
         visible={pendingRemoval !== null}
-        title="Remove member?"
-        message={
-          pendingRemoval
-            ? `Remove ${pendingRemoval.displayName} from this capsule? They lose access immediately.`
-            : ''
-        }
+        title={`Remove ${removalName.current}?`}
+        message="They lose access to this capsule right away."
         confirmLabel="Remove"
         destructive
         onConfirm={confirmRemove}
@@ -210,33 +215,13 @@ export default function ManageMembersScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0A' },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
-  backText: { color: '#FF6B35', fontSize: 16, fontWeight: '600' },
-  title: { marginLeft: 24, marginTop: 8 },
-  subtitle: { fontSize: 14, color: '#888888', paddingHorizontal: 24, marginTop: 4, marginBottom: 16 },
-  list: { paddingHorizontal: 20, paddingBottom: 40 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12,
-  },
-  info: { flex: 1, gap: 4 },
-  name: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
-  badges: { flexDirection: 'row', gap: 6 },
-  roleBadge: {
-    backgroundColor: '#1A1A1A', borderRadius: 6,
-    paddingHorizontal: 8, paddingVertical: 3,
-    borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  roleBadgeOwner: { borderColor: '#FF6B3550' },
-  roleText: { fontSize: 11, color: '#888888', fontWeight: '600' },
-  roleTextOwner: { color: '#FF6B35' },
-  pendingBadge: {
-    backgroundColor: '#1A1A1A', borderRadius: 6,
-    paddingHorizontal: 8, paddingVertical: 3,
-    borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  pendingText: { fontSize: 11, color: '#888888', fontWeight: '600' },
-  removeBtn: { padding: 4 },
-  removeBtnPlaceholder: { width: 28 },
-  sep: { height: 1, backgroundColor: '#1A1A1A' },
+  subtitle: { fontSize: 14, color: TEXT_GREY, paddingHorizontal: 24, marginTop: 4, marginBottom: 8 },
+  list: { paddingHorizontal: 24, paddingBottom: 40 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  dimmed: { opacity: 0.45 },
+  info: { flex: 1, gap: 3 },
+  name: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  sub: { fontSize: 13, fontWeight: '500', color: TEXT_GREY },
+  removeBtn: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  removeText: { fontSize: 13, fontWeight: '600', color: TEXT_GREY },
 });

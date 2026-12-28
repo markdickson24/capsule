@@ -6,7 +6,7 @@
 //  - `unlock_reminder`: the unlock-capsules cron writes a row per lead-time
 //    tier (1 day / 1 hour / 10 minutes, see crons-and-notifications.md), and
 //    the rows carry no tier info. Rendered individually they read as three
-//    identical "X is unlocking soon" cards. A re-armed capsule (the App Store
+//    identical "X is opening soon" cards. A re-armed capsule (the App Store
 //    reviewer countdown) piles up even more across re-arms.
 //  - `unlock`: each unlock shows only once. Duplicate rows collapse, and the
 //    reminders sent no later than it are hidden, since "unlocks in an hour"
@@ -92,15 +92,15 @@ export function groupNotifications<T extends GroupableRow>(
  * mirrors the push body's formatRemaining in supabase/functions/unlock-capsules.
  */
 export function unlockReminderText(unlockAt: string | null | undefined, nowMs: number): string {
-  if (!unlockAt) return 'is unlocking soon';
+  if (!unlockAt) return 'is opening soon';
   const unlockMs = new Date(unlockAt).getTime();
-  if (Number.isNaN(unlockMs)) return 'is unlocking soon';
+  if (Number.isNaN(unlockMs)) return 'is opening soon';
   const min = Math.round((unlockMs - nowMs) / 60_000);
-  if (min <= 0) return 'has unlocked';
-  if (min >= 36 * 60) return `unlocks in ${Math.round(min / (24 * 60))} days`;
-  if (min >= 20 * 60) return 'unlocks tomorrow';
-  if (min >= 90) return `unlocks in about ${Math.round(min / 60)} hours`;
-  if (min >= 45) return 'unlocks in about an hour';
-  if (min >= 2) return `unlocks in ${min} minutes`;
-  return 'unlocks in moments';
+  if (min <= 0) return 'has opened';
+  if (min >= 36 * 60) return `opens in ${Math.round(min / (24 * 60))} days`;
+  if (min >= 20 * 60) return 'opens tomorrow';
+  if (min >= 90) return `opens in about ${Math.round(min / 60)} hours`;
+  if (min >= 45) return 'opens in about an hour';
+  if (min >= 2) return `opens in ${min} minutes`;
+  return 'opens any moment now';
 }

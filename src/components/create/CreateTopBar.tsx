@@ -4,14 +4,12 @@ import PressableScale from '../PressableScale';
 import { springTo } from '../../lib/motion';
 import { ChevronLeft, Close } from '../capsule/CapsuleIcons';
 
-export default function CreateTopBar({ step, steps, leading, onLeading, trailing }: {
+export default function CreateTopBar({ step, steps, leading, onLeading }: {
   /** 1-based. */
   step: number;
   steps: number;
   leading: 'close' | 'back';
   onLeading: () => void;
-  /** Replaces 'n of m'. */
-  trailing?: { label: string; onPress: () => void };
 }) {
   const Icon = leading === 'close' ? Close : ChevronLeft;
   return (
@@ -30,15 +28,9 @@ export default function CreateTopBar({ step, steps, leading, onLeading, trailing
       >
         <Icon size={leading === 'close' ? 18 : 20} color="#FFFFFF" strokeWidth={2} />
       </PressableScale>
-      {trailing ? (
-        <PressableScale style={styles.trailing} onPress={trailing.onPress} hitSlop={8} accessibilityRole="button">
-          <Text style={styles.action} maxFontSizeMultiplier={1.3}>{trailing.label}</Text>
-        </PressableScale>
-      ) : (
-        <View style={styles.trailing}>
-          <Text style={styles.count} maxFontSizeMultiplier={1.3}>{step} of {steps}</Text>
-        </View>
-      )}
+      <View style={styles.trailing}>
+        <Text style={styles.count} maxFontSizeMultiplier={1.3}>{step} of {steps}</Text>
+      </View>
     </View>
   );
 }
@@ -62,5 +54,4 @@ const styles = StyleSheet.create({
   leading: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' },
   trailing: { minWidth: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
   count: { fontSize: 13, fontWeight: '600', color: '#888888' },
-  action: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
 });

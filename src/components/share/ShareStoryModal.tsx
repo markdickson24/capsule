@@ -200,6 +200,7 @@ function ShareScreen({ visible, onClose, details, words, photos, award, myId, na
                 key={f}
                 style={[styles.tab, f === format && styles.tabOn]}
                 onPress={() => { if (f !== format) { haptics.selection(); setFormat(f); } }}
+                hitSlop={{ top: 6, bottom: 6 }}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: f === format }}
               >
@@ -232,7 +233,7 @@ function ShareScreen({ visible, onClose, details, words, photos, award, myId, na
           {failed && (
             <View style={[styles.card, styles.failed, { left: side, width: cardWidth, height: cardHeight }]}>
               <Text style={styles.failedText} maxFontSizeMultiplier={1.3}>Couldn't load this photo.</Text>
-              <PressableScale style={styles.retry} onPress={() => setAttempt(a => a + 1)} accessibilityRole="button" accessibilityLabel="Try again">
+              <PressableScale style={styles.retry} onPress={() => setAttempt(a => a + 1)} hitSlop={4} accessibilityRole="button" accessibilityLabel="Try again">
                 <Text style={styles.retryText} maxFontSizeMultiplier={1.3}>Try again</Text>
               </PressableScale>
             </View>

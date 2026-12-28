@@ -73,12 +73,12 @@ export default function DetailsStep({ draft, patch, errors, pendingMedia, onOpen
       automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
     >
-      {draft.group ? banner(Users, 'All group members will be added automatically') : null}
+      {draft.group ? banner(Users, 'Everyone in the group is added automatically') : null}
       {pending > 0 ? banner(
         ImageIcon,
         pending === 1
           ? `Your ${pendingMedia![0].mediaType} will be added automatically`
-          : `${pending} items will be added automatically`,
+          : `${pending} memories will be added automatically`,
       ) : null}
 
       <View style={lifted && styles.hidden}>

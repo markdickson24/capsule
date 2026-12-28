@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Animated,
-  TouchableOpacity, Modal, Pressable, Switch, Platform,
+  TouchableOpacity, Switch, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -9,6 +9,10 @@ import Constants from 'expo-constants';
 import { FontAwesome6, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import LoadingBrand from '../../components/LoadingBrand';
+import PressableScale from '../../components/PressableScale';
+import MainButton from '../../components/MainButton';
+import Sheet from '../../components/capsule/Sheet';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import { CapsuleWordmark } from '../../components/brand/Logo';
 import { useTheme } from '../../context/ThemeContext';
 import ScreenHeader from '../../components/ScreenHeader';
@@ -17,7 +21,7 @@ import { ListCard, ListRow } from '../../components/ListCard';
 import {
   StarIcon, ShieldIcon, MailIcon, DocIcon, LogoutIcon, TrashIcon, RefreshIcon, ChevronRightIcon,
 } from '../../components/OutlineIcons';
-import { clearPushToken } from '../../hooks/usePushNotifications';
+import { signOutThisDevice } from '../../lib/signOut';
 import { onAccent } from '../../lib/accentContrast';
 import { AppStackParamList } from '../../types/navigation';
 import ColorPicker from '../../components/ColorPicker';
@@ -27,6 +31,8 @@ import { sessionStore } from '../../lib/sessionStore';
 import { cache } from '../../lib/cache';
 import { toast } from '../../lib/toast';
 import { useEntitlements } from '../../hooks/useEntitlements';
+import { uploadQueue } from '../../lib/uploadQueue';
+import { signOutMessage } from '../../lib/signOutMessage';
 import { presentPaywall, presentCustomerCenter, restorePurchases } from '../../lib/purchases';
 import { PRIVACY_URL, TERMS_URL } from '../../lib/legalLinks';
 import { ACCENT_PRESETS, ACCENT_GRADIENTS } from '../../lib/accentPresets';
@@ -37,6 +43,7 @@ import { DISCORD_URL, INSTAGRAM_URL, TIKTOK_URL } from '../../lib/communityLinks
 import { openLink } from '../../lib/openLink';
 import { SUPPORT_EMAIL, SUPPORT_URL } from '../../lib/support';
 import type { IconProps } from '../../components/home/HomeIcons';
+import { deletionBilling, type DeletionBilling } from '../../lib/deletionBilling';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Settings'>;
 
@@ -68,7 +75,7 @@ function appVersionLabel(): string {
 
 export default function SettingsScreen({ navigation }: Props) {
   const { accentColor, setAccentColor, accentGradient, setAccentGradient } = useTheme();
-  const { isPro, loading: entitlementsLoading } = useEntitlements();
+  const { isPro, loading: entitlementsLoading, customerInfo } = useEntitlements();
   // The custom picker's preview. Nothing is written until "Apply".
   const [pending, setPending] = useState(accentColor);
   // True while a finger is dragging in the custom colour picker; the ScrollView
@@ -102,15 +109,7 @@ export default function SettingsScreen({ navigation }: Props) {
     if (signingOutRef.current) return;
     signingOutRef.current = true;
     setSigningOut(true);
-    // Clear the shared-device push token BEFORE signing out —
-    // useAuth's SIGNED_OUT handler runs too late (RLS no longer
-    // authorizes the write once the session is gone). See
-    // usePushNotifications.native.ts's clearPushToken doc.
-    const uid = sessionStore.get()?.user.id;
-    if (uid) await clearPushToken(uid);
-    sessionStore.markIntentionalSignOut();
-    const { error } = await supabase.auth.signOut();
-    if (error) {
+    if (!(await signOutThisDevice())) {
       signingOutRef.current = false;
       setSigningOut(false);
       setConfirmingSignOut(false);
@@ -155,7 +154,7 @@ export default function SettingsScreen({ navigation }: Props) {
                 )}
               </ListCard>
               {!isPro && (
-                <Text style={styles.helper}>
+                <Text style={styles.helper} maxFontSizeMultiplier={MAX_FONT_SCALE}>
                   Unlimited capsules, longer videos, recurring groups, bigger capsules, and one-tap capsule export.
                 </Text>
               )}
@@ -164,7 +163,7 @@ export default function SettingsScreen({ navigation }: Props) {
 
           <ListCard label="Appearance">
             <View style={styles.appearance}>
-              <Text style={styles.cardTitle}>Accent color</Text>
+              <Text style={styles.cardTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Accent color</Text>
 
               {/* Preset swatches — available to everyone, applied on tap. */}
               <View style={styles.swatchGrid}>
@@ -205,14 +204,14 @@ export default function SettingsScreen({ navigation }: Props) {
                     accessibilityLabel="Custom color and gradients"
                     accessibilityState={{ expanded: showCustom }}
                   >
-                    <Text style={styles.customLabel}>Custom color & gradients</Text>
+                    <Text style={styles.customLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>Custom color & gradients</Text>
                     <View style={showCustom ? styles.chevronOpen : styles.chevronClosed}>
                       <ChevronRightIcon size={18} color="#888888" />
                     </View>
                   </TouchableOpacity>
                   {showCustom && (
                     <>
-                      <Text style={styles.helper}>Custom color</Text>
+                      <Text style={styles.helper} maxFontSizeMultiplier={MAX_FONT_SCALE}>Custom color</Text>
                       {/* The picker seeds itself once, so remount it whenever the
                           saved color changes underneath it. */}
                       <ColorPicker
@@ -231,9 +230,9 @@ export default function SettingsScreen({ navigation }: Props) {
                         accessibilityLabel="Apply custom color"
                         accessibilityState={{ disabled: !customChanged }}
                       >
-                        <Text style={[styles.applyText, { color: onAccent(pending) }]}>Apply</Text>
+                        <Text style={[styles.applyText, { color: onAccent(pending) }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>Apply</Text>
                       </TouchableOpacity>
-                      <Text style={styles.helper}>Gradient themes</Text>
+                      <Text style={styles.helper} maxFontSizeMultiplier={MAX_FONT_SCALE}>Gradient themes</Text>
                       <View style={styles.swatchRow}>
                         {ACCENT_GRADIENTS.map((g) => {
                           const selected = !!accentGradient && accentGradient[0] === g[0] && accentGradient[1] === g[1];
@@ -269,10 +268,9 @@ export default function SettingsScreen({ navigation }: Props) {
                     guestMessage: '',
                   })}
                   accessibilityRole="button"
-                  accessibilityLabel="Unlock custom colors and gradients with Capsule Pro"
+                  accessibilityLabel="Get custom colors and gradients with Capsule Pro"
                 >
-                  <Ionicons name="sparkles" size={18} color={accentColor} />
-                  <Text style={styles.lockedRowLabel}>Custom color & gradient themes</Text>
+                  <Text style={styles.lockedRowLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>Custom color & gradient themes</Text>
                   <ProBadge size="sm" />
                 </TouchableOpacity>
               )}
@@ -305,14 +303,14 @@ export default function SettingsScreen({ navigation }: Props) {
           </ListCard>
 
           <CapsuleWordmark width={96} color="#888888" style={styles.versionMark} />
-          <Text style={styles.versionFooter}>{appVersionLabel()}</Text>
+          <Text style={styles.versionFooter} maxFontSizeMultiplier={MAX_FONT_SCALE}>{appVersionLabel()}</Text>
         </Animated.View>
       </ScrollView>
 
       <ConfirmModal
         visible={confirmingSignOut}
         title="Sign out?"
-        message="You'll need to log back in to access your capsules."
+        message={signOutMessage(confirmingSignOut ? uploadQueue.pendingCount() : 0)}
         confirmLabel="Sign out"
         destructive
         loading={signingOut}
@@ -322,8 +320,12 @@ export default function SettingsScreen({ navigation }: Props) {
 
       <DeleteAccountModal
         visible={showDelete}
+        billing={deletionBilling(customerInfo, isPro, entitlementsLoading)}
         onClose={() => setShowDelete(false)}
         onDeleted={() => {
+          // Read first: signing out forgets who this was.
+          const uid = sessionStore.get()?.user.id;
+          if (uid) uploadQueue.forget(uid).catch(err => reportError(err, { where: 'Settings.forgetUploads' }));
           cache.clear();
           sessionStore.markIntentionalSignOut();
           supabase.auth.signOut();
@@ -333,10 +335,17 @@ export default function SettingsScreen({ navigation }: Props) {
   );
 }
 
+const BILLING_NOTICE = {
+  renews: 'Deleting your account does not cancel your Capsule Pro subscription. Apple keeps charging you until you cancel it.',
+  lifetime: 'Deleting your account does not refund your lifetime purchase.',
+  maybe: 'If you have a Capsule Pro subscription, deleting your account does not cancel it. Apple keeps charging you until you cancel it.',
+};
+
 function DeleteAccountModal({
-  visible, onClose, onDeleted,
+  visible, billing, onClose, onDeleted,
 }: {
   visible: boolean;
+  billing: DeletionBilling;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -390,58 +399,64 @@ function DeleteAccountModal({
       onDeleted();
     } catch (e: any) {
       setBusy(false);
-      setError(e?.message ?? 'Failed to delete account. Try again.');
+      setError(e?.message ?? "Couldn't delete your account. Try again.");
       reportError(e, { where: 'SettingsScreen.deleteAccount' });
     }
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={busy ? () => {} : onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={busy ? () => {} : onClose}>
-        <Pressable style={styles.sheet} onPress={() => {}}>
-          <View style={styles.handle} />
-          <Text style={styles.sheetTitle}>Delete your account?</Text>
-          <Text style={styles.sheetBody}>
-            This permanently deletes your profile, your votes, and all related notifications. Any capsules or
-            groups you created pass to another member if one exists (or are removed if you're the only one).
-            This cannot be undone.
+    <Sheet visible={visible} title="Delete your account?" locked={busy} onClose={onClose}>
+      <Text style={styles.sheetBody} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+        This permanently deletes your profile, your votes, and all related notifications. Any capsules or
+        groups you created pass to another person if there is one (or are removed if you're the only one).
+        This cannot be undone.
+      </Text>
+
+      <View style={styles.optionRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.optionTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>Also delete my contributions</Text>
+          <Text style={styles.optionSubtitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+            Photos and videos you uploaded to other people's capsules will be removed.
           </Text>
+        </View>
+        <Switch
+          accessibilityLabel="Also delete my contributions"
+          value={deleteContribs}
+          onValueChange={setDeleteContribs}
+          disabled={busy}
+          trackColor={{ false: '#444', true: '#FF3B30' }}
+          thumbColor="#FFFFFF"
+        />
+      </View>
 
-          <View style={styles.optionRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.optionTitle}>Also delete my contributions</Text>
-              <Text style={styles.optionSubtitle}>
-                Photos and videos you uploaded to other people's capsules will be removed.
-              </Text>
-            </View>
-            <Switch
-              value={deleteContribs}
-              onValueChange={setDeleteContribs}
-              disabled={busy}
-              trackColor={{ false: '#444', true: '#FF3B30' }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
+      {!deleteContribs && (
+        <Text style={styles.altNote} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+          They'll stay in those capsules but your name will be removed.
+        </Text>
+      )}
 
-          {!deleteContribs && (
-            <Text style={styles.altNote}>
-              They'll stay in those capsules but your name will be removed.
-            </Text>
+      {billing && (
+        <View>
+          <Text style={styles.billingText} maxFontSizeMultiplier={MAX_FONT_SCALE}>{BILLING_NOTICE[billing]}</Text>
+          {billing !== 'lifetime' && (
+            <PressableScale
+              style={styles.billingLink}
+              onPress={() => openLink('https://apps.apple.com/account/subscriptions')}
+              accessibilityRole="link"
+            >
+              <Text style={styles.billingLinkText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Manage subscription</Text>
+            </PressableScale>
           )}
+        </View>
+      )}
 
-          {error ? <Text style={styles.sheetError}>{error}</Text> : null}
+      {error ? <Text style={styles.sheetError} maxFontSizeMultiplier={MAX_FONT_SCALE}>{error}</Text> : null}
 
-          <TouchableOpacity style={styles.destructConfirm} onPress={confirm} disabled={busy}>
-            {busy ? <LoadingBrand size="small" color="#FFFFFF" /> : (
-              <Text style={styles.destructConfirmText}>Delete my account</Text>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={busy}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-        </Pressable>
-      </Pressable>
-    </Modal>
+      <View style={styles.sheetButtons}>
+        <MainButton tone="destructive" label="Delete my account" loading={busy} onPress={confirm} />
+        <MainButton tone="secondary" label="Cancel" disabled={busy} onPress={onClose} />
+      </View>
+    </Sheet>
   );
 }
 
@@ -481,30 +496,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: '#1A1A1A',
-    borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingHorizontal: 24, paddingTop: 12, paddingBottom: 40, gap: 14,
-  },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#444', alignSelf: 'center', marginBottom: 8 },
-  sheetTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
-  sheetBody: { color: '#AAAAAA', fontSize: 14, lineHeight: 20 },
+  sheetBody: { color: '#888888', fontSize: 14, lineHeight: 20 },
   optionRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     paddingVertical: 8,
   },
   optionTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   optionSubtitle: { color: '#888888', fontSize: 12, marginTop: 2 },
-  altNote: { color: '#888888', fontSize: 12, fontStyle: 'italic' },
+  altNote: { color: '#888888', fontSize: 12 },
+  billingText: { color: '#FFFFFF', fontSize: 13, lineHeight: 18 },
+  billingLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  billingLinkText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   sheetError: { color: '#FF3B30', fontSize: 13, textAlign: 'center' },
-  destructConfirm: {
-    backgroundColor: '#FF3B30',
-    borderRadius: 14,
-    paddingVertical: 16, alignItems: 'center',
-    marginTop: 6,
-  },
-  destructConfirmText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  cancelBtn: { paddingVertical: 12, alignItems: 'center' },
-  cancelText: { color: '#888888', fontSize: 15, fontWeight: '600' },
+  sheetButtons: { gap: 10 },
 });

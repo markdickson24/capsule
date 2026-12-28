@@ -141,7 +141,7 @@ test('removing a photo asks first, then drops it', async () => {
   }));
   // Gone from the grid; the viewer stays on what is left.
   await waitFor(() => expect(screen.queryByTestId('capsule-thumb-1')).toBeNull());
-  expect(screen.getByText('1 / 1')).toBeTruthy();
+  expect(screen.getByText('1 of 1')).toBeTruthy();
 });
 
 test('removing a person asks first, then drops their photos', async () => {

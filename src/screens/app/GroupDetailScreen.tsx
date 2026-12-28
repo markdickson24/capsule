@@ -159,7 +159,7 @@ export default function GroupDetailScreen() {
     if (!userId) return false;
     const { error } = isCreator ? await deleteGroup(groupId) : await removeGroupMember(groupId, userId);
     if (error) {
-      toast.error(isCreator ? "Couldn't delete the group — try again." : "Couldn't leave the group — try again.");
+      toast.error(isCreator ? "Couldn't delete the group. Try again." : "Couldn't leave the group. Try again.");
       return false;
     }
     cache.invalidate('groups');

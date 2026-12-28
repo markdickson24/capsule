@@ -17,6 +17,8 @@ export type GroupLookup =
   | { kind: "unavailable" };
 
 export const APP_STORE_URL = "https://apps.apple.com/app/id6771947455";
+// Shown on both invite pages to everyone: they are cached, so there is no user-agent check.
+export const IPHONE_ONLY_NOTE = "Capsule is on iPhone only for now. On Android or a computer? Open this link on an iPhone.";
 
 const SITE = "https://getcapsuleapp.com";
 const ACCENT = "#FC6A5B"; // must match landing/styles.css --accent
@@ -45,7 +47,7 @@ export function groupCodeFromPath(pathname: string): string | null {
   return CODE_RE.test(code) ? code : null;
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -64,7 +66,7 @@ function appUrl(code: string, group: GroupPreview | null, linksLive: boolean): s
 }
 
 // The signature wordmark (viewBox 0 0 876 255), drawn as strokes so no font is needed.
-// Also used by join.ts, for its page and its share card.
+// Also used by the invite page (joinPage.ts) and its share card (join.ts).
 const WORDMARK_PATHS = [
   "M114.6 75C144 63 147 21.6 108 18.6C57 15 15 66 19.8 117C25.2 177 99 186 150 129.6",
   "M274.2 103.8C272.1 85.5 259.8 77.7 243.9 77.7C218.7 77.7 197.7 103.5 192 131.7C186.6 158.7 197.4 174.3 216.6 174.3C240.3 174.3 263.1 149.1 282.9 77.7L267.6 143.1C263.1 163.5 270 174.3 282 174.3C292.5 174.3 301.8 167.7 311.1 156.9",
@@ -80,7 +82,7 @@ export function wordmarkSvg(color: string, attrs: string): string {
   return `<svg ${attrs} viewBox="0 0 876 255" fill="none" stroke="${color}" stroke-width="29.4" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 }
 
-const STYLE = `
+export const STYLE = `
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#0A0A0A;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.4;overflow-wrap:anywhere}
 main{max-width:440px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:0 16px calc(20px + env(safe-area-inset-bottom));background:linear-gradient(rgba(10,10,10,0) 120px,#0A0A0A 420px),linear-gradient(135deg,${ACCENT},#B43C82 40%,#5A2878 75%,#231446) top/100% 420px no-repeat}
@@ -99,7 +101,7 @@ h2{font-size:18px;line-height:1.3}
 li p{font-size:14px;color:#999;margin-top:4px}
 footer{margin-top:auto;padding-top:32px}
 .btn{display:block;text-align:center;text-decoration:none;border-radius:999px;padding:15px 20px;font-size:17px;font-weight:700;background:#222;color:#fff}
-.btn+.btn{margin-top:10px}
+.btn+.btn,.note+.btn{margin-top:10px}
 .btn.primary{background:#fff;color:#000}
 .btn:focus-visible{outline:3px solid ${ACCENT};outline-offset:2px}
 .note{font-size:12px;color:#888;text-align:center;margin-top:14px;padding:0 16px}
@@ -150,6 +152,7 @@ ${group?.is_full ? `<p class="full">${name} is full right now.</p>` : ""}
 <li><span class="num" aria-hidden="true">2</span><div><h2>Come back to this page and tap Join</h2><p>The App Store forgets where you came from, so keep this page open.</p></div></li>
 </ol>
 <footer>
+<p class="note">${IPHONE_ONLY_NOTE}</p>
 <a class="btn primary" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get the app</a>
 <a class="btn" href="${appUrl(code, group, linksLive)}">I have it. Join${name ? ` ${name}` : ""}</a>
 ${group?.early_look ? '<p class="note">The person who runs this group can see photos before they open.</p>' : ""}

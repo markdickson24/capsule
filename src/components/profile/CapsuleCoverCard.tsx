@@ -35,7 +35,7 @@ export default function CapsuleCoverCard({ capsule, cover, width, now, onPress }
       {sealed && (
         <View style={styles.chip}>
           <Lock size={14} color="#FFFFFF" />
-          <Text style={styles.chipText} maxFontSizeMultiplier={1.3}>Sealed</Text>
+          <Text style={styles.chipText} maxFontSizeMultiplier={1.3}>Locked</Text>
         </View>
       )}
       <View style={styles.text}>
@@ -59,7 +59,7 @@ export default function CapsuleCoverCard({ capsule, cover, width, now, onPress }
         face: <View style={StyleSheet.absoluteFill}>{words}</View>,
       })}
       accessibilityRole="button"
-      accessibilityLabel={[capsule.title, sealed ? 'Sealed' : null, sub].filter(Boolean).join(', ')}
+      accessibilityLabel={[capsule.title, sealed ? 'Locked' : null, sub].filter(Boolean).join(', ')}
     >
       <CapsuleCover capsuleId={capsule.id} cover={cover} palette="hero" style={styles.cover}>
         {fade}

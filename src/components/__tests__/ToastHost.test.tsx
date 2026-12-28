@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { AllProviders } from '../../../test/renderWithProviders';
 import ToastHost from '../ToastHost';
@@ -10,10 +11,14 @@ jest.mock('../../lib/supabase', () => ({
     auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) },
   },
 }));
-// The real icon renders a font glyph; expose the icon name so it can be asserted.
-jest.mock('@expo/vector-icons', () => {
+// The real icons are bare SVG paths; name them so they can be asserted.
+jest.mock('../PeopleIcons', () => {
   const { Text } = require('react-native');
-  return { Ionicons: ({ name }: { name: string }) => <Text>{`icon:${name}`}</Text> };
+  return { AlertCircle: () => <Text>icon:alert-circle</Text> };
+});
+jest.mock('../OutlineIcons', () => {
+  const { Text } = require('react-native');
+  return { CheckCircleIcon: () => <Text>icon:checkmark-circle</Text> };
 });
 
 // Error toasts used to show the success checkmark ("✓ Couldn't decline — try again.").
@@ -39,5 +44,16 @@ describe('ToastHost icon', () => {
 
     expect(screen.getByText('icon:checkmark-circle')).toBeTruthy();
     expect(screen.queryByText('icon:alert-circle')).toBeNull();
+  });
+
+  // An open Sheet mounts a second host; VoiceOver must not read the toast twice.
+  it('announces a toast once with two hosts mounted', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    announce.mockClear();
+    await render(<><ToastHost /><ToastHost /></>, { wrapper: AllProviders });
+    await act(async () => { toast.error('Upload failed'); });
+
+    expect(announce.mock.calls).toEqual([['Error: Upload failed']]);
+    announce.mockRestore();
   });
 });

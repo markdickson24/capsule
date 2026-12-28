@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { activeStop, stopLabel, zoomStops } from '../../lib/cameraControls';
+import { hitSlopFor } from '../../lib/uiTokens';
 
 export default function ZoomStops({ zoom, min, onChange }: { zoom: number; min: number; onChange: (z: number) => void }) {
   const { accentColor } = useTheme();
@@ -16,7 +17,8 @@ export default function ZoomStops({ zoom, min, onChange }: { zoom: number; min: 
           <TouchableOpacity
             key={stop}
             style={[styles.stop, active && styles.stopActive]}
-            hitSlop={{ top: 4, bottom: 4 }}
+            // 2pt between stops: any more sideways would overlap the neighbour.
+            hitSlop={{ ...hitSlopFor(36), left: 1, right: 1 }}
             onPress={() => onChange(stop)}
             accessibilityRole="button"
             accessibilityLabel={`Zoom ${stop}×`}

@@ -11,7 +11,7 @@ const c = (over: Partial<CapsuleTiming> & { id?: string }): CapsuleTiming => ({
 // A sealed, dated capsule shows the weekday.
 assert.equal(tileSub(c({}), now), 'Opens Sun, Dec 27');
 // Early next year is clear without the year.
-assert.equal(tileSub(c({ unlock_at: at(2027, 2, 14) }), now), 'Opens Sun, Feb 14');
+assert.equal(tileSub(c({ unlock_at: at(2027, 2, 14) }), now), 'Opens Sun, Feb 14, 2027');
 // Nearly a year out, "Dec 20" alone would read as days ago.
 assert.equal(tileSub(c({ unlock_at: at(2027, 12, 20) }), now), 'Opens Mon, Dec 20, 2027');
 // A proximity capsule's date is a placeholder and never shown.
@@ -20,7 +20,7 @@ assert.equal(tileSub(c({ unlock_mode: 'proximity' }), now), 'Opens when you’re
 assert.equal(tileSub(c({ unlock_mode: 'both' }), now), 'Opens Sun, Dec 27');
 assert.equal(tileSub(c({ unlock_mode: 'both', unlock_at: at(2026, 12, 1) }), now), 'Opens when you’re together');
 // Due, but the cron hasn't flipped the status yet: no past "Opens" date.
-assert.equal(tileSub(c({ unlock_at: at(2026, 12, 22, 11) }), now), 'Unlocking…');
+assert.equal(tileSub(c({ unlock_at: at(2026, 12, 22, 11) }), now), 'Opening…');
 // Opened: the real unlock time wins over the planned one.
 assert.equal(tileSub(c({ status: 'unlocked', unlock_at: at(2026, 9, 1), unlocked_at: at(2026, 10, 3) }), now), 'Opened Oct 2026');
 // Older rows have no unlocked_at.
@@ -34,7 +34,7 @@ assert.equal(inviteSub(c({ unlock_at: at(2026, 12, 22, 20) }), now), 'Opens toda
 assert.equal(inviteSub(c({ unlock_at: at(2026, 12, 29) }), now), 'Opens Dec 29');
 assert.equal(inviteSub(c({ unlock_at: at(2028, 2, 14) }), now), 'Opens Feb 14, 2028');
 assert.equal(inviteSub(c({ unlock_mode: 'proximity' }), now), 'Opens when you’re together');
-assert.equal(inviteSub(c({ unlock_at: at(2026, 12, 21) }), now), 'Unlocking…');
+assert.equal(inviteSub(c({ unlock_at: at(2026, 12, 21) }), now), 'Opening…');
 
 // Sealed by soonest opening, then together, then opened newest first.
 assert.deepEqual(capsuleOrder([

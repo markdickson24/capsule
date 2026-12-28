@@ -3,6 +3,7 @@
 import type { CreateDraft } from '../components/create/types';
 import type { UnlockMode } from '../types/database';
 import { opensLine } from './createFlow';
+import { durationText } from './dateText';
 
 export type EditForm = {
   title: string;
@@ -74,10 +75,7 @@ export function toDraft(f: EditForm, now: Date, surprise = true): CreateDraft {
 export function editOpensLine(f: EditForm, now: Date) {
   // 1 ms past the saved time can't equal a suggestion, so the line says "In 5 days".
   const line = opensLine(toDraft({ ...f, unlockAt: new Date(f.unlockAt.getTime() + 1) }, now), now);
-  // "Thu, Jan 21, 2027 · 7:54 PM": with a year the full weekday doesn't fit on one line.
-  const title = f.unlockMode !== 'proximity' && f.unlockAt.getFullYear() !== now.getFullYear()
-    ? line.title.replace(/^(\w{3})\w*,/, '$1,') : line.title;
-  return { title, sub: f.unlockMode === 'time' && f.unlockAt <= now ? 'That time has passed' : line.sub };
+  return { title: line.title, sub: f.unlockMode === 'time' && f.unlockAt <= now ? 'That time has passed' : line.sub };
 }
 
 const minute = (d: Date | null) => (d ? Math.floor(d.getTime() / 60_000) : null);
@@ -91,16 +89,16 @@ export function isEdited(form: EditForm, loaded: EditForm): boolean {
   return comparable(form) !== comparable(loaded);
 }
 
-export function votingLabel(hours: number): string {
-  const [n, unit] = hours % 24 === 0 ? [hours / 24, 'day'] : [hours, 'hour'];
-  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+/** Whether the opening was touched; a mode switch counts, the date may be stale. */
+export function unlockChanged(form: EditForm, loaded: EditForm): boolean {
+  return form.unlockMode !== loaded.unlockMode || minute(form.unlockAt) !== minute(loaded.unlockAt);
 }
 
 export function editOptionsSummary(f: EditForm, liveSupported: boolean): string {
   return [
     'Uploads',
-    ...(liveSupported ? [f.liveActivity ? 'Countdown' : 'Countdown off'] : []),
-    `${votingLabel(f.votingHours)} voting`,
+    ...(liveSupported ? [f.liveActivity ? 'Live countdown' : 'Live countdown off'] : []),
+    `${durationText(f.votingHours)} voting`,
   ].join(' · ');
 }
 
@@ -108,34 +106,4 @@ export function editOptionsSummary(f: EditForm, liveSupported: boolean): string 
 export function movesFor(people: number): string | null {
   if (people < 2) return null;
   return `This moves the countdown for ${people === 2 ? 'both of you' : `all ${people} people`}.`;
-}
-
-/** Counted from today on the calendar, so the wall-clock time survives DST. */
-export function quickDates(now: Date, time: Date): { label: string; date: Date }[] {
-  const at = (months: number, days: number) => {
-    const y = now.getFullYear();
-    const m = now.getMonth() + months;
-    // Jan 31 + 1 month is the end of February, not early March.
-    const day = Math.min(now.getDate(), new Date(y, m + 1, 0).getDate());
-    return new Date(y, m, day + days, time.getHours(), time.getMinutes());
-  };
-  return [
-    { label: 'Tomorrow', date: at(0, 1) },
-    { label: '1 week', date: at(0, 7) },
-    { label: '1 month', date: at(1, 0) },
-    { label: '3 months', date: at(3, 0) },
-  ];
-}
-
-/** 'Sat, Jan 2'; the year only for dates most of a year away or more. */
-export function dayLabel(d: Date, now: Date): string {
-  const far = Math.abs(d.getTime() - now.getTime()) > 330 * 86_400_000;
-  return d.toLocaleDateString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric', ...(far ? { year: 'numeric' } : null),
-  });
-}
-
-/** 'Sat, Jan 2 · 9:00 AM' */
-export function whenLabel(d: Date, now: Date): string {
-  return `${dayLabel(d, now)} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 }

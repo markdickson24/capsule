@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Keyboard, Animated, PanResponder,
-  Pressable, Platform, ActivityIndicator, useWindowDimensions,
+  Pressable, Platform, useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -11,9 +11,10 @@ import { supabase } from '../../lib/supabase';
 import { sessionStore } from '../../lib/sessionStore';
 import { AppStackParamList, PendingMedia } from '../../types/navigation';
 import { uploadQueue } from '../../lib/uploadQueue';
-import { capsuleCap, GROUP_FULL_MESSAGE, limitsForTier, videoCapTier } from '../../lib/tierLimits';
+import { capsuleCap, GROUP_FULL_MESSAGE, limitsForTier, unsyncedPlan, videoCapTier } from '../../lib/tierLimits';
 import { useEntitlements } from '../../hooks/useEntitlements';
 import { useDestinations } from '../../hooks/useDestinations';
+import { deleteSharedCopies } from '../../lib/sharedFiles';
 import { proGateHit } from '../../lib/proGate';
 import { limitSheet } from '../../lib/limitSheet';
 import { toast } from '../../lib/toast';
@@ -25,8 +26,9 @@ import {
 } from '../../lib/previewDestination';
 import { trimVideo } from '../../../modules/expo-video-stitcher';
 import PressableScale from '../../components/PressableScale';
-import { Close } from '../../components/capsule/CapsuleIcons';
-import { Play } from '../../components/PeopleIcons';
+import { Close, Play } from '../../components/capsule/CapsuleIcons';
+import MainButton from '../../components/MainButton';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import DestinationPill from '../../components/preview/DestinationPill';
 import CaptionPill from '../../components/preview/CaptionPill';
 import CapsulePickerSheet from '../../components/preview/CapsulePickerSheet';
@@ -37,6 +39,7 @@ type Props = NativeStackScreenProps<AppStackParamList, 'Preview'>;
 
 const SWIPE_THRESHOLD = 100;
 const MAX_DOTS = 8;
+const COUNT_TIMEOUT_MS = 5000;
 // From the button's bottom edge: its height, the gap under the card, and the caption's inset in the card.
 const CAPTION_ABOVE_GAP = 52 + 15 + 20;
 
@@ -51,7 +54,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
     const params: any = route.params;
     if (Array.isArray(params?.media)) return params.media;
     if (params?.uri && params?.mediaType) {
-      return [{ uri: params.uri, mediaType: params.mediaType, altUri: params.altUri, durationMs: params.durationMs }];
+      return [{ uri: params.uri, mediaType: params.mediaType, altUri: params.altUri, durationMs: params.durationMs, takenAt: params.takenAt }];
     }
     return [];
   }, [route.params]);
@@ -75,6 +78,26 @@ export default function PreviewScreen({ route, navigation }: Props) {
   // trim-then-post round trip) are in flight — the sheet closes before an
   // action runs, so "Trimming…" shows on this screen's button.
   const [busy, setBusy] = useState(false);
+  // `busy` lags a frame behind a double tap.
+  const inFlight = useRef(false);
+  // Discarded or gone: nothing still being checked may post.
+  const cancelled = useRef(false);
+  // The queue has been handed the files.
+  const handedOver = useRef(false);
+  useEffect(() => {
+    cancelled.current = false;
+    return () => { cancelled.current = true; };
+  }, []);
+
+  // The iOS edge swipe would drop the shot without asking.
+  useLayoutEffect(() => {
+    navigation.setOptions({ gestureEnabled: false });
+  }, [navigation]);
+
+  function release() {
+    inFlight.current = false;
+    setBusy(false);
+  }
 
   // Lift the caption and button above the keyboard, over the photo. Done by
   // hand because KeyboardAvoidingView is broken on iOS under the New
@@ -121,7 +144,27 @@ export default function PreviewScreen({ route, navigation }: Props) {
   // (doesn't lock) that capsule so confirming lands back there without
   // re-picking it.
   const targetCapsuleId: string | undefined = (route.params as any)?.targetCapsuleId;
-  const { load, capsules, counts, reload } = useDestinations(targetCapsuleId, setSelectedIds);
+  const { load, capsules, counts, reload } = useDestinations(targetCapsuleId, setSelectedIds, { keepOpenedTarget: true });
+  // A refreshed list can turn a ticked capsule into one that refuses.
+  const chosenIds = new Set([...selectedIds].filter(id => !capsules.find(c => c.id === id)?.refusal));
+
+  // What is already waiting to upload will be in the capsule too. An unanswered count fails open.
+  async function mediaCount(id: string): Promise<number> {
+    const queued = uploadQueue.getTasks(id).filter(t => !t.refusal).length;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const data = await Promise.race([
+        Promise.resolve(supabase.rpc('capsule_media_count', { p_capsule_id: id })).then(r => r.data),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), COUNT_TIMEOUT_MS); }),
+      ]);
+      return (data ?? 0) + queued;
+    } catch (e) {
+      reportError(e, { where: 'PreviewScreen.mediaCount', extra: { capsuleId: id } });
+      return queued;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   useEffect(() => {
     reload();
@@ -140,7 +183,8 @@ export default function PreviewScreen({ route, navigation }: Props) {
   // immediately. The capsule grid renders the pending items as local-URI tiles
   // with per-item progress/retry, and the queue toasts when the batch drains.
   async function upload() {
-    if (busy || selectedIds.size === 0 || items.length === 0) return;
+    if (inFlight.current || chosenIds.size === 0 || items.length === 0) return;
+    inFlight.current = true;
     Keyboard.dismiss();
 
     const currentUserId = sessionStore.get()?.user.id;
@@ -159,28 +203,12 @@ export default function PreviewScreen({ route, navigation }: Props) {
     // capsules), which would silently collapse the cap check to only
     // catching a single oversized batch and never accumulation across
     // multiple uploads. Only fetched for the capsules the user actually
-    // selected, and read now rather than taken from the pill's counts. On a
-    // per-capsule RPC error, default that capsule's count to 0 (fail-open,
-    // same convention as the rest of this check) rather than blocking on a
-    // transient error.
-    const selected = Array.from(selectedIds);
-    let fresh: { id: string; count: number }[];
-    try {
-      fresh = await Promise.all(
-        selected.map(async id => ({
-          id,
-          count: (await supabase.rpc('capsule_media_count', { p_capsule_id: id })).data ?? 0,
-        }))
-      );
-    } catch (e) {
-      // A thrown rejection (real fetch failure, not the normal {data,error}
-      // resolution) must still release the busy lock — otherwise the Add
-      // button stays stuck disabled/spinning until the screen remounts.
-      setBusy(false);
-      toast.error('Something went wrong. Try again.');
-      return;
-    }
-    const countMap = new Map(fresh.map(c => [c.id, c.count]));
+    // selected, and read now rather than taken from the pill's counts.
+    const selected = Array.from(chosenIds);
+    const countMap = new Map(await Promise.all(
+      selected.map(async id => [id, await mediaCount(id)] as const)
+    ));
+    if (cancelled.current) return;
 
     const ids = selected.filter(id => {
       const cap = capsules.find(c => c.id === id);
@@ -188,20 +216,22 @@ export default function PreviewScreen({ route, navigation }: Props) {
       const limit = capsuleCap(cap, 'photosPerCapsule');
       const existing = countMap.get(id) ?? 0;
       if (limit && existing + items.length > limit.cap) {
-        if (limit.fromGroup) { toast.error(GROUP_FULL_MESSAGE); return false; }
+        // No upgrade lifts a group's limit or Pro's own.
+        if (limit.fromGroup || cap.owner?.subscription_tier === 'pro') { toast.error(GROUP_FULL_MESSAGE); return false; }
         const photoCap = limit.cap;
         proGateHit({
           currentUserIsHost: cap.owner_id === currentUserId,
-          guestMessage: `This capsule is full — free capsules hold up to ${photoCap} photos.`,
+          guestMessage: `This capsule is full. Free capsules hold up to ${photoCap} photos.`,
           title: 'This capsule is full',
           ownerMessage: 'Capsule Pro raises the limit to 1000 photos.',
+          plan: unsyncedPlan(cap.owner?.subscription_tier, cap.owner_id === currentUserId, isPro, entitlementsLoading),
         });
         return false;
       }
       return true;
     });
     if (ids.length === 0) {
-      setBusy(false);
+      release();
       return;
     }
 
@@ -217,9 +247,11 @@ export default function PreviewScreen({ route, navigation }: Props) {
     const videoCapFor = (t: (typeof targets)[number]) => limitsForTier(
       videoCapTier(t.owner?.subscription_tier, t.owner_id === currentUserId, isPro, entitlementsLoading),
     ).videoSeconds;
+    // No signal and no saved list: the tier is unknown, and trimming on a guess
+    // would cut a Pro owner's footage for good.
     const effectiveVideoCap = targets.length > 0
       ? Math.min(...targets.map(videoCapFor))
-      : limitsForTier('free').videoSeconds;
+      : Infinity;
     // Whether the current user owns one of the targets driving the strictest
     // cap — only then is "Upgrade" a meaningful action (upgrading a tier the
     // user doesn't own wouldn't lift this particular cap).
@@ -234,19 +266,34 @@ export default function PreviewScreen({ route, navigation }: Props) {
     // Shared enqueue+navigate implementation — used by the no-gate path below
     // and by both sheet actions (trim / skip), so there's exactly one place
     // that builds the upload-queue payload and decides where to land.
-    function enqueueItems(pairs: { item: PendingMedia; idx: number }[]) {
-      uploadQueue.enqueue(
-        ids.flatMap(id =>
-          pairs.map(({ item, idx }) => ({
-            capsuleId: id,
-            uri: item.uri,
-            mediaType: item.mediaType,
-            altUri: item.altUri,
-            caption: captions[idx],
-            mimeType: item.mimeType,
-          }))
-        )
-      );
+    async function enqueueItems(pairs: { item: PendingMedia; idx: number }[]) {
+      if (cancelled.current) return;
+      handedOver.current = true;
+      let kept: 'saved' | 'memory';
+      try {
+        kept = await uploadQueue.enqueue(
+          ids.flatMap(id =>
+            pairs.map(({ item, idx }) => ({
+              capsuleId: id,
+              uri: item.uri,
+              mediaType: item.mediaType,
+              altUri: item.altUri,
+              caption: captions[idx],
+              takenAt: item.takenAt,
+              mimeType: item.mimeType,
+            }))
+          )
+        );
+      } catch (e) {
+        handedOver.current = false;
+        reportError(e, { where: 'PreviewScreen.enqueue' });
+        toast.error(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+        release();
+        return;
+      }
+      // 'memory' means the queue may still be reading these very files.
+      if (kept === 'saved') deleteSharedCopies(items.flatMap(i => [i.uri, i.altUri]));
+      if (cancelled.current) return;
       if (ids.length === 1) {
         navigation.replace('CapsuleDetail', { capsuleId: ids[0] });
       } else {
@@ -263,6 +310,8 @@ export default function PreviewScreen({ route, navigation }: Props) {
     // closes before its action runs, so the trim's busy state lives on this
     // screen via `busy`.
     async function trimThenPost() {
+      if (inFlight.current) return;
+      inFlight.current = true;
       setBusy(true);
       try {
         const trimmed = await Promise.all(
@@ -274,10 +323,11 @@ export default function PreviewScreen({ route, navigation }: Props) {
             return { item, idx };
           })
         );
-        enqueueItems(trimmed);
+        await enqueueItems(trimmed);
       } catch (e) {
+        if (cancelled.current) return;
         toast.error('Couldn’t trim the video. Try again.');
-        setBusy(false);
+        release();
       }
     }
 
@@ -285,11 +335,13 @@ export default function PreviewScreen({ route, navigation }: Props) {
       const kept = items
         .map((item, idx) => ({ item, idx }))
         .filter(({ item }) => !isOverCap(item));
-      if (kept.length === 0) return; // nothing left to post — stay on Preview
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setBusy(true);
       enqueueItems(kept);
     }
 
-    setBusy(false);
+    release();
     // A full-capsule notice raised just above would be a second Modal, which
     // iOS refuses to present; this question takes its place.
     limitSheet.hide();
@@ -297,7 +349,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
       overCap: overCapCount,
       seconds: effectiveVideoCap,
       onTrim: trimThenPost,
-      onSkip: postSkippingOverCap,
+      onSkip: overCapCount < items.length ? postSkippingOverCap : undefined,
       onUpgrade: ownerOfStrictest ? () => { presentPaywall(); } : undefined,
     });
     setShowTooLong(true);
@@ -313,7 +365,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
 
   const itemCount = items.length;
   const kind = currentItem?.mediaType;
-  const destination: DestinationState = { load, capsules, selected: selectedIds, itemCount, kind };
+  const destination: DestinationState = { load, capsules, selected: chosenIds, itemCount, kind };
   const noneExist = noCapsuleExists(destination);
   const lines = pillLines(destination, counts, Date.now());
   const label = load === 'loading' ? 'Choose a capsule' : buttonLabel(destination);
@@ -335,8 +387,15 @@ export default function PreviewScreen({ route, navigation }: Props) {
     else openPicker();
   }
 
+  function discard() {
+    cancelled.current = true;
+    // Once handed over, the files are the queue's to use.
+    if (!handedOver.current) deleteSharedCopies(items.flatMap(i => [i.uri, i.altUri]));
+    navigation.goBack();
+  }
+
   function onMainPress() {
-    if (load === 'error' || noneExist || selectedIds.size === 0) onPillPress();
+    if (noneExist || chosenIds.size === 0) onPillPress();
     else upload();
   }
 
@@ -346,7 +405,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
         <View style={styles.card}>
           {itemCount === 0 ? (
             <View style={styles.emptyMedia}>
-              <Text style={styles.emptyMediaText}>Nothing to preview</Text>
+              <Text style={styles.emptyMediaText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Nothing to preview</Text>
             </View>
           ) : (
             <FlatList
@@ -424,20 +483,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
 
       <Animated.View style={[styles.footer, { paddingBottom: bottomGap, transform: [{ translateY: buttonShift }] }]}>
         {itemCount > 0 && (
-          <PressableScale
-            style={[styles.mainBtn, load === 'loading' && styles.mainBtnWaiting]}
-            onPress={onMainPress}
-            disabled={busy || load === 'loading'}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityState={{ disabled: busy || load === 'loading', busy }}
-          >
-            {busy ? (
-              <ActivityIndicator color="#0A0A0A" size="small" />
-            ) : (
-              <Text style={styles.mainBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{label}</Text>
-            )}
-          </PressableScale>
+          <MainButton label={label} onPress={onMainPress} disabled={load === 'loading'} loading={busy} />
         )}
       </Animated.View>
 
@@ -459,7 +505,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
         visible={showPicker}
         capsules={capsules}
         counts={counts}
-        selected={selectedIds}
+        selected={chosenIds}
         newSub={newCapsuleSub(itemCount, kind)}
         onToggle={toggleCapsule}
         onNew={goCreateCapsule}
@@ -468,7 +514,7 @@ export default function PreviewScreen({ route, navigation }: Props) {
       <DiscardSheet
         visible={showDiscard}
         subtitle={discardSubtitle(itemCount, kind)}
-        onDiscard={() => navigation.goBack()}
+        onDiscard={discard}
         onClose={() => setShowDiscard(false)}
       />
       <VideoTooLongSheet visible={showTooLong} info={tooLong} onClose={() => setShowTooLong(false)} />
@@ -506,11 +552,5 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF' },
   dotActive: { width: 18 },
   footer: { paddingTop: 15, paddingHorizontal: 16 },
-  mainBtn: {
-    height: 52, borderRadius: 26, paddingHorizontal: 20, backgroundColor: '#FFFFFF',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  mainBtnWaiting: { opacity: 0.4 },
-  mainBtnText: { color: '#0A0A0A', fontSize: 17, fontWeight: '700' },
   captionRow: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
 });

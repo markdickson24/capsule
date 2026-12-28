@@ -47,3 +47,6 @@ yarn-error.*
 .env
 
 .env.local
+
+# written by scripts/backfill-photo-thumbs
+superseded-thumbs.log

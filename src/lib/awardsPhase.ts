@@ -1,3 +1,4 @@
+import { dayAndTimeText, dayText } from './dateText';
 // Pure awards decisions and wording for the capsule's awards sheet.
 
 export type AwardsPhase = 'none' | 'voting' | 'counting' | 'winners';
@@ -59,13 +60,11 @@ export function winnerMeta(winnerCount: number, votes: number): string {
   return winnerCount > 1 ? `Co-winners · ${n} each` : n;
 }
 
-const day = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-
-export function closingSubtitle(phase: AwardsPhase, closesAt: string | null): string | undefined {
+export function closingSubtitle(phase: AwardsPhase, closesAt: string | null, now: number = Date.now()): string | undefined {
   const d = closesAt ? new Date(closesAt) : null;
   if (phase === 'voting') {
-    return d ? `Voting closes ${day(d)} at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : undefined;
+    return d ? `Voting closes ${dayAndTimeText(d, now)}` : undefined;
   }
   if (phase === 'counting') return 'Voting has closed';
-  return d ? `Voting closed ${day(d)}` : 'Voting closed';
+  return d ? `Voting closed ${dayText(d, now)}` : 'Voting closed';
 }

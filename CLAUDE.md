@@ -25,13 +25,14 @@ No linter. CI runs typecheck + tests on every PR.
 
 **Tests:**
 - **Prefer Tier 0.** Extract the decision into a pure function in `src/lib/<name>.ts` and assert it in `src/lib/<name>.test.ts`: top-level `import assert from 'node:assert/strict'`, straight-line assertions each commented with the real-world case, closing `console.log('<name>: all assertions passed')`. No `describe`/`it`, no registration. The module must not import `react-native`. Examples: `zoomMath.ts`, `galleryLayout.ts`, `mergeCapsuleUpdate.ts`.
-- **SQL fixes (RLS / trigger / RPC)** get a Tier 0 test that boots a local Postgres and loads the real migration SQL — copy `capsulesUpdateColumnGrants.test.ts` or `tombstoneTriggerCascadeDelete.test.ts`. Needs `initdb` on PATH or at `/Library/PostgreSQL/18/bin`.
+- **SQL fixes (RLS / trigger / RPC)** get a Tier 0 test on `test/migratedDb.ts`, which boots a local Postgres with every migration and the exact live capsule policies — copy `capsuleMemberConsent.test.ts`. Needs `initdb` on PATH or at `/Library/PostgreSQL/18/bin`.
 - **Tier 1 only for real rendering/interaction bugs**: render through `test/renderWithProviders.tsx`, mock `../../../lib/supabase` per file with a `mock`-prefixed chainable builder. Setup and mocks: `jest.config.js`, `test/setup.ts`.
 
 **Release:** merging to `main` changes nothing for users. Users only get code through `eas build --platform ios --profile production` → `eas submit` → TestFlight → App Review (OTA updates are off). Supabase changes (migrations, RLS, edge functions) go live immediately and must keep working with **every app build still installed**.
 
 ## Working style
 
+- **Ask questions in the question boxes** (the `AskUserQuestion` tool), never as a list in a chat message. Before designing or building a new feature, including Figma mockups, ask how it should work and wait for the answers. If there are more questions than fit in one box, ask a second round.
 - Before you start a task, say in a sentence or two what you plan to do. While you work, give a short update when you start a major new part, change the plan, or launch something slow.
 - Run every check you normally would, but don't run independent ones back to back: `npm run test:lib`, `npm run test:components` and `npm run typecheck` can run at the same time. Run iOS and EAS builds in the background and keep working on anything that doesn't depend on them.
 
@@ -74,9 +75,9 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 
 ### Supabase: RLS and grants ([database-and-rls](docs/architecture/database-and-rls.md))
 - A membership test always means `joined_at is not null`.
-- Never query `capsule_members` inside a `capsule_members` policy — go through a SECURITY DEFINER helper. Policies use `(select auth.uid())`.
+- Never query `capsule_members` or `capsules` inside a `capsule_members` policy (42P17 recursion) — go through a SECURITY DEFINER helper. Policies use `(select auth.uid())`.
 - A function called from an RLS policy must stay EXECUTE-granted to the querying role. Check `pg_policy` before revoking anything.
-- `users` SELECT is column-granted: never `select('*')`, `email`, `phone` or `push_token`. A new client-readable column needs `grant select (col)` in the same migration.
+- `users` SELECT is column-granted: never `select('*')`, `email`, `phone` or `push_token`. `capsule_members` is too (never `select('*')`, `checkin_lat` or `checkin_lng`). A new client-readable column on either needs `grant select (col)` in the same migration.
 - Client UPDATE on `capsule_members` and `media` is column-granted (`joined_at`, `live_activity_override`, `caption`). A new client-writable column needs `grant update (col)`.
 - `subscription_tier` is written only by `service_role` (`guard_subscription_tier`).
 - Create capsules and groups only through `create_capsule_with_owner` / `create_group_with_creator` (atomic; direct INSERT policies are gone).
@@ -89,7 +90,7 @@ Each rule exists because breaking it caused a real bug. The linked doc has the f
 ### Edge functions and crons ([crons-and-notifications](docs/architecture/crons-and-notifications.md))
 - Cron functions authenticate with `requireCronSecret` (`supabase/functions/_shared/cronAuth.ts`), which fails closed. Never write `if (SECRET && …)`. Never expose a secret comparison through a `public`-schema RPC.
 - Multi-file deploys need the nested layout (`<fn>/index.ts` + `_shared/cronAuth.ts`). After deploying, POST a wrong bearer: 401 = healthy, 500 = broken.
-- Per-minute crons are EXISTS-gated. Sends use claim-and-stamp (`update … where <stamp> is null returning`) and dedupe across overlapping tiers in one run.
+- Per-minute crons are EXISTS-gated. A sender claims and stamps a small batch in one SQL function, sends it, then claims the next; never stamp everything first and send at the end. All Expo sends go through `pushToUsers` (`_shared/expoPush.ts`).
 - Expo push: chunk ≤100 messages per request. User-authored text goes in the body, never the title.
 - `purge-cron-logs` keeps `cron.job_run_details` and `net._http_response` to 7 days (they had grown to 1.8 GB).
 

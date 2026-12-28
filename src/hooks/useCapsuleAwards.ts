@@ -163,7 +163,7 @@ export function useCapsuleAwards({ capsuleId, opened, closesAt, finalizedAt, mem
       if (raw.includes('42501') || raw.toLowerCase().includes('permission denied')) {
         message = 'Voting is closed for this capsule.';
       } else if (raw.includes('row-level security') || raw.includes('violates')) {
-        message = "That vote isn't allowed — voting may have closed.";
+        message = "Couldn't save your vote. Voting may have closed.";
       }
       toast.error(message);
       reportError(error, { where: 'awards.save', extra: { categoryId: c.id, targetType: c.target_type } });

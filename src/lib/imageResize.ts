@@ -25,10 +25,15 @@ function getWidth(uri: string): Promise<number | null> {
  * on its own, and running it unconditionally would also force a wasteful
  * re-encode pass on images that don't need one.
  */
-export async function resizeForUpload(uri: string): Promise<string> {
+export async function resizeForUpload(uri: string, stripMetadata = false): Promise<string> {
   const width = await getWidth(uri);
   if (typeof width === 'number' && width <= MAX_WIDTH) {
-    return uri;
+    if (!stripMetadata) return uri;
+    // Library photos carry GPS; a re-encode drops it.
+    const stripped = await ImageManipulator.manipulateAsync(uri, [], {
+      compress: 0.9, format: ImageManipulator.SaveFormat.JPEG,
+    });
+    return stripped.uri;
   }
 
   const result = await ImageManipulator.manipulateAsync(

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PressableScale from '../PressableScale';
-import { Avatar } from '../capsule/AwardsParts';
+import PersonAvatar from '../profile/PersonAvatar';
 import { ChevronRight, UserPlus } from '../capsule/CapsuleIcons';
 import { paletteFor } from '../../lib/homeCapsules';
 import type { GroupMemberProfile } from '../../lib/groups';
@@ -36,9 +36,11 @@ export default function GroupHeader({ groupId, name, members, meta, isCreator, o
 
       <View style={styles.faces}>
         {faces.map((m, i) => (
-          <Avatar
+          <PersonAvatar
             key={m.user_id}
-            member={{ id: m.user_id, name: m.users?.display_name ?? '', avatarUrl: m.users?.avatar_url ?? null }}
+            id={m.user_id}
+            name={m.users?.display_name ?? ''}
+            url={m.users?.avatar_url}
             size={56}
             fontSize={22}
             style={[styles.ring, i > 0 && styles.overlap]}

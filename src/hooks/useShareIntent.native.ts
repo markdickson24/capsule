@@ -5,6 +5,7 @@ import { navigationRef } from '../lib/navigationRef';
 import { shareIntentStash } from '../lib/shareIntentStash';
 import { PendingMedia } from '../types/navigation';
 import { probeVideoDurationMs } from '../lib/mediaDuration';
+import { uploadQueue } from '../lib/uploadQueue';
 
 function navigateWhenReady(fn: () => void, attemptsLeft = 50) {
   if (navigationRef.isReady()) {
@@ -34,6 +35,13 @@ async function filesToMedia(files: ShareFile[] | undefined | null): Promise<Pend
 
 export function useShareIntent(session: Session | null) {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
+
+  // Carry on with uploads an earlier run left unfinished. Here because this hook
+  // lives at the app root with the session and is native-only, like the saved queue.
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (userId) uploadQueue.resume(userId);
+  }, [userId]);
 
   useEffect(() => {
     if (!hasShareIntent) return;

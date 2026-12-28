@@ -10,6 +10,8 @@ export interface ScheduleDraft {
   /** The zone the anchor's wall clock is read in. */
   timeZone: string;
   reminderLeadHours: number | null;
+  /** An older group's saved schedule: `stored` is in UTC, `shown` is it in `timeZone`. */
+  legacy?: { recurrence: RecurrenceInterval; stored: RecurrenceAnchor; shown: RecurrenceAnchor };
 }
 
 export type FormMode = 'new' | 'manage';
@@ -47,7 +49,7 @@ export type StoredSchedule = Pick<GroupRow,
  */
 export function editableSchedule(
   group: StoredSchedule, deviceZone: string, now: Date,
-): { anchor: RecurrenceAnchor; timeZone: string } {
+): Pick<ScheduleDraft, 'anchor' | 'timeZone' | 'legacy'> {
   const timeZone = group.time_zone ?? deviceZone;
   const fresh = defaultAnchor(now, timeZone);
   const interval = group.recurrence_interval;
@@ -70,18 +72,16 @@ export function editableSchedule(
     - Date.UTC(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate())) / DAY_MS);
   // In a leap year, so February 29 survives the trip.
   const date = new Date(Date.UTC(2028, stored.month! - 1, stored.day! + days));
-  return {
-    timeZone,
-    anchor: {
-      weekday: (stored.weekday! + days + 7) % 7,
-      // 31 means the last day, so it wraps both ways.
-      dayOfMonth: ((stored.dayOfMonth! - 1 + days + 31) % 31) + 1,
-      month: date.getUTCMonth() + 1,
-      day: date.getUTCDate(),
-      hour: there.hour,
-      minute: there.minute,
-    },
+  const anchor: RecurrenceAnchor = {
+    weekday: (stored.weekday! + days + 7) % 7,
+    // 31 means the last day, so it wraps both ways.
+    dayOfMonth: ((stored.dayOfMonth! - 1 + days + 31) % 31) + 1,
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+    hour: there.hour,
+    minute: there.minute,
   };
+  return { timeZone, anchor, legacy: { recurrence: interval, stored, shown: anchor } };
 }
 
 export function scheduleChanged(saved: ScheduleDraft, draft: ScheduleDraft): boolean {
@@ -204,8 +204,11 @@ export function scheduleLine(
 function openings(draft: ScheduleDraft, now: number, count: number): Date[] {
   const found: Date[] = [];
   let from = new Date(now);
+  // Until it is changed, the server still reads an older group's schedule in UTC.
+  const old = draft.legacy;
+  const inUtc = old && !scheduleChanged({ ...draft, recurrence: old.recurrence, anchor: old.shown }, draft);
   for (let i = 0; i < count; i++) {
-    from = nextOccurrenceInZone(draft.recurrence, draft.anchor, draft.timeZone, from)!;
+    from = nextOccurrenceInZone(draft.recurrence, inUtc ? old.stored : draft.anchor, inUtc ? null : draft.timeZone, from)!;
     found.push(from);
   }
   return found;

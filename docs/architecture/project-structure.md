@@ -41,28 +41,29 @@ src/
   components/
     brand/                  # Logo.tsx (mark, wordmark, icon tile), ScriptTitle, OpeningAnimation, useOpeningHeld
     CapsuleMorph.tsx        # A capsule card grows into the capsule screen, and back
+    relive/                  # Relive it: RelivePlayer (modal and paging), ReliveSlide, ReliveTitlePage, ReliveEndPage
     capsule/                 # The capsule screen's parts: CapsuleHero + HeroImage (full-bleed top), CapsuleStats,
                              # CapsuleActions, CapsuleGrid, CapsuleCountdown, CheckInCard, MediaViewer, MediaGallery,
                              # Sheet and the sheets built on it (menu, people, invite, awards), ShareMenu
     share/                   # Share to story: ShareStoryModal, StoryCard (cards and stickers), StoryPhotoPicker, ShareStoryIcons
     create/                  # The create flow's parts: CreateTopBar, CreateButton, StepTransition, MomentStep, DetailsStep,
-                             # PreviewCard, PeopleStep, SealedView, and its sheets (date, options, group picker)
-    edit/                    # Edit capsule's parts: EditCard, EditDateSheet, EditOptionsSheet
+                             # PreviewCard, PeopleStep, SealedView, and its sheets (date, upload date, options, group
+                             # picker). Edit capsule uses the date and options sheets too
+    edit/                    # Edit capsule's parts: EditCard
     group/                   # The group page's parts: GroupHeader, GroupTopBar, TimelineRow, TimelineCards,
                              # GroupCapsuleCard, WeekRow, GroupCodeSheet, GroupMenuSheet, GroupPeopleSheet, ConfirmButtons
                              # The group forms' parts: FormTopBar, GroupCard, RepeatTabs, ScheduleSection,
                              # NextSteps, ScheduleSheet, DayChoices, WhoStep, recurrenceGate
     camera/                  # The camera's controls: GlassButton, ZoomStops, RecordShutter, LockTrack, CameraIcons
-    preview/                 # The Preview screen's parts: DestinationPill (also on the camera), CaptionPill, SheetButton, and its sheets
+    preview/                 # The Preview screen's parts: DestinationPill (also on the camera), CaptionPill, and its sheets
                              # (capsule picker, discard, video too long)
     entry/                   # Welcome, Log in, Sign up and Reset password: EntrySheet, EntryBackdrop, EntryField,
-                             # EntryButton, AppleButton, and entryPhoto (the one swappable picture)
+                             # AppleButton, and entryPhoto (the one swappable picture)
     onboarding/              # Onboarding's steps, backdrop and date sheet; the screen keeps the state and saving
     Enter.tsx               # Settle-in entrance; Late = delayed placeholders
     ColorPicker.tsx          # HSV picker (SV panel + hue slider + hex input), controlled, reusable
     ConfirmModal.tsx         # Cross-platform confirmation dialog — use instead of Alert.alert
     CapsuleCover.tsx         # A capsule's picture: its cover, else its gradient
-    DatePicker.tsx           # Shared date/time picker — custom calendar grid, month/year picker, quick presets, haptics
     join/JoinCard.tsx        # What you're about to join, and its buttons; shared by the QR scanner and JoinCapsuleConfirm
     JoinCapsuleConfirm.tsx   # Global confirm sheet for capsule://join deep links (module-level pub/sub + host,
                              # same idiom as toast/limitSheet; mounted in App.tsx). The deep link NEVER writes
@@ -72,7 +73,6 @@ src/
     alerts/                  # Alerts tab: AlertRow (with its capsule/person pictures), NeedsAnswerCard
     PeopleIcons.tsx          # Outline icons for Alerts and profiles
     Skeleton.tsx             # Shimmer skeleton loaders (SkeletonBox, SkeletonCard, SkeletonProfileCard, etc.)
-    VotingWindowPicker.tsx   # 24h / 48h / 7d / custom-hours picker for the Awards voting window
   context/
     ThemeContext.tsx         # accentColor per-user, loads from Supabase on auth
   hooks/
@@ -89,6 +89,7 @@ src/
     useDeepLinks.ts         # Handles every capsule:// link (join, reset-password, capsule, create)
     useLiveActivities.ts    # Keeps lock screen Live Activities in step with open capsules
     useWidgetSync.ts        # Writes the widgets' snapshot and covers
+    useAlertPushes(.native).ts  # Refreshes Alerts and its badge when a push arrives or is tapped
     usePushNotifications.native.ts  # Token registration + tap routing (iOS/Android only)
     usePushNotifications.web.ts     # No-op stub for web
     usePushNotifications.ts         # TS fallback stub
@@ -123,6 +124,8 @@ src/
     coverChoice.ts          # Pure: which picture a capsule shows (owner's cover, newest photo, none)
     capsuleHero.ts, capsuleScreen.ts, capsuleMosaic.ts, capsulePeople.ts, awardsPhase.ts, morphMath.ts
                             # Pure layout, wording and state decisions for the capsule screen
+    relive.ts, reliveStore.ts # Relive it: order, wording and paging (pure); progress on the device
+    takenAt.ts              # Pure: capture time from EXIF, and which dates to refuse
     storyShare.ts           # Pure: share-to-story wait, wording, photo choice, reminder and award
     storyDestinations.ts    # Sends the story image: Snapchat, Instagram, Messages, Save, share sheet
     cache.ts                # In-memory cache with TTL, invalidation, and pub/sub listeners
@@ -139,9 +142,11 @@ src/
     deepLinkRoute.ts        # parseDeepLink() — pure capsule:// router; strips the URL fragment
                             # before parsing so a token can't reach a route. Do NOT use the
                             # global URL class here (RN polyfill is http-only) — see "Deep links"
+    unlockPoll.ts           # When Home refetches around an unlock
     homeTypes.ts, homeCapsules.ts  # Home screen shapes + pure rules (phases, order, labels, palettes)
     alertsList.ts, notificationGrouping.ts  # Alerts rules (day sections, copy, per-capsule collapsing)
     profileTimeline.ts, profileForm.ts, friendsList.ts  # Profile, Edit profile and Friends pure rules
+    peopleSearch.ts         # People search queries and ranking
     publicProfile.ts        # Other people's profiles: shared-capsule order and wording
     joinPreview.ts          # Join card: capsule_join_preview row parsing, wording, card measurements
     joinCapsule.ts          # Preview fetch, the join write and the join-cover call
@@ -190,11 +195,13 @@ supabase/
                              # Auth: shared-secret Authorization header (REVENUECAT_WEBHOOK_SECRET), not CRON_SECRET
                              # — RevenueCat calls this directly, not via pg_cron. See "Monetization".
     create-group-capsules/   # Edge function: group reminders, then run_group_cycle per due group
-    _shared/                 # cronAuth.ts, contributionText.ts, joinCover.ts, paging.ts (chunked and paged reads),
+    _shared/                 # cronAuth.ts, cronRun.ts (time budget, answer first), expoPush.ts (the one Expo sender),
+                             # contributionText.ts, joinCover.ts, paging.ts (chunked and paged reads),
                              # groupOpenText.ts (the opening push for group capsules)
   migrations/                # Timestamped SQL migrations applied to the remote DB. supabase-schema.sql
                              # is the original schema and has drifted — the migrations are the source of truth.
 netlify/
-  edge-functions/            # join.ts (/join/*), group.ts (/g/*, the group poster page; rendering in
+  edge-functions/            # join.ts (/join/*, invite page and share card; rendering in
+                             # _shared/joinPage.ts), group.ts (/g/*, the group poster page; rendering in
                              # _shared/groupPage.ts)
 ```

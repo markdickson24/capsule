@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import PressableScale from '../PressableScale';
-import { Camera, Lock, Qr, Share, Trophy, UserPlus } from './CapsuleIcons';
+import { Camera, Lock, Play, Qr, Share, Trophy, UserPlus } from './CapsuleIcons';
 import { springTo } from '../../lib/motion';
 import type { MainAction } from '../../lib/capsuleScreen';
 
@@ -25,7 +25,7 @@ function Swap({ id, children }: { id: string; children: React.ReactNode }) {
   );
 }
 
-const MAIN_ICONS = { camera: Camera, trophy: Trophy, lock: Lock };
+const MAIN_ICONS = { camera: Camera, trophy: Trophy, lock: Lock, play: Play };
 
 /** The white pill and its two round neighbours. */
 export default function CapsuleActions({ action, second, onMain, onInvite, onSecond, mainRef, inviteRef, secondRef }: {
@@ -48,12 +48,13 @@ export default function CapsuleActions({ action, second, onMain, onInvite, onSec
         onPress={onMain}
         disabled={action.disabled}
         accessibilityRole="button"
-        accessibilityLabel={action.label}
+        accessibilityLabel={action.detail ? `${action.label}, ${action.detail}` : action.label}
         accessibilityState={{ disabled: action.disabled }}
       >
         <Swap id={action.label}>
-          <Icon size={20} color="#0A0A0A" strokeWidth={2} />
-          <Text style={styles.mainText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{action.label}</Text>
+          <Icon size={action.icon === 'play' ? 18 : 20} color="#0A0A0A" strokeWidth={2} />
+          <Text style={[styles.mainText, !!action.detail && styles.keepWhole]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{action.label}</Text>
+          {!!action.detail && <Text style={styles.detail} numberOfLines={1} maxFontSizeMultiplier={1.3}>{action.detail}</Text>}
         </Swap>
       </PressableScale>
       <PressableScale
@@ -88,5 +89,8 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   swap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mainText: { fontSize: 17, fontWeight: '700', color: '#0A0A0A' },
+  // With a detail beside it, the detail gives way first.
+  keepWhole: { flexShrink: 0 },
+  detail: { flexShrink: 1, fontSize: 14, fontWeight: '500', color: '#6B6B6B' },
   circle: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' },
 });

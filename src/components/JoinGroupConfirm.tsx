@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { JoinError, JoinPill } from './join/JoinCard';
 import PressableScale from './PressableScale';
@@ -10,7 +10,7 @@ import { useTheme } from '../context/ThemeContext';
 import { sessionStore } from '../lib/sessionStore';
 import { navigationRef } from '../lib/navigationRef';
 import { haptics } from '../lib/haptics';
-import { toast } from '../lib/toast';
+import { MAX_FONT_SCALE } from '../lib/uiTokens';
 import { fetchGroupPreview, joinGroup, GroupPreview } from '../lib/joinGroup';
 import { GROUP_LOOKUP_ERRORS, joinRows, peopleLine } from '../lib/groupJoinCopy';
 import { deviceTimeZone } from '../lib/groupSchedule';
@@ -40,6 +40,8 @@ const INITIAL_STATE: JoinGroupState = {
 
 /** A lookup slower than this gets a skeleton, so the tap doesn't look ignored. */
 const SKELETON_AFTER_MS = 500;
+
+const FAILED_MESSAGE = "Couldn't join. Try again.";
 
 let state = INITIAL_STATE;
 let open = openGroup;
@@ -80,10 +82,15 @@ export const joinGroupConfirm = {
       else setState(preview ? { visible: true, preview } : { visible: true, failure: GROUP_LOOKUP_ERRORS.notFound });
     } catch {
       if (request !== latestRequest) return;
-      setState({ visible: true, failure: GROUP_LOOKUP_ERRORS.other });
+      setState({ visible: true, failure: GROUP_LOOKUP_ERRORS.connection });
     } finally {
       clearTimeout(slow);
     }
+  },
+
+  /** The same lookup again. The code stays set, so nobody sees the sheet close. */
+  retry() {
+    if (state.code) joinGroupConfirm.request(state.code, open);
   },
 
   async accept() {
@@ -105,7 +112,7 @@ export const joinGroupConfirm = {
       setState({ joining: false, preview: null, failure: GROUP_LOOKUP_ERRORS.notFound });
     } else {
       setState({ joining: false, refused: status });
-      if (status === 'failed') toast.error("Couldn't join this group.");
+      if (status === 'failed') AccessibilityInfo.announceForAccessibility(FAILED_MESSAGE);
     }
   },
 
@@ -124,6 +131,32 @@ export const joinGroupConfirm = {
   },
 };
 
+/** A lookup with no card to show. `onRetry` only where asking again can help. */
+export function LookupFailure({ failure, onClose, onRetry }: {
+  failure: LookupError;
+  onClose: () => void;
+  onRetry?: () => void;
+}) {
+  return (
+    <View style={styles.failure} accessibilityLiveRegion="polite">
+      <Text style={styles.failureTitle} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{failure.title}</Text>
+      <Text style={styles.failureSub} maxFontSizeMultiplier={MAX_FONT_SCALE}>{failure.sub}</Text>
+      <View style={styles.close}>
+        {onRetry ? (
+          <View style={styles.retry}>
+            <JoinPill label="Try again" onPress={onRetry} />
+            <PressableScale style={styles.textButton} onPress={onClose} accessibilityRole="button">
+              <Text style={styles.textButtonLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>Close</Text>
+            </PressableScale>
+          </View>
+        ) : (
+          <JoinPill label="Close" onPress={onClose} />
+        )}
+      </View>
+    </View>
+  );
+}
+
 const ROW_ICONS = { camera: Camera, lock: Lock, photo: ImageIcon };
 
 /** The sheet's contents for a group. */
@@ -132,13 +165,11 @@ export function JoinGroupBody({ state: { preview, failure, joining, refused } }:
 
   if (failure) {
     return (
-      <View style={styles.failure} accessibilityLiveRegion="polite">
-        <Text style={styles.failureTitle} accessibilityRole="header">{failure.title}</Text>
-        <Text style={styles.failureSub}>{failure.sub}</Text>
-        <View style={styles.close}>
-          <JoinPill label="Close" onPress={joinGroupConfirm.hide} />
-        </View>
-      </View>
+      <LookupFailure
+        failure={failure}
+        onClose={joinGroupConfirm.hide}
+        onRetry={failure === GROUP_LOOKUP_ERRORS.connection ? joinGroupConfirm.retry : undefined}
+      />
     );
   }
   if (!preview) {
@@ -159,10 +190,10 @@ export function JoinGroupBody({ state: { preview, failure, joining, refused } }:
       <LinearGradient colors={paletteFor(preview.groupId).hero} style={styles.mark}>
         <Text style={styles.initial} maxFontSizeMultiplier={1}>{Array.from(preview.name)[0]?.toUpperCase()}</Text>
       </LinearGradient>
-      <Text style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite">
+      <Text style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>
         {blocked ?? `Join ${preview.name}?`}
       </Text>
-      <Text style={styles.people}>{peopleLine(preview.memberCount)}</Text>
+      <Text style={styles.people} maxFontSizeMultiplier={MAX_FONT_SCALE}>{peopleLine(preview.memberCount)}</Text>
 
       {blocked ? (
         <View style={styles.close}>
@@ -177,8 +208,8 @@ export function JoinGroupBody({ state: { preview, failure, joining, refused } }:
                 <View key={row.icon} style={styles.row}>
                   <Icon size={22} color={accentColor} />
                   <View style={styles.rowText}>
-                    <Text style={styles.rowTitle}>{row.title}</Text>
-                    <Text style={styles.rowSub}>{row.sub}</Text>
+                    <Text style={styles.rowTitle} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row.title}</Text>
+                    <Text style={styles.rowSub} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row.sub}</Text>
                   </View>
                 </View>
               );
@@ -187,12 +218,12 @@ export function JoinGroupBody({ state: { preview, failure, joining, refused } }:
           {preview.earlyLook ? (
             <View style={styles.early}>
               <Eye size={16} color="#888888" />
-              <Text style={styles.earlyText}>The owner can see photos early to keep things safe.</Text>
+              <Text style={styles.earlyText} maxFontSizeMultiplier={MAX_FONT_SCALE}>The owner can see photos early to keep things safe.</Text>
             </View>
           ) : null}
-          {refused === 'failed' ? <JoinError message="Could not join. Please try again." /> : null}
+          {refused === 'failed' ? <JoinError message={FAILED_MESSAGE} /> : null}
           <View style={styles.buttons}>
-            <JoinPill label="Join" onPress={joinGroupConfirm.accept} busy={joining} disabled={joining} />
+            <JoinPill label="Join group" onPress={joinGroupConfirm.accept} busy={joining} disabled={joining} />
             <PressableScale
               style={styles.textButton}
               onPress={joinGroupConfirm.hide}
@@ -200,7 +231,7 @@ export function JoinGroupBody({ state: { preview, failure, joining, refused } }:
               accessibilityRole="button"
               accessibilityState={{ disabled: joining }}
             >
-              <Text style={styles.textButtonLabel}>Not now</Text>
+              <Text style={styles.textButtonLabel} maxFontSizeMultiplier={MAX_FONT_SCALE}>Not now</Text>
             </PressableScale>
           </View>
         </>
@@ -228,4 +259,5 @@ const styles = StyleSheet.create({
   failureTitle: { fontSize: 22, lineHeight: 27, fontWeight: '800', letterSpacing: -0.33, color: '#FFFFFF' },
   failureSub: { marginTop: 9, fontSize: 15, lineHeight: 21, fontWeight: '500', color: '#888888' },
   close: { marginTop: 24 },
+  retry: { gap: 6 },
 });

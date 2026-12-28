@@ -1,6 +1,5 @@
 import React, { useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useEntrance, useReorderSlide } from '../../lib/motion';
 import PressableScale from '../PressableScale';
@@ -10,6 +9,8 @@ import { rowSubtitle } from '../../lib/homeCapsules';
 import type { HomeCapsule } from '../../lib/homeTypes';
 import AvatarStack from './AvatarStack';
 import { Lock, Users } from './HomeIcons';
+import { LockOpen } from '../PeopleIcons';
+import { Sparkle } from '../capsule/CapsuleIcons';
 
 /** Space HomeScreen leaves under each row. */
 export const ROW_GAP = 10;
@@ -37,7 +38,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
     capsule.title,
     capsule.ownerIsPro ? 'Pro' : null,
     subtitle,
-    `${count} ${count === 1 ? 'member' : 'members'}`,
+    `${count} ${count === 1 ? 'person' : 'people'}`,
   ].filter(Boolean).join(', ');
 
   const locked = capsule.phase !== 'opened';
@@ -66,7 +67,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
         <Animated.View ref={tile} collapsable={false} style={{ opacity: shown }}>
         <CapsuleCover capsuleId={capsule.id} cover={capsule.cover} scrim={locked} style={styles.tile}>
           {/* A locked capsule keeps its glyph on top of its cover. */}
-          {!locked ? (capsule.cover ? null : <Ionicons name="lock-open-outline" size={20} color="#FFFFFF" />)
+          {!locked ? (capsule.cover ? null : <LockOpen size={20} strokeWidth={2.2} />)
             : capsule.phase === 'together' ? <Users size={20} strokeWidth={2.2} />
             : <Lock size={20} strokeWidth={2.2} />}
         </CapsuleCover>
@@ -74,7 +75,7 @@ function CapsuleRow({ capsule, now, onPress, onLongPress, index, enter, innerRef
         <View style={styles.text}>
           <View style={styles.titleRow}>
             <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3}>{capsule.title}</Text>
-            {capsule.ownerIsPro && <Ionicons name="sparkles" size={13} color={accentColor} />}
+            {capsule.ownerIsPro && <Sparkle size={13} color={accentColor} />}
           </View>
           <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{subtitle}</Text>
         </View>

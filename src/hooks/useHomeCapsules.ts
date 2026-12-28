@@ -24,8 +24,8 @@ type CoverCache = { ids: string; covers: Covers };
 
 const currentUserId = () => sessionStore.get()?.user?.id ?? null;
 
-// Both fetchers return [] on error: useCachedFetch has no error path, and a
-// throw would surface as an unhandled rejection.
+// Both fetchers throw on error: an empty list would be cached and shown as
+// "you have no capsules".
 async function fetchRows(): Promise<HomeRow[]> {
   const userId = currentUserId();
   if (!userId) return [];
@@ -38,10 +38,7 @@ async function fetchRows(): Promise<HomeRow[]> {
     .eq('user_id', userId)
     .not('joined_at', 'is', null);
 
-  if (error || !data) {
-    if (error) reportError(error, { where: 'useHomeCapsules.rows' });
-    return [];
-  }
+  if (error || !data) throw error ?? new Error('No data');
 
   return (data as any[])
     .filter(row => row.capsules)
@@ -60,10 +57,7 @@ async function fetchInviteRows(): Promise<HomeInviteRow[]> {
     .is('archived_at', null)
     .neq('role', 'owner');
 
-  if (error || !data) {
-    if (error) reportError(error, { where: 'useHomeCapsules.invites' });
-    return [];
-  }
+  if (error || !data) throw error ?? new Error('No data');
   return data as unknown as HomeInviteRow[];
 }
 
@@ -85,10 +79,13 @@ export function useHomeCapsules(): {
   invites: HomeInvite[];
   /** Signed owner covers by storage key, archived capsules' included. */
   ownerCovers: Record<string, NonNullable<HomeCapsule['cover']>>;
+  /** No list yet and none coming. */
   loading: boolean;
-  refresh: (force?: boolean) => Promise<void>;
+  /** The last capsule query failed; `rows` keeps the previous list, if any. */
+  failed: boolean;
+  refresh: (force?: boolean, opts?: { invites?: boolean }) => Promise<void>;
 } {
-  const { data: rows, loading, refresh: refreshRows } = useCachedFetch<HomeRow[]>('capsules', fetchRows);
+  const { data: rows, failed, refresh: refreshRows } = useCachedFetch<HomeRow[]>('capsules', fetchRows);
   const { data: inviteRows, refresh: refreshInvites } = useCachedFetch<HomeInviteRow[]>('home-invites', fetchInviteRows);
 
   const [counts, setCounts] = useState<Record<string, number>>(
@@ -203,12 +200,15 @@ export function useHomeCapsules(): {
     return () => { live = false; };
   }, [rows, coverKeys, coverEpoch]);
 
-  const refresh = useCallback(async (force?: boolean) => {
+  // An expired cache or a refresh in progress must not hide a list we have.
+  const loading = rows === null && !failed;
+
+  const refresh = useCallback(async (force?: boolean, { invites = true } = {}) => {
     cache.invalidate(COVERS_KEY); // re-pick and re-sign once the new rows land
-    await Promise.all([refreshRows(force), refreshInvites(force)]);
+    await Promise.all([refreshRows(force), invites && refreshInvites(force)]);
   }, [refreshRows, refreshInvites]);
 
-  return { rows, capsules, archived, invites, ownerCovers, loading, refresh };
+  return { rows, capsules, archived, invites, ownerCovers, loading, failed, refresh };
 }
 
 /** A raw joined capsule, as returned in `rows` / `archived`. */

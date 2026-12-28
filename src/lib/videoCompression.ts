@@ -35,14 +35,16 @@ export function videoBitrateFor(durationSec: number): number {
 
 /**
  * Whether a video needs re-encoding before upload, and at what bitrate.
- * Returns null to upload the original as-is.
+ * Returns null to upload the original as-is. `stripMetadata` (library and share
+ * videos) always re-encodes: the original carries the GPS position.
  */
 export function videoCompressionPlan(
   probe: VideoProbe,
   sizeBytes: number,
+  stripMetadata = false,
 ): { maxDimension: number; videoBitrate: number } | null {
   const longSide = Math.max(probe.width, probe.height);
-  if (longSide <= MAX_VIDEO_DIMENSION && sizeBytes <= VIDEO_BUDGET_BYTES) return null;
+  if (!stripMetadata && longSide <= MAX_VIDEO_DIMENSION && sizeBytes <= VIDEO_BUDGET_BYTES) return null;
   return { maxDimension: MAX_VIDEO_DIMENSION, videoBitrate: videoBitrateFor(probe.durationSec) };
 }
 

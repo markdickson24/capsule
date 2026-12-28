@@ -38,36 +38,73 @@ export async function getFriendStatus(otherId: string): Promise<FriendStatus> {
   return data.requester_id === me ? 'outgoing' : 'incoming';
 }
 
-export async function sendFriendRequest(otherId: string): Promise<{ error?: string }> {
+/** `status` is set only when the write changed nothing: it is where the pair really stands. */
+export type FriendResult = { error?: string; status?: FriendStatus };
+
+async function unchanged(otherId: string, error: string): Promise<FriendResult> {
+  try {
+    return { status: await getFriendStatus(otherId) };
+  } catch {
+    return { error };
+  }
+}
+
+export async function sendFriendRequest(otherId: string): Promise<FriendResult> {
   const me = myId();
   if (!me) return { error: 'Not signed in' };
   if (me === otherId) return { error: "You can't friend yourself" };
+  const failed = 'Could not send request. Try again.';
   const { error } = await supabase
     .from('friendships')
     .insert({ requester_id: me, addressee_id: otherId, status: 'pending' });
-  if (error) {
-    // 23505 = pair already exists (race / already requested).
-    if (error.code === '23505') return {};
-    return { error: 'Could not send request. Try again.' };
-  }
-  return {};
+  if (!error) return {};
+  // 23505 = the pair already has a row, possibly their request to me.
+  if (error.code !== '23505') return { error: failed };
+  const now = await unchanged(otherId, failed);
+  return now.status === 'none' ? { error: failed } : now;
 }
 
 /** Accept an incoming request (I'm the addressee). */
-export async function acceptFriendRequest(otherId: string): Promise<{ error?: string }> {
+export async function acceptFriendRequest(otherId: string): Promise<FriendResult> {
   const me = myId();
   if (!me) return { error: 'Not signed in' };
-  const { error } = await supabase
+  const failed = 'Could not accept request. Try again.';
+  const { data, error } = await supabase
     .from('friendships')
     .update({ status: 'accepted' })
     .eq('requester_id', otherId)
     .eq('addressee_id', me)
-    .eq('status', 'pending');
-  if (error) return { error: 'Could not accept request. Try again.' };
-  return {};
+    .eq('status', 'pending')
+    .select('id');
+  if (error) return { error: failed };
+  return data?.length ? {} : unchanged(otherId, failed);
 }
 
-/** Decline an incoming request, cancel a sent one, or unfriend — all delete the pair row. */
+// Pending only: a stale screen must never delete an accepted friendship.
+async function deleteRequest(requester: string, addressee: string, otherId: string): Promise<FriendResult> {
+  const failed = 'Could not update. Try again.';
+  const { data, error } = await supabase
+    .from('friendships')
+    .delete()
+    .eq('requester_id', requester)
+    .eq('addressee_id', addressee)
+    .eq('status', 'pending')
+    .select('id');
+  if (error) return { error: failed };
+  return data?.length ? {} : unchanged(otherId, failed);
+}
+
+export async function declineFriendRequest(otherId: string): Promise<FriendResult> {
+  const me = myId();
+  return me ? deleteRequest(otherId, me, otherId) : { error: 'Not signed in' };
+}
+
+export async function cancelFriendRequest(otherId: string): Promise<FriendResult> {
+  const me = myId();
+  return me ? deleteRequest(me, otherId, otherId) : { error: 'Not signed in' };
+}
+
+/** Unfriend: deletes the pair row whatever its status. */
 export async function removeFriendship(otherId: string): Promise<{ error?: string }> {
   const me = myId();
   if (!me) return { error: 'Not signed in' };

@@ -1,7 +1,8 @@
 import React, { memo, useRef } from 'react';
 import { Animated, View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import { Play } from '../capsule/CapsuleIcons';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 import type { Tile, TimelineSection } from '../../lib/profileTimeline';
 import { paletteFor } from '../../lib/homeCapsules';
 import PressableScale from '../PressableScale';
@@ -19,7 +20,7 @@ function MosaicTile({ tile, style }: { tile: Tile; style: object }) {
       />
       {tile.isVideo && (
         <View style={styles.play}>
-          <Ionicons name="play" size={12} color="#FFFFFF" />
+          <Play size={12} color="#FFFFFF" />
         </View>
       )}
     </View>
@@ -68,10 +69,10 @@ function TimelineSectionView({ section, onPress }: {
       accessibilityLabel={[heading, title, memories].filter(Boolean).join(', ')}
     >
       <View style={styles.header}>
-        {heading ? <Text style={styles.month}>{heading}</Text> : null}
+        {heading ? <Text style={styles.month} maxFontSizeMultiplier={MAX_FONT_SCALE}>{heading}</Text> : null}
         <View style={styles.meta}>
-          <Text style={[styles.metaText, styles.metaTitle]} numberOfLines={1}>{title}</Text>
-          {count === null ? null : <Text style={styles.metaText}> · {count}</Text>}
+          <Text style={[styles.metaText, styles.metaTitle]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>{title}</Text>
+          {count === null ? null : <Text style={styles.metaText} maxFontSizeMultiplier={MAX_FONT_SCALE}> · {count}</Text>}
         </View>
       </View>
       <Animated.View ref={mosaic} collapsable={false} style={{ opacity: shown }}>

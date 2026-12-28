@@ -151,3 +151,33 @@ export function videoCapTier(
   if (ownedByCurrentUser && (currentUserIsPro || entitlementsLoading)) return 'pro';
   return ownerDbTier;
 }
+
+/**
+ * May this user export the capsule? Owner only. Export has no server gate, so
+ * the owner's own live Pro counts before the webhook lands, and loading fails open.
+ */
+export function canExport(
+  ownerDbTier: string | null | undefined,
+  ownedByCurrentUser: boolean,
+  currentUserIsPro: boolean,
+  entitlementsLoading: boolean,
+): boolean {
+  return ownedByCurrentUser
+    && videoCapTier(ownerDbTier, ownedByCurrentUser, currentUserIsPro, entitlementsLoading) === 'pro';
+}
+
+/**
+ * Why an owner at a free cap shouldn't be sold Pro: they have it and the webhook
+ * hasn't set the DB tier yet ('syncing'), or we don't know ('checking').
+ * Wording only: photo and member caps stay on the DB tier, as the triggers do.
+ */
+export function unsyncedPlan(
+  ownerDbTier: string | null | undefined,
+  ownedByCurrentUser: boolean,
+  currentUserIsPro: boolean,
+  entitlementsLoading: boolean,
+): 'syncing' | 'checking' | null {
+  if (!ownedByCurrentUser || ownerDbTier === 'pro') return null;
+  if (entitlementsLoading) return 'checking';
+  return currentUserIsPro ? 'syncing' : null;
+}

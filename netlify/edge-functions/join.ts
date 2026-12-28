@@ -1,6 +1,7 @@
 import type { Config, Context } from "@netlify/edge-functions";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { wordmarkSvg } from "./_shared/groupPage.ts";
+import { type JoinPreview, cardText, renderJoinPage } from "./_shared/joinPage.ts";
 // NOT a top-level import. resvg_wasm fetches and instantiates a .wasm module at
 // import time; if that fails in the edge runtime the failure happens before any
 // handler code runs, so no amount of try/catch inside the handler can contain it
@@ -13,29 +14,11 @@ async function loadRenderer(): Promise<RenderSvg> {
   return (mod as { render: RenderSvg }).render;
 }
 
-interface JoinPreview {
-  id: string;
-  title: string;
-  owner_name: string;
-  owner_avatar: string | null;
-  member_count: number;
-  already_member: boolean;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 /**
  * "unavailable" = we could not ask (missing config, network, bad key).
  * "missing"     = we asked and the capsule genuinely isn't there.
  *
- * The distinction matters: the redirect into the app needs no data at all —
+ * The distinction matters: the link into the app needs no data at all —
  * the capsule id is in the URL — so an infrastructure failure must NOT take
  * the invite down. Only a genuine miss should 404.
  */
@@ -89,11 +72,6 @@ async function fetchPreview(capsuleId: string): Promise<PreviewResult> {
   } catch (e) {
     return { kind: "unavailable", reason: String(e) };
   }
-}
-
-function formatDescription(memberCount: number): string {
-  const subject = memberCount === 1 ? "1 person is" : `${memberCount} people are`;
-  return `${subject} already in. Add your photos before it locks.`;
 }
 
 const CARD_WIDTH = 1200;
@@ -250,7 +228,9 @@ async function fetchAvatarDataUri(url: string | null): Promise<string | null> {
 }
 
 function buildCardSvg(preview: JoinPreview, avatarDataUri: string | null): string {
-  const titleLines = wrapTitle(preview.title, 22, 2);
+  const ownerName = cardText(preview.owner_name) || "Someone";
+  const initial = cardText(ownerName.charAt(0).toUpperCase());
+  const titleLines = wrapTitle(cardText(preview.title), 22, 2);
   const titleSvg = titleLines
     .map((line, i) => `<tspan x="80" dy="${i === 0 ? 0 : 64}">${escapeXml(line)}</tspan>`)
     .join("");
@@ -262,7 +242,7 @@ function buildCardSvg(preview: JoinPreview, avatarDataUri: string | null): strin
     ? `<clipPath id="avatarClip"><circle cx="120" cy="120" r="40"/></clipPath>
        <image href="${avatarDataUri}" x="80" y="80" width="80" height="80" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
     : `<circle cx="120" cy="120" r="40" fill="${ACCENT}" fill-opacity="0.2"/>
-       <text x="120" y="132" font-size="32" font-weight="700" fill="${ACCENT}" text-anchor="middle">${escapeXml(preview.owner_name.charAt(0).toUpperCase())}</text>`;
+       <text x="120" y="132" font-size="32" font-weight="700" fill="${ACCENT}" text-anchor="middle">${escapeXml(initial)}</text>`;
 
   return `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -276,65 +256,9 @@ function buildCardSvg(preview: JoinPreview, avatarDataUri: string | null): strin
   ${wordmarkSvg(ACCENT, 'x="80" y="220" width="261" height="76"')}
   <text x="80" y="400" font-size="56" font-weight="700" fill="#FFFFFF">${titleSvg}</text>
   ${avatarMarkup}
-  <text x="176" y="112" font-size="28" font-weight="600" fill="${ACCENT}">${escapeXml(preview.owner_name)} invited you</text>
+  <text x="176" y="112" font-size="28" font-weight="600" fill="${ACCENT}">${escapeXml(ownerName)} invited you</text>
   <text x="176" y="146" font-size="24" fill="#888888">${escapeXml(subtitle)}</text>
 </svg>`;
-}
-
-function renderPage(capsuleId: string, preview: JoinPreview | null): string {
-  // Degraded mode: generic copy, but the redirect below is identical, so the
-  // invite still works. Only the unfurl preview is less pretty.
-  const title = escapeHtml(preview?.title ?? "a Capsule");
-  const owner = escapeHtml(preview?.owner_name ?? "Someone");
-  const description = preview
-    ? formatDescription(preview.member_count)
-    : "Add your photos before it locks.";
-  const pageUrl = `https://getcapsuleapp.com/join/${capsuleId}`;
-  const imageUrl = preview
-    ? `https://getcapsuleapp.com/join/${capsuleId}/image`
-    : "https://getcapsuleapp.com/og-image.jpg";
-  const appUrl = `capsule://join/${capsuleId}`;
-  const fallbackUrl = preview
-    ? `https://getcapsuleapp.com/?invited_by=${encodeURIComponent(preview.owner_name)}&capsule=${encodeURIComponent(preview.title)}`
-    : "https://getcapsuleapp.com/";
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${owner} invited you to "${title}" — Capsule</title>
-<meta name="robots" content="noindex" />
-<link rel="icon" type="image/png" href="https://getcapsuleapp.com/favicon.png?v=2" />
-<meta name="description" content="${escapeHtml(description)}" />
-<meta property="og:type" content="website" />
-<meta property="og:url" content="${pageUrl}" />
-<meta property="og:title" content="${owner} invited you to &quot;${title}&quot;" />
-<meta property="og:description" content="${escapeHtml(description)}" />
-<meta property="og:image" content="${imageUrl}" />
-<meta property="og:image:width" content="1200" />
-<meta property="og:image:height" content="630" />
-<meta name="twitter:card" content="summary_large_image" />
-<style>body{background:#0A0A0A;color:#fff;font-family:-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:0 24px;}p{margin:0 0 20px;color:#888;}.mark{width:168px;height:49px;margin-bottom:28px;}button{background:${ACCENT};color:#fff;border:none;border-radius:12px;padding:14px 28px;font-size:17px;font-weight:600;font-family:inherit;cursor:pointer;}</style>
-</head>
-<body>
-${wordmarkSvg("#fff", 'class="mark" role="img" aria-label="Capsule"')}
-<p>${owner} invited you to &quot;${title}&quot;</p>
-<button id="joinBtn" type="button">Join ${title}</button>
-<script>
-  // A capsule:// deep link performs a real membership write on open — it
-  // must only ever fire from an explicit user gesture, never automatically
-  // on page load (that would let any cross-origin navigation to this page
-  // silently enroll a signed-in visitor).
-  document.getElementById('joinBtn').addEventListener('click', function () {
-    window.location.href = ${JSON.stringify(appUrl)};
-    setTimeout(function () {
-      window.location.href = ${JSON.stringify(fallbackUrl)};
-    }, 1200);
-  });
-</script>
-</body>
-</html>`;
 }
 
 // Every real capsule id is a server-generated UUID (Postgres
@@ -369,9 +293,10 @@ export default async (req: Request, _context: Context) => {
   const preview = result.kind === "ok" ? result.preview : null;
 
   if (isImage) {
-    // No data means no card to draw. Hand back the static site OG image rather
-    // than erroring, so unfurls still show something on-brand.
-    if (!preview) {
+    // No data, or a title with nothing the card can draw (all emoji, all Japanese), means
+    // no card. Hand back the static site OG image rather than erroring, so unfurls still
+    // show something on-brand.
+    if (!preview || !/[\p{L}\p{N}]/u.test(cardText(preview.title))) {
       return Response.redirect("https://getcapsuleapp.com/og-image.jpg", 302);
     }
     try {
@@ -397,7 +322,7 @@ export default async (req: Request, _context: Context) => {
     }
   }
 
-  return new Response(renderPage(capsuleId, preview), {
+  return new Response(renderJoinPage(capsuleId, preview), {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -405,11 +330,10 @@ export default async (req: Request, _context: Context) => {
       // Don't cache a degraded page for 5 minutes at the edge — once the data
       // source is healthy again the next request should get the rich version.
       "Cache-Control": preview ? "public, max-age=300" : "no-store",
-      // Defense in depth: this page has exactly one inline <script> and one
-      // inline <style>, both required for the redirect-into-app flow. No
-      // external resources are ever loaded except images (og:image).
+      // Defense in depth: the page has one inline <style> and no script. No
+      // external resources are ever loaded except images.
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https:",
+        "default-src 'none'; style-src 'unsafe-inline'; img-src https:",
     },
   });
 };

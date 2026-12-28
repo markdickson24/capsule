@@ -26,6 +26,8 @@ function mockRow(id: string, over: object) {
   };
 }
 
+let mockNoCapsules = false;
+
 jest.mock('../../../lib/supabase', () => {
   function mockBuilder(table: string) {
     let pending = false;
@@ -33,6 +35,7 @@ jest.mock('../../../lib/supabase', () => {
       is: (col: string) => { if (col === 'joined_at') pending = true; return chain; },
       then: (resolve: (v: any) => void) => {
         if (table !== 'capsule_members') { resolve({ data: [], error: null }); return; }
+        if (mockNoCapsules) { resolve({ data: [], error: null }); return; }
         resolve({
           error: null,
           data: pending
@@ -63,23 +66,24 @@ test('locked, proximity, opened and invited capsules render, and long-press open
 
   // By label: the hero and rows hide their inner text from accessibility and
   // carry one combined label instead.
-  await screen.findByLabelText(/^Wedding, Locked · 86 memories inside, Unlocks in 2 days/);
+  await screen.findByLabelText(/^Wedding, Locked · 86 memories inside, Opens in 2 days/);
   expect(screen.getByLabelText('Ava’s invite to Party, Join')).toBeTruthy();
   expect(screen.getByLabelText('Big Sur, Together')).toBeTruthy();
 
-  // Past its date but not yet flipped by the cron: no "UNLOCKS IN" above it.
+  // Past its date but not yet flipped by the cron: no "OPENS IN" above it.
   // Only Wedding has that label.
-  expect(screen.getByLabelText(/^Tonight, Locked · 86 memories inside, Unlocking…/)).toBeTruthy();
-  expect(screen.getAllByText('UNLOCKS IN', { includeHiddenElements: true })).toHaveLength(1);
+  expect(screen.getByLabelText(/^Tonight, Locked · 86 memories inside, Opening…/)).toBeTruthy();
+  expect(screen.getAllByText('OPENS IN', { includeHiddenElements: true })).toHaveLength(1);
 
-  await fireEvent(screen.getByLabelText(/^Wedding, Unlocks in 2 days/), 'longPress');
+  await fireEvent(screen.getByLabelText(/^Wedding, Opens in 2 days/), 'longPress');
   expect(await screen.findByText('Archive')).toBeTruthy();
-  expect(screen.getByText('Edit')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Cancel'));
+  expect(screen.getByText('Edit capsule')).toBeTruthy();
+  // The scrim and the sheet's × are both "Close"; the × comes last.
+  await fireEvent.press(screen.getAllByLabelText('Close').at(-1)!);
 
   await fireEvent(screen.getByLabelText(/^Tahoe, Opened [A-Z]/), 'longPress');
   expect(await screen.findByText('Archive')).toBeTruthy();
-  expect(screen.queryByText('Edit')).toBeNull();
+  expect(screen.queryByText('Edit capsule')).toBeNull();
 });
 
 const mockNavigate = jest.fn();
@@ -110,8 +114,8 @@ test('the sort button reorders the rows and its label follows every tap', async 
   sessionStore.set({ user: { id: mockUserId } } as any);
   await render(<HomeScreen />, { wrapper: AllProviders });
   await screen.findByLabelText(/^Wedding, Locked/);
-  // Rows end in "N members"; rings and hero cards don't.
-  const order = () => screen.getAllByLabelText(/, \d+ members?$/).map(n => String(n.props.accessibilityLabel).split(',')[0]);
+  // Rows end in "N people"; rings and hero cards don't.
+  const order = () => screen.getAllByLabelText(/, \d+ (person|people)$/).map(n => String(n.props.accessibilityLabel).split(',')[0]);
 
   const newest = order();
   await fireEvent.press(screen.getByLabelText('Sorted by date created'));
@@ -123,4 +127,14 @@ test('the sort button reorders the rows and its label follows every tap', async 
   await fireEvent.press(screen.getByLabelText('Sorted by soonest'));
   expect(screen.getByText('Created')).toBeTruthy();
   expect(order()).toEqual(newest);
+});
+
+test('with no capsules, Home offers to make the first one', async () => {
+  cache.clear();
+  sessionStore.set({ user: { id: mockUserId } } as any);
+  mockNoCapsules = true;
+  await render(<HomeScreen />, { wrapper: AllProviders });
+  expect(await screen.findByText('Make your first capsule')).toBeTruthy();
+  expect(screen.getByLabelText('New capsule')).toBeTruthy();
+  mockNoCapsules = false;
 });

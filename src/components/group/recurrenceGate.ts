@@ -5,7 +5,7 @@ export function recurrenceGate() {
   proGateHit({
     currentUserIsHost: true,
     guestMessage: '',
-    title: 'Recurring groups are a Pro feature',
-    ownerMessage: 'Capsule Pro unlocks auto-scheduled group capsules.',
+    title: 'Repeating groups come with Capsule Pro',
+    ownerMessage: 'With Capsule Pro a group can start its own capsules on a schedule.',
   });
 }

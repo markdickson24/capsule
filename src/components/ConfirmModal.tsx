@@ -1,8 +1,8 @@
-import React from 'react';
-import LoadingBrand from './LoadingBrand';
-import {
-  View, Text, StyleSheet, Modal, TouchableOpacity,
-} from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import Sheet from './capsule/Sheet';
+import MainButton from './MainButton';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../lib/uiTokens';
 
 interface ConfirmModalProps {
   visible: boolean;
@@ -17,7 +17,7 @@ interface ConfirmModalProps {
 }
 
 /**
- * Cross-platform confirmation dialog. Use instead of Alert.alert — Alert does
+ * Cross-platform confirmation sheet. Use instead of Alert.alert — Alert does
  * not render on React Native Web, so web confirmations silently no-op.
  */
 export default function ConfirmModal({
@@ -31,74 +31,39 @@ export default function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  // Callers often clear their state on close; keep the words while it slides away.
+  const current = { title, message, confirmLabel, cancelLabel, destructive };
+  const last = useRef(current);
+  if (visible) last.current = current;
+  const shown = last.current;
+
+  // The keyboard would cover the buttons. Once isn't enough: a swipe back that
+  // is stopped to ask gives the field its focus again when it settles.
+  useEffect(() => {
+    if (!visible) return;
+    Keyboard.dismiss();
+    const back = Keyboard.addListener('keyboardDidShow', () => Keyboard.dismiss());
+    const settled = setTimeout(() => Keyboard.dismiss(), 500);
+    return () => { back.remove(); clearTimeout(settled); };
+  }, [visible]);
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onCancel}
-              disabled={loading}
-            >
-              <Text style={styles.cancelText}>{cancelLabel}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.confirmBtn, destructive && styles.confirmBtnDestructive]}
-              onPress={onConfirm}
-              disabled={loading}
-            >
-              {loading ? (
-                <LoadingBrand size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.confirmText}>{confirmLabel}</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
+    <Sheet visible={visible} onClose={onCancel} locked={loading} title={shown.title}>
+      <Text style={styles.message} maxFontSizeMultiplier={MAX_FONT_SCALE}>{shown.message}</Text>
+      <View style={styles.actions}>
+        <MainButton
+          label={shown.confirmLabel}
+          tone={shown.destructive ? 'destructive' : 'primary'}
+          loading={loading}
+          onPress={onConfirm}
+        />
+        <MainButton label={shown.cancelLabel} tone="secondary" disabled={loading} onPress={onCancel} />
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#2A2A2A',
-    padding: 24,
-    gap: 8,
-  },
-  title: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
-  message: { fontSize: 15, color: '#888888', lineHeight: 21 },
-  actions: { flexDirection: 'row', gap: 12, marginTop: 16 },
-  cancelBtn: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    backgroundColor: '#2A2A2A',
-  },
-  cancelText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
-  confirmBtn: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    backgroundColor: '#2A2A2A',
-  },
-  confirmBtnDestructive: { backgroundColor: '#FF3B30' },
-  confirmText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  message: { fontSize: 15, color: TEXT_GREY, lineHeight: 21 },
+  actions: { gap: 10 },
 });

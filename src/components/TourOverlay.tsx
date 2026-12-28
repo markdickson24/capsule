@@ -1,17 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Dimensions, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTour } from '../context/TourContext';
 import { useTheme } from '../context/ThemeContext';
+import MainButton from './MainButton';
+import { MAX_FONT_SCALE, TEXT_GREY } from '../lib/uiTokens';
 
 const DIM = 'rgba(0,0,0,0.72)';
 const TOOLTIP_W = 300;
 
 export default function TourOverlay() {
   const { active, steps, stepIndex, currentRect, next, back, skip } = useTour();
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const insets = useSafeAreaInsets();
   const { width: SW, height: SH } = Dimensions.get('window');
+  const [cardH, setCardH] = useState(0);
 
   if (!active) return null;
   const step = steps[stepIndex];
@@ -20,17 +23,19 @@ export default function TourOverlay() {
   const isLast = stepIndex === steps.length - 1;
   const rect = currentRect;
 
-  // Tooltip placement: below the target if it's in the top ~60% of the screen,
-  // else above. No target (finish card) => centered.
+  // Tooltip placement: below the target if it's in the top ~60% of the screen
+  // and the card fits there, else above. No target (finish card) => centered.
+  const minTop = insets.top + 12;
+  const maxTop = SH - insets.bottom - 12 - cardH;
   let tooltipTop: number;
   if (!rect) {
-    tooltipTop = SH / 2 - 90;
-  } else if (rect.y + rect.height < SH * 0.6) {
-    tooltipTop = rect.y + rect.height + 14;
+    tooltipTop = (SH - cardH) / 2;
   } else {
-    tooltipTop = rect.y - 14 - 170; // approx card height; clamped below
+    const below = rect.y + rect.height + 14;
+    const above = rect.y - 14 - cardH;
+    tooltipTop = below <= maxTop && (rect.y + rect.height < SH * 0.6 || above < minTop) ? below : above;
   }
-  tooltipTop = Math.max(insets.top + 12, Math.min(tooltipTop, SH - insets.bottom - 190));
+  tooltipTop = Math.max(minTop, Math.min(tooltipTop, maxTop));
   const tooltipLeft = Math.max(12, Math.min((SW - TOOLTIP_W) / 2, SW - TOOLTIP_W - 12));
 
   const swallow = (e: any) => { e.stopPropagation?.(); };
@@ -52,9 +57,13 @@ export default function TourOverlay() {
       )}
 
       {/* Tooltip card */}
-      <View style={[styles.card, { top: tooltipTop, left: tooltipLeft, width: TOOLTIP_W }]}>
-        <Text style={styles.title} maxFontSizeMultiplier={1.3}>{step.title}</Text>
-        <Text style={styles.body} maxFontSizeMultiplier={1.4}>{step.body}</Text>
+      <View
+        // Hidden for the one frame before it has been measured.
+        style={[styles.card, { top: tooltipTop, left: tooltipLeft, width: TOOLTIP_W, opacity: cardH ? 1 : 0 }]}
+        onLayout={e => setCardH(e.nativeEvent.layout.height)}
+      >
+        <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE}>{step.title}</Text>
+        <Text style={styles.body} maxFontSizeMultiplier={MAX_FONT_SCALE}>{step.body}</Text>
 
         <View style={styles.dots}>
           {steps.map((s, i) => (
@@ -63,18 +72,21 @@ export default function TourOverlay() {
         </View>
 
         <View style={styles.actions}>
-          <Pressable onPress={skip} accessibilityRole="button" accessibilityLabel="Skip tour" hitSlop={8}>
-            <Text style={styles.skip}>Skip</Text>
+          <Pressable onPress={skip} accessibilityRole="button" accessibilityLabel="Skip tour" hitSlop={8} style={styles.skipBtn}>
+            <Text style={styles.skip} maxFontSizeMultiplier={MAX_FONT_SCALE}>Skip</Text>
           </Pressable>
           <View style={styles.rightActions}>
             {stepIndex > 0 && (
               <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Previous step" hitSlop={8} style={styles.backBtn}>
-                <Text style={styles.backText}>Back</Text>
+                <Text style={styles.backText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Back</Text>
               </Pressable>
             )}
-            <Pressable onPress={isLast ? skip : next} accessibilityRole="button" accessibilityLabel={isLast ? 'Finish tour' : 'Next step'} style={[styles.nextBtn, { backgroundColor: accentColor }]}>
-              <Text style={[styles.nextText, { color: onAccentColor }]}>{isLast ? 'Done' : 'Next'}</Text>
-            </Pressable>
+            <MainButton
+              label={isLast ? 'Done' : 'Next'}
+              onPress={isLast ? skip : next}
+              accessibilityLabel={isLast ? 'Finish tour' : 'Next step'}
+              style={styles.nextBtn}
+            />
           </View>
         </View>
       </View>
@@ -85,19 +97,18 @@ export default function TourOverlay() {
 const styles = StyleSheet.create({
   panel: { position: 'absolute', backgroundColor: DIM },
   card: {
-    position: 'absolute', backgroundColor: '#1A1A1A', borderRadius: 16, padding: 18,
-    borderWidth: 1, borderColor: '#2A2A2A',
+    position: 'absolute', backgroundColor: '#1A1A1A', borderRadius: 24, padding: 18,
     ...Platform.select({ default: { shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } }, web: {} }),
   },
-  title: { color: '#FFFFFF', fontSize: 17, fontWeight: '700', marginBottom: 6 },
-  body: { color: '#888888', fontSize: 14, lineHeight: 20 },
+  title: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', marginBottom: 6 },
+  body: { color: TEXT_GREY, fontSize: 15, lineHeight: 21 },
   dots: { flexDirection: 'row', gap: 6, marginTop: 14, marginBottom: 4 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 },
   rightActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  skip: { color: '#888888', fontSize: 14, fontWeight: '500' },
-  backBtn: { paddingVertical: 8, paddingHorizontal: 12 },
+  skipBtn: { minHeight: 44, justifyContent: 'center' },
+  skip: { color: TEXT_GREY, fontSize: 14, fontWeight: '500' },
+  backBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
   backText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-  nextBtn: { paddingVertical: 8, paddingHorizontal: 18, borderRadius: 10 },
-  nextText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  nextBtn: { minHeight: 44, paddingHorizontal: 22 },
 });

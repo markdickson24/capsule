@@ -1,5 +1,6 @@
 // Pure decisions behind the group page. No react-native imports.
 import { nextOccurrenceInZone, zonedParts, RecurrenceAnchor } from './recurrence';
+import { shortDayText } from './dateText';
 import { dayLabel, deviceTimeZone, scheduleLine, MONTHS } from './groupSchedule';
 import type { GroupRow } from './groups';
 
@@ -70,17 +71,12 @@ export function capsuleName(title: string, groupName: string, fromSchedule = fal
   return rest.trim() || title || groupName;
 }
 
-/** "Dec 1", with the year when it isn't this year. */
-function shortDate(date: Date, now: number): string {
-  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : `, ${date.getFullYear()}`;
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}${year}`;
-}
-
 export function capsulePhase(c: TimelineCapsule, now: number): CapsulePhase {
   if (c.status === 'unlocked') return 'opened';
   if (c.contribution_start_at && new Date(c.contribution_start_at).getTime() > now) return 'notStarted';
   // A proximity unlock_at is a placeholder: it must never be shown or counted to.
-  return c.unlock_mode === 'proximity' ? 'together' : 'locked';
+  if (c.unlock_mode === 'proximity') return 'together';
+  return c.unlock_mode === 'both' && new Date(c.unlock_at).getTime() <= now ? 'together' : 'locked';
 }
 
 const opensAt = (c: TimelineCapsule) => (c.unlock_mode === 'proximity' ? Infinity : new Date(c.unlock_at).getTime());
@@ -149,7 +145,7 @@ export function timelineItems<C extends TimelineCapsule>({
     const at = openedAt(capsule);
     const label = phase === 'notStarted' ? 'Not started yet'
       : phase !== 'opened' ? 'Now · locked'
-      : at === null ? 'Opened' : `Opened ${shortDate(new Date(at), now)}`;
+      : at === null ? 'Opened' : `Opened ${shortDayText(new Date(at), now)}`;
     items.push({ key: capsule.id, kind: 'capsule', capsule, phase, label, collecting: capsule === collecting });
   };
 
@@ -185,7 +181,7 @@ export function timelineItems<C extends TimelineCapsule>({
   } else {
     const made = new Date(group.created_at);
     const today = made.toDateString() === new Date(now).toDateString();
-    items.push({ key: 'made', kind: 'made', label: `Group made ${today ? 'today' : shortDate(made, now)}` });
+    items.push({ key: 'made', kind: 'made', label: `Group made ${today ? 'today' : shortDayText(made, now)}` });
   }
   return items;
 }

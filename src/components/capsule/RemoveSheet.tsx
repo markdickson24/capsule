@@ -31,7 +31,7 @@ export default function RemoveSheet({ visible, onClose, item, currentUserId, mod
   }
 
   const uploaderId = item?.uploader_id ?? '';
-  const person = moderation.uploader(uploaderId) ?? { id: uploaderId, name: 'Member', avatarUrl: null };
+  const person = moderation.uploader(uploaderId) ?? { id: uploaderId, name: 'Someone', avatarUrl: null };
   const name = firstName(person.name);
   const own = uploaderId === currentUserId;
   const noun = item?.mediaType === 'video' ? 'video' : 'photo';

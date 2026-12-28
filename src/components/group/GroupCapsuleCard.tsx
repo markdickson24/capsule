@@ -7,7 +7,7 @@ import type { MorphOrigin } from '../CapsuleMorph';
 import { useNow } from '../home/useNow';
 import { ImageIcon, Lock } from '../capsule/CapsuleIcons';
 import { heroUnits, paletteFor } from '../../lib/homeCapsules';
-import { dayAndTime } from '../../lib/capsuleScreen';
+import { dayAndTimeText } from '../../lib/dateText';
 import { capsulePhase, TimelineCapsule } from '../../lib/groupTimeline';
 import { opensLine, waitingLabel } from '../../lib/groupWeek';
 import type { SignedCover } from '../../lib/capsuleCover';
@@ -85,7 +85,6 @@ export function CollectingCard({ capsule, title, waiting, onPress }: {
 
 /** A locked or not-yet-started capsule, counting down. */
 export function LockedCard({ capsule, name, cover, onPress }: Props) {
-  const proximity = capsule.unlock_mode === 'proximity';
   const starting = !!capsule.contribution_start_at && new Date(capsule.contribution_start_at).getTime() > Date.now();
   const target = new Date(starting ? capsule.contribution_start_at! : capsule.unlock_at).getTime();
   const now = useCountdown(target);
@@ -94,11 +93,11 @@ export function LockedCard({ capsule, name, cover, onPress }: Props) {
   const notStarted = phase === 'notStarted';
   const together = phase === 'together';
   const units = together ? [] : heroUnits(new Date(target).toISOString(), now);
-  const headline = together ? 'Opens when you’re all together' : units.length === 0 ? 'Unlocking…' : null;
-  const date = notStarted ? `Starts ${dayAndTime(capsule.contribution_start_at!, now)}`
-    : proximity ? null
-    : `Opens ${dayAndTime(capsule.unlock_at, now)}${capsule.unlock_mode === 'both' ? ', once everyone is together' : ''}`;
-  const when = !together && !notStarted && units.length === 0 ? 'Unlocking' : date ?? headline!;
+  const headline = together ? 'Opens when you’re all together' : units.length === 0 ? 'Opening…' : null;
+  const date = notStarted ? `Starts ${dayAndTimeText(capsule.contribution_start_at!, now)}`
+    : together ? null
+    : `Opens ${dayAndTimeText(capsule.unlock_at, now)}${capsule.unlock_mode === 'both' ? ', once everyone is together' : ''}`;
+  const when = !together && !notStarted && units.length === 0 ? 'Opening' : date ?? headline!;
   const label = `${name}, ${notStarted ? 'not started yet' : 'locked'}, ${when.charAt(0).toLowerCase()}${when.slice(1)}`;
 
   return (

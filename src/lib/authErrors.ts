@@ -29,6 +29,11 @@ export function isAuthNetworkError(error: unknown): boolean {
   );
 }
 
+/** A right password on an account that never entered its emailed code. */
+export function isEmailNotConfirmed(error: { code?: string; message?: string }): boolean {
+  return error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message ?? '');
+}
+
 export function mapAuthError(raw: string): MappedAuthError {
   const m = raw.toLowerCase();
 
@@ -43,7 +48,7 @@ export function mapAuthError(raw: string): MappedAuthError {
     return { message: 'Incorrect email or password.' };
   }
   if (m.includes('email not confirmed')) {
-    return { message: 'Please confirm your email before signing in — check your inbox for the link.' };
+    return { message: 'Confirm your email first. Enter the 6-digit code we emailed you.' };
   }
   if (m.includes('password should be at least')) {
     return { message: 'Password must be at least 8 characters.' };

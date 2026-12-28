@@ -8,16 +8,15 @@ import LoadingBrand from '../LoadingBrand';
 import PressableScale from '../PressableScale';
 import { ChevronLeft, Pencil } from '../capsule/CapsuleIcons';
 import { Calendar, MOMENT_STYLE } from '../create/CreateIcons';
-import EntryButton from '../entry/EntryButton';
+import MainButton from '../MainButton';
 import { EyeOff } from '../entry/EntryIcons';
 import { useKeyboardHeight } from '../entry/keyboard';
 import { sheetBottomPadding } from '../../lib/keyboardOverlap';
+import { dayText } from '../../lib/dateText';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 const CARD = 96;
 const GAP = 10;
-
-const long = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 /** The moment rail and the capsule it makes. */
 export default function MomentStep({
@@ -41,7 +40,7 @@ export default function MomentStep({
   onCreate: () => void;
   onSkip: () => void;
 }) {
-  const { accentColor, onAccentColor } = useTheme();
+  const { accentColor } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
@@ -81,11 +80,8 @@ export default function MomentStep({
   const create = (
     <>
       {error ? <Text style={styles.error} maxFontSizeMultiplier={1.3}>{error}</Text> : null}
-      <EntryButton
+      <MainButton
         label="Create my capsule"
-        height={typing ? 48 : 56}
-        color={accentColor}
-        textColor={onAccentColor}
         onPress={onCreate}
         loading={saving && !skipping}
         disabled={skipping}
@@ -173,7 +169,7 @@ export default function MomentStep({
                 maxFontSizeMultiplier={1.3}
                 accessibilityLabel="Capsule name"
               />
-              <Text style={styles.note} maxFontSizeMultiplier={1.3}>Your words are the name. Opens {short(unlockDate)}.</Text>
+              <Text style={styles.note} maxFontSizeMultiplier={1.3}>{`Opens ${dayText(unlockDate, new Date())}`}</Text>
               <ScrollView
                 horizontal
                 style={styles.chipStrip}
@@ -190,6 +186,7 @@ export default function MomentStep({
               <TouchableOpacity
                 style={[styles.titleRow, styles.first]}
                 onPress={() => setTyping(true)}
+                hitSlop={{ top: 7, bottom: 7 }}
                 accessibilityRole="button"
                 accessibilityLabel={`Rename ${displayTitle(title, moment)}`}
               >
@@ -198,9 +195,8 @@ export default function MomentStep({
                 </Text>
                 <Pencil size={18} color="#C8C8C8" />
               </TouchableOpacity>
-              <Text style={styles.tapHint} maxFontSizeMultiplier={1.3}>Tap the name to use your own words</Text>
 
-              <Text style={styles.unlocksIn} maxFontSizeMultiplier={1.3}>UNLOCKS IN</Text>
+              <Text style={styles.unlocksIn} maxFontSizeMultiplier={1.3}>Opens in</Text>
               <View style={styles.countdown}>
                 {([['days', countdown.days], ['hrs', countdown.hrs], ['min', countdown.min]] as const).map(([unit, value]) => (
                   <View key={unit} style={styles.group}>
@@ -209,14 +205,13 @@ export default function MomentStep({
                   </View>
                 ))}
               </View>
-              <Text style={styles.opens} maxFontSizeMultiplier={1.3}>Opens {long(unlockDate)}</Text>
-              <Text style={styles.flavor}>{moment.flavor}</Text>
+              <Text style={styles.opens} maxFontSizeMultiplier={1.3}>{dayText(unlockDate, new Date())}</Text>
 
               <View style={styles.chips}>{chips}</View>
 
               <View style={styles.surprise}>
                 <EyeOff size={18} color="#888888" />
-                <Text style={styles.surpriseText}>It stays locked for everyone — even you — until that day.</Text>
+                <Text style={styles.surpriseText} maxFontSizeMultiplier={MAX_FONT_SCALE}>It stays locked for everyone, even you, until that day.</Text>
               </View>
             </>
           )}
@@ -229,7 +224,7 @@ export default function MomentStep({
               style={styles.skip}
               onPress={onSkip}
               disabled={saving}
-              hitSlop={10}
+              hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
               accessibilityRole="button"
               accessibilityLabel="Skip for now"
               accessibilityState={{ busy: skipping, disabled: saving }}
@@ -265,20 +260,18 @@ const styles = StyleSheet.create({
   firstTyping: { marginTop: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { flexShrink: 1, fontSize: 26, fontWeight: '900', letterSpacing: -0.52, color: '#FFFFFF' },
-  tapHint: { marginTop: 5, fontSize: 13, fontWeight: '500', color: '#888888' },
   field: { height: 52, borderRadius: 14, backgroundColor: '#242424', paddingHorizontal: 16, fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
   note: { marginTop: 8, fontSize: 13, fontWeight: '500', color: '#888888' },
-  unlocksIn: { marginTop: 18, fontSize: 11, fontWeight: '600', color: '#888888' },
+  unlocksIn: { marginTop: 18, fontSize: 13, fontWeight: '600', color: '#888888' },
   countdown: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
   group: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   number: { fontSize: 44, fontWeight: '900', letterSpacing: -0.88, fontVariant: ['tabular-nums'], color: '#FFFFFF' },
   unit: { fontSize: 14, fontWeight: '500', color: '#FFFFFF' },
   opens: { marginTop: 7, fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
-  flavor: { marginTop: 4, fontSize: 13, fontWeight: '500', color: '#888888' },
   chips: { marginTop: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chipStrip: { marginTop: 10, flexGrow: 0 },
   chipRow: { gap: 8 },
-  chip: { height: 43, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#242424' },
+  chip: { height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#242424' },
   chipOn: { backgroundColor: '#FFFFFF' },
   chipText: { fontSize: 14, fontWeight: '600' },
   surprise: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 8 },

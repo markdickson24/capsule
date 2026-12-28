@@ -2,12 +2,13 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ChevronRightIcon } from './OutlineIcons';
 import type { IconProps } from './home/HomeIcons';
+import { MAX_FONT_SCALE } from '../lib/uiTokens';
 
 /** A labelled group of rows on a rounded surface. */
 export function ListCard({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text style={styles.label} accessibilityRole="header">{label}</Text>
+      <Text style={styles.label} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{label}</Text>
       <View style={styles.card}>{children}</View>
     </View>
   );
@@ -33,7 +34,7 @@ export function ListRow({ icon: Icon, label, onPress, destructive, disabled, rig
       accessibilityState={{ disabled: !!disabled }}
     >
       <Icon size={20} color={destructive ? '#FF3B30' : '#888888'} />
-      <Text style={[styles.rowLabel, destructive && styles.destructive]}>{label}</Text>
+      <Text style={[styles.rowLabel, destructive && styles.destructive]} maxFontSizeMultiplier={MAX_FONT_SCALE}>{label}</Text>
       {right ?? <ChevronRightIcon size={18} color="#888888" />}
     </TouchableOpacity>
   );

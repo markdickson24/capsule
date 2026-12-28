@@ -48,5 +48,5 @@ export function joinRows(
 
 export const GROUP_LOOKUP_ERRORS = {
   notFound: { title: LOOKUP_ERRORS.notFound.title, sub: 'The group doesn’t exist or its code has changed.' },
-  other: LOOKUP_ERRORS.other,
+  connection: LOOKUP_ERRORS.connection,
 };

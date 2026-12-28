@@ -1,12 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Image } from 'expo-image';
 import { useTheme } from '../../context/ThemeContext';
 import type { SignedCover } from '../../lib/capsuleCover';
-import { transformAvatarUrl } from '../../lib/avatarUrl';
+import { onAccent } from '../../lib/accentContrast';
 import { unlockReminderText } from '../../lib/notificationGrouping';
 import { subLine, votingClosingText, type DisplayNotification } from '../../lib/alertsList';
 import CapsuleCover from '../CapsuleCover';
+import PersonAvatar from '../profile/PersonAvatar';
 import { LockOpen, Clock, Heart, Calendar } from '../PeopleIcons';
 import { Lock, Users, Camera, ImageIcon, Trophy, Sparkle, Check, PlusIcon } from '../capsule/CapsuleIcons';
 import { MailIcon } from '../OutlineIcons';
@@ -26,14 +26,8 @@ export function CapsulePicture({ id, cover, Glyph, size = 48, radius = 12 }: {
   );
 }
 
-export function PersonPicture({ name, url }: { name: string; url: string | null | undefined }) {
-  const source = transformAvatarUrl(url, 48);
-  if (source) return <Image source={source} style={styles.person} contentFit="cover" transition={200} />;
-  return (
-    <View style={[styles.picture, styles.person]}>
-      <Text style={styles.initial} maxFontSizeMultiplier={1.3}>{(name[0] ?? '?').toUpperCase()}</Text>
-    </View>
-  );
+export function PersonPicture({ id, name, url }: { id: string; name: string; url: string | null | undefined }) {
+  return <PersonAvatar id={id} name={name} url={url} size={48} fontSize={18} />;
 }
 
 function badgeFor(type: DisplayNotification['type'], accent: string) {
@@ -61,24 +55,24 @@ function Name({ children }: { children: React.ReactNode }) {
 function sentence(item: DisplayNotification, now: number) {
   const capsule = (fallback: string) => <Name>{item.capsules?.title ?? fallback}</Name>;
   const actor = <Name>{item.actor?.display_name ?? 'Someone'}</Name>;
-  const photos = `${item.count ?? 0} ${item.count === 1 ? 'photo' : 'photos'}`;
+  const photos = `${item.count ?? 0} ${item.count === 1 ? 'memory' : 'memories'}`;
 
   switch (item.type) {
     case 'unlock':
-      return <>{capsule('A capsule')} just unlocked!</>;
+      return <>{capsule('A capsule')} just opened</>;
     case 'unlock_reminder':
       return <>{capsule('A capsule')} {unlockReminderText(item.capsules?.unlock_at, now)}</>;
     case 'reaction':
       return (
         <>
           {(item.reactionCount ?? 1) > 1
-            ? `${item.reactionCount} people reacted to your photos in `
-            : 'Someone reacted to your photo in '}
+            ? `${item.reactionCount} people reacted to your memories in `
+            : 'Someone reacted to your memory in '}
           {capsule('a capsule')}
         </>
       );
     case 'superlative_won':
-      return <>You won an award in {capsule('a capsule')} 🎉</>;
+      return <>You won an award in {capsule('a capsule')}</>;
     case 'superlative_closing_soon':
       return <>{votingClosingText(item.capsules?.superlative_voting_closes_at, now)}{capsule('a capsule')}</>;
     case 'superlative_suggested':
@@ -93,10 +87,10 @@ function sentence(item: DisplayNotification, now: number) {
       return <>{actor}{` added ${photos} to `}{capsule('your capsule')}</>;
     case 'contribution_nudge':
       return item.actor
-        ? <>{actor}{` has added ${photos} to `}{capsule('a capsule')}{' — you haven’t added any yet'}</>
+        ? <>{actor}{` has added ${photos} to `}{capsule('a capsule')}{'. You haven’t added any yet.'}</>
         : <>{'Don’t forget to add your photos to '}{capsule('a capsule')}</>;
     case 'capsule_started':
-      return <>{capsule('Your capsule')} is open for photos now</>;
+      return <>You can add photos to {capsule('your capsule')} now</>;
     default:
       return <>You were invited to {capsule('a capsule')}</>;
   }
@@ -125,10 +119,10 @@ export default function AlertRow({ item, cover, now, onPress }: {
     <TouchableOpacity style={styles.row} activeOpacity={0.7} onPress={onPress} accessibilityRole="button">
       <View style={styles.pictureBox}>
         {showsPerson
-          ? <PersonPicture name={item.actor?.display_name ?? 'Someone'} url={item.actor?.avatar_url} />
+          ? <PersonPicture id={item.actor?.id ?? item.actor_id ?? item.id} name={item.actor?.display_name ?? 'Someone'} url={item.actor?.avatar_url} />
           : <CapsulePicture id={pictureId} cover={cover} Glyph={Glyph} />}
         <View style={[styles.badge, { backgroundColor: color }]}>
-          <Icon size={12} color={color === accentColor ? onAccentColor : '#FFFFFF'} />
+          <Icon size={12} color={color === accentColor ? onAccentColor : onAccent(color)} />
         </View>
       </View>
       <View style={styles.body}>
@@ -149,9 +143,6 @@ export default function AlertRow({ item, cover, now, onPress }: {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingHorizontal: 16, paddingVertical: 8 },
   pictureBox: { width: 52, height: 52 },
-  picture: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  person: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#2A2A2A' },
-  initial: { fontSize: 18, fontWeight: '700', color: '#FFFFFF' },
   badge: {
     position: 'absolute', left: 30, top: 30, width: 22, height: 22, borderRadius: 11,
     borderWidth: 2, borderColor: '#0A0A0A', alignItems: 'center', justifyContent: 'center',

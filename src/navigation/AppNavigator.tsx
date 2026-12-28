@@ -5,7 +5,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { HomeIcon, PlusCircleIcon } from '../components/OutlineIcons';
+import { Camera } from '../components/capsule/CapsuleIcons';
+import { Bell } from '../components/PeopleIcons';
+import { Person } from '../components/entry/EntryIcons';
 import { AppTabParamList, AppStackParamList } from '../types/navigation';
 import LoadingBrand, { LoadingBrandScreen } from '../components/LoadingBrand';
 import { supabase } from '../lib/supabase';
@@ -44,13 +47,13 @@ import CreateGroupScreen from '../screens/app/CreateGroupScreen';
 const Tab = createBottomTabNavigator<AppTabParamList>();
 const Stack = createNativeStackNavigator<AppStackParamList>();
 
-type TabConfig = { icon: keyof typeof Ionicons.glyphMap; iconFilled: keyof typeof Ionicons.glyphMap; label: string };
+type TabConfig = { Icon: typeof Camera; label: string };
 const TAB_CONFIG: Record<string, TabConfig> = {
-  Home:          { icon: 'home-outline',          iconFilled: 'home',          label: 'Home' },
-  Create:        { icon: 'add-circle-outline',    iconFilled: 'add-circle',    label: 'Create' },
-  Camera:        { icon: 'camera-outline',        iconFilled: 'camera',        label: '' },
-  Notifications: { icon: 'notifications-outline', iconFilled: 'notifications', label: 'Alerts' },
-  Profile:       { icon: 'person-outline',        iconFilled: 'person',        label: 'Profile' },
+  Home:          { Icon: HomeIcon,       label: 'Home' },
+  Create:        { Icon: PlusCircleIcon, label: 'Create' },
+  Camera:        { Icon: Camera,         label: '' },
+  Notifications: { Icon: Bell,           label: 'Alerts' },
+  Profile:       { Icon: Person,         label: 'Profile' },
 };
 
 /** Bounces a tab's icon when that tab is selected. */
@@ -94,12 +97,13 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     async function fetchCount() {
       const session = sessionStore.get();
       if (!session) return;
-      const { count } = await supabase
+      const { count, error } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', session.user.id)
         .is('read_at', null);
-      if (active) setUnreadCount(count ?? 0);
+      // Offline says nothing about what is unread.
+      if (active && !error) setUnreadCount(count ?? 0);
     }
     function recompute() {
       const cached = cache.get<{ notifications: unknown[] }>('notifications');
@@ -146,9 +150,10 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                     onPress={onPress}
                     accessibilityRole="button"
                     accessibilityLabel="Open camera"
+                    accessibilityState={{ selected: isFocused }}
                   >
                     <AccentSurface style={styles.cameraBtnFill}>
-                      <Ionicons name="camera" size={26} color={onAccentColor} />
+                      <Camera size={26} color={onAccentColor} />
                     </AccentSurface>
                   </PressableScale>
                 </View>
@@ -167,12 +172,16 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
               {...({ collapsable: false } as any)}
               style={styles.tab}
               onPress={onPress}
+              // Create opens a full screen, so it's a button rather than a tab.
+              accessibilityRole={route.name === 'Create' ? 'button' : 'tab'}
+              accessibilityState={route.name === 'Create' ? undefined : { selected: isFocused }}
+              accessibilityLabel={showBadge ? `${config.label}, ${unreadCount} new` : config.label}
             >
               <TabPop focused={isFocused}>
-                <Ionicons
-                  name={isFocused ? config.iconFilled : config.icon}
+                <config.Icon
                   size={22}
-                  color={isFocused ? accentColor : '#555555'}
+                  color={isFocused ? accentColor : '#888888'}
+                  strokeWidth={isFocused ? 2.4 : 1.8}
                 />
                 {showBadge && (
                   <View style={styles.badge}>
@@ -393,6 +402,8 @@ export default function AppNavigator() {
       <Stack.Screen
         name="CapsuleDetail"
         component={CapsuleDetailScreen}
+        // A push for another capsule must not take over the one on screen.
+        getId={({ params }) => params?.capsuleId}
         // CapsuleMorph moves instead. The screen goes back to 'default' once it's open.
         options={({ route }) => (route.params?.fromCard ? { animation: 'none' } : {})}
       />
@@ -410,7 +421,7 @@ export default function AppNavigator() {
       <Stack.Screen name="BlockedUsers" component={BlockedUsersScreen} />
       <Stack.Screen name="Friends" component={FriendsScreen} />
       <Stack.Screen name="QRScanner" component={QRScannerScreen} options={{ animation: 'slide_from_bottom' }} />
-      <Stack.Screen name="GroupDetail" component={GroupDetailScreen} />
+      <Stack.Screen name="GroupDetail" component={GroupDetailScreen} getId={({ params }) => params?.groupId} />
       <Stack.Screen name="ManageGroup" component={ManageGroupScreen} options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="CreateGroup" component={CreateGroupScreen} options={{ animation: 'slide_from_bottom' }} />
       {/* A card, not a modal: CapsuleMorph has to be able to draw over it. */}

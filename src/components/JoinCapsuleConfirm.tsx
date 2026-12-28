@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import Sheet from './capsule/Sheet';
 import { useOpeningHeld } from './brand/useOpeningHeld';
-import JoinCard, { JoinButtons, JoinError, JoinPill } from './join/JoinCard';
+import { useSheetRetry } from '../hooks/useSheetRetry';
+import JoinCard, { JoinButtons, JoinError } from './join/JoinCard';
 import SkeletonBox from './Skeleton';
-import { JoinGroupBody, joinGroupConfirm } from './JoinGroupConfirm';
+import { JoinGroupBody, LookupFailure, joinGroupConfirm } from './JoinGroupConfirm';
 import { sessionStore } from '../lib/sessionStore';
 import { navigationRef } from '../lib/navigationRef';
 import { haptics } from '../lib/haptics';
@@ -17,7 +18,7 @@ import { CARD, JoinPreview, LOOKUP_ERRORS, LookupError } from '../lib/joinPrevie
 // in useDeepLinks.ts have no way to know a tap was user-intended vs.
 // attacker-crafted. Opening the link must therefore be treated as
 // navigation-to-a-preview, NOT as consent: no capsule_members INSERT/UPDATE
-// runs until the user explicitly taps "Accept invite" here.
+// runs until the user explicitly taps "Join capsule" here.
 //
 // Mirrors QRScannerScreen's join card: both use JoinCard for the look and
 // src/lib/joinCapsule.ts for the preview, the three membership states
@@ -25,6 +26,8 @@ import { CARD, JoinPreview, LOOKUP_ERRORS, LookupError } from '../lib/joinPrevie
 
 type ConfirmState = {
   visible: boolean;
+  /** The capsule asked about, for Try again. */
+  id: string | null;
   loading: boolean;
   preview: JoinPreview | null;
   /** Why there is no preview. */
@@ -32,7 +35,7 @@ type ConfirmState = {
   joinError: { message: string; full: boolean } | null;
 };
 
-const INITIAL_STATE: ConfirmState = { visible: false, loading: false, preview: null, failure: null, joinError: null };
+const INITIAL_STATE: ConfirmState = { visible: false, id: null, loading: false, preview: null, failure: null, joinError: null };
 
 let state: ConfirmState = INITIAL_STATE;
 const listeners = new Set<() => void>();
@@ -68,14 +71,14 @@ export const joinCapsuleConfirm = {
   async request(capsuleId: string) {
     joinGroupConfirm.hide();
     const request = ++latestRequest;
-    setState({ ...INITIAL_STATE, visible: true, loading: true });
+    setState({ ...INITIAL_STATE, visible: true, id: capsuleId, loading: true });
     try {
       const preview = await fetchJoinPreview(capsuleId);
       if (request !== latestRequest) return;
       setState(preview ? { loading: false, preview } : { loading: false, failure: LOOKUP_ERRORS.notFound });
     } catch {
       if (request !== latestRequest) return;
-      setState({ loading: false, failure: LOOKUP_ERRORS.other });
+      setState({ loading: false, failure: LOOKUP_ERRORS.connection });
     }
   },
 
@@ -137,6 +140,12 @@ export function JoinCapsuleConfirmHost() {
     navigateToCapsule(id);
   }
 
+  function retry() {
+    // Null once closed: a tap during the slide-away must not bring the sheet back.
+    const { id } = joinCapsuleConfirm.get();
+    if (id) joinCapsuleConfirm.request(id);
+  }
+
   async function accept() {
     const preview = local.preview;
     if (!preview || joinLock.current) return;
@@ -159,18 +168,22 @@ export function JoinCapsuleConfirmHost() {
       return;
     }
     const full = result === 'full';
-    setState({ joinError: { message: full ? FULL_MESSAGE : 'Could not join. Please try again.', full } });
-    if (!full) toast.error("Couldn't join this capsule — try the link again.");
+    const message = full ? FULL_MESSAGE : "Couldn't join. Try again.";
+    setState({ joinError: { message, full } });
+    AccessibilityInfo.announceForAccessibility(message);
     unlock();
   }
 
   // A Modal would show above the opening animation; a cold-start link waits.
   const held = useOpeningHeld();
   const { visible } = local;
+  // An invite can arrive while a photo or another sheet is open.
+  const open = !held && (visible || group.visible);
+  const { key, handlers } = useSheetRetry(open, () => toast.error('Close this to see your invite.'));
   const { loading, preview, failure, joinError } = shown.current;
 
   return (
-    <Sheet visible={!held && (visible || group.visible)} onClose={group.visible ? joinGroupConfirm.hide : dismiss}>
+    <Sheet key={key} {...handlers} visible={open} onClose={group.visible ? joinGroupConfirm.hide : dismiss}>
       <View>
         {shownGroup.current ? (
           <JoinGroupBody state={shownGroup.current} />
@@ -192,22 +205,13 @@ export function JoinCapsuleConfirmHost() {
             />
           </>
         ) : failure ? (
-          <View style={styles.failure} accessibilityLiveRegion="polite">
-            <Text style={styles.title} accessibilityRole="header">{failure.title}</Text>
-            <Text style={styles.sub}>{failure.sub}</Text>
-            <View style={styles.close}>
-              <JoinPill label="Close" onPress={dismiss} />
-            </View>
-          </View>
+          <LookupFailure
+            failure={failure}
+            onClose={dismiss}
+            onRetry={failure === LOOKUP_ERRORS.connection ? retry : undefined}
+          />
         ) : null}
       </View>
     </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  failure: { paddingHorizontal: 4 },
-  title: { fontSize: 22, lineHeight: 27, fontWeight: '800', letterSpacing: -0.33, color: '#FFFFFF' },
-  sub: { marginTop: 9, fontSize: 15, lineHeight: 21, fontWeight: '500', color: '#888888' },
-  close: { marginTop: 24 },
-});

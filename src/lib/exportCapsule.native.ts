@@ -1,8 +1,7 @@
 import { Platform, NativeModules, TurboModuleRegistry } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-
-export type ExportItem = { url: string; filename: string };
+import { EXPORT_CANCELLED, runExport, type ExportFile } from './exportRun';
 
 // react-native-zip-archive is a native module — absent in Expo Go / on web.
 // require() alone does NOT prove it's linked: the JS wrapper resolves the native
@@ -36,17 +35,16 @@ export function buildZipBlobParts(_files: { name: string; data: Uint8Array }[]):
   throw new Error('buildZipBlobParts is web-only');
 }
 
-// Thrown when the caller's shouldCancel() returns true. Callers can detect a
-// user-initiated cancel (message === EXPORT_CANCELLED) and skip the error toast.
-export const EXPORT_CANCELLED = 'export-cancelled';
+export { EXPORT_CANCELLED, type ExportFile };
 
 export async function exportCapsule(opts: {
   title: string;
-  items: ExportItem[];
+  files: ExportFile[];
+  sign: (keys: string[]) => Promise<Record<string, string>>;
   onProgress?: (done: number, total: number) => void;
   shouldCancel?: () => boolean;
-}): Promise<void> {
-  const { title, items, onProgress, shouldCancel } = opts;
+}): Promise<{ missing: number }> {
+  const { title, files, sign, onProgress, shouldCancel } = opts;
   if (!zipFolder) throw new Error('Export needs a full build (unavailable here).');
 
   // Stream each remote file to a temp working dir on disk (never through the JS
@@ -54,23 +52,25 @@ export async function exportCapsule(opts: {
   const work = `${FileSystem.cacheDirectory}export-${Date.now()}/`;
   await FileSystem.makeDirectoryAsync(work, { intermediates: true });
   try {
-    for (let i = 0; i < items.length; i++) {
-      // Honor cancellation at each file boundary (downloads dominate the time);
-      // the working dir is cleaned up in the finally below.
-      if (shouldCancel?.()) throw new Error(EXPORT_CANCELLED);
-      const dest = `${work}${items[i].filename}`;
-      const { status } = await FileSystem.downloadAsync(items[i].url, dest);
-      if (status !== 200) throw new Error(`download failed (${status})`);
-      onProgress?.(i + 1, items.length);
-    }
+    const result = await runExport({
+      files,
+      sign,
+      download: async (url, file) => (await FileSystem.downloadAsync(url, `${work}${file.filename}`)).status,
+      remove: file => FileSystem.deleteAsync(`${work}${file.filename}`, { idempotent: true }),
+      onProgress,
+      shouldCancel,
+    });
     if (shouldCancel?.()) throw new Error(EXPORT_CANCELLED);
     const safe = (title || 'capsule').replace(/[^\w\-. ]+/g, '_').trim() || 'capsule';
     const target = `${FileSystem.cacheDirectory}${safe}.zip`;
+    // Android's zipper adds to an existing archive, which would keep old entries.
+    await FileSystem.deleteAsync(target, { idempotent: true });
     await zipFolder(work, target);
     if (!(await Sharing.isAvailableAsync())) {
       throw new Error('Sharing is not available on this device.');
     }
     await Sharing.shareAsync(target, { mimeType: 'application/zip', dialogTitle: `Export ${title}` });
+    return result;
   } finally {
     // Best-effort cleanup of the working dir.
     FileSystem.deleteAsync(work, { idempotent: true }).catch(() => {});

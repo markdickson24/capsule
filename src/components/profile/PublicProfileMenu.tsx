@@ -4,6 +4,7 @@ import Sheet from '../capsule/Sheet';
 import { useAfterClose } from '../capsule/SheetAfterClose';
 import PressableScale from '../PressableScale';
 import { Ban, Flag, UserMinus } from '../PeopleIcons';
+import { MAX_FONT_SCALE } from '../../lib/uiTokens';
 
 /** The ••• sheet on someone's profile. */
 export default function PublicProfileMenu({ visible, name, isFriend, isBlocked, onClose, onUnfriend, onReport, onBlock, onUnblock }: {
@@ -44,7 +45,7 @@ export default function PublicProfileMenu({ visible, name, isFriend, isBlocked, 
             </PressableScale>
           ))}
         </View>
-        <Text style={styles.note}>They’re never told you blocked them.</Text>
+        <Text style={styles.note} maxFontSizeMultiplier={MAX_FONT_SCALE}>They’re never told you blocked them.</Text>
       </View>
     </Sheet>
   );

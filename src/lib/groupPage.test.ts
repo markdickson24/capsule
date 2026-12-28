@@ -51,6 +51,7 @@ async function main() {
     'property="og:image" content="https://getcapsuleapp.com/og-image.jpg"',
     'property="og:url" content="https://getcapsuleapp.com/g/owen-hall"',
     `data-opens="${group.opens_at}"></span>`,
+    '<p class="note">Capsule is on iPhone only for now. On Android or a computer? Open this link on an iPhone.</p>',
   ]) assert.ok(normal.html.includes(text), text);
   assert.ok(!normal.html.includes('is full right now'));
   assert.ok(!normal.html.includes('see photos before'));
@@ -97,6 +98,7 @@ async function main() {
     assert.equal(degraded.res.headers.get('cache-control'), 'no-store');
     assert.deepEqual(hrefs(degraded.html), [APP_STORE_URL, 'capsule://group/owen-hall']);
     assert.ok(degraded.html.includes('>I have it. Join</a>'));
+    assert.ok(degraded.html.includes('Capsule is on iPhone only for now.'));
     assert.ok(!degraded.html.includes('people'));
     assert.ok(!degraded.html.includes('data-opens="'));
   }

@@ -1,6 +1,8 @@
 // Run with: npx tsx src/lib/joinPreview.test.ts
 import assert from 'node:assert/strict';
-import { CARD, GRADIENT_SHADE, memberLine, openingLine, parseJoinPreview, PHOTO_FADE } from './joinPreview';
+import {
+  CARD, GRADIENT_SHADE, LOOKUP_ERRORS, memberLine, openingLine, parseJoinPreview, PHOTO_FADE, SCAN_CONNECTION_ERROR,
+} from './joinPreview';
 import { paletteFor } from './homeCapsules';
 
 const NOW = new Date(2026, 11, 22, 12, 0).getTime();
@@ -17,19 +19,19 @@ assert.equal(openingLine(old, NOW), null);
 const line = (over: object) => openingLine(parseJoinPreview({ ...base, ...over }, NOW), NOW);
 const at = (...d: [number, number, number, number, number]) => new Date(...d).toISOString();
 // A dated capsule, in the phone's own time; the year only when it isn't this one.
-assert.equal(line({ unlock_at: at(2026, 11, 27, 9, 0), unlock_mode: 'time', is_open: false }), 'Opens Sun, Dec 27 · 9:00 AM');
-assert.equal(line({ unlock_at: at(2027, 0, 1, 0, 5), unlock_mode: 'time' }), 'Opens Fri, Jan 1, 2027 · 12:05 AM');
-assert.equal(line({ unlock_at: at(2026, 11, 31, 15, 30), unlock_mode: 'both' }), 'Opens Thu, Dec 31 · 3:30 PM');
+assert.equal(line({ unlock_at: at(2026, 11, 27, 9, 0), unlock_mode: 'time', is_open: false }), 'Opens Sun, Dec 27 at 9:00 AM');
+assert.equal(line({ unlock_at: at(2027, 0, 1, 0, 5), unlock_mode: 'time' }), 'Opens Fri, Jan 1, 2027 at 12:05 AM');
+assert.equal(line({ unlock_at: at(2026, 11, 31, 15, 30), unlock_mode: 'both' }), 'Opens Thu, Dec 31 at 3:30 PM');
 // Together capsules: proximity has no date; 'both' past its date only waits for people.
 assert.equal(line({ unlock_at: null, unlock_mode: 'proximity' }), 'Opens when you’re together');
 assert.equal(line({ unlock_at: at(2026, 11, 1, 9, 0), unlock_mode: 'both' }), 'Opens when you’re together');
 // Open already, and due but not yet flipped.
 assert.equal(line({ unlock_at: null, unlock_mode: 'proximity', is_open: true }), 'Already open');
-assert.equal(line({ unlock_at: at(2026, 11, 22, 11, 59), unlock_mode: 'time', is_open: false }), 'Unlocking…');
+assert.equal(line({ unlock_at: at(2026, 11, 22, 11, 59), unlock_mode: 'time', is_open: false }), 'Opening…');
 assert.equal(parseJoinPreview({ ...base, has_cover: true }, NOW).hasCover, true);
 
-assert.equal(memberLine(1), '1 member');
-assert.equal(memberLine(7), '7 members');
+assert.equal(memberLine(1), '1 person');
+assert.equal(memberLine(7), '7 people');
 
 // Contrast of the card's white text (WCAG, composited in sRGB like the screen does).
 type RGB = number[];
@@ -71,5 +73,11 @@ for (const hex of stops) {
   const ratio = textContrast(over([0, 0, 0], GRADIENT_SHADE, rgb));
   assert.ok(ratio >= 4.5, `gradient ${hex}: ${ratio.toFixed(2)}`);
 }
+
+// No signal must not read as a dead invite.
+assert.deepEqual(LOOKUP_ERRORS.connection, { title: 'Couldn’t load this invite', sub: 'Check your connection and try again.' });
+assert.notEqual(LOOKUP_ERRORS.connection.title, LOOKUP_ERRORS.notFound.title);
+// The scanner has no button: it re-arms, so scanning is the retry.
+assert.deepEqual(SCAN_CONNECTION_ERROR, { title: LOOKUP_ERRORS.connection.title, sub: 'Check your connection and scan again.' });
 
 console.log('joinPreview: all assertions passed');

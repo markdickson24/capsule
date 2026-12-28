@@ -10,8 +10,11 @@ export function useBlockedUsers(): ReadonlySet<string> {
   const [ids, setIds] = useState<ReadonlySet<string>>(blockStore.get());
 
   useEffect(() => {
+    const sync = () => setIds(blockStore.get());
+    const unsubscribe = blockStore.subscribe(sync);
+    sync(); // the list may have changed between render and subscribing
     blockStore.refresh();
-    return blockStore.subscribe(() => setIds(new Set(blockStore.get())));
+    return unsubscribe;
   }, []);
 
   return ids;

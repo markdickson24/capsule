@@ -56,12 +56,12 @@ export default function MomentStep({ value, onChange, group, onGroupPress, onCle
           scaleTo={0.98}
           onPress={onGroupPress}
           accessibilityRole="button"
-          accessibilityLabel={`${groupName ?? 'Start from a group'}, Members join automatically`}
+          accessibilityLabel={`${groupName ?? 'Start from a group'}, People join automatically`}
         >
           <Users size={20} color="#FFFFFF" />
           <View style={styles.groupText}>
             <Text style={styles.groupTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>{groupName ?? 'Start from a group'}</Text>
-            <Text style={styles.hint} maxFontSizeMultiplier={1.3}>Members join automatically</Text>
+            <Text style={styles.hint} maxFontSizeMultiplier={1.3}>People join automatically</Text>
           </View>
           {group ? null : <ChevronRight size={18} color="#888888" strokeWidth={2} />}
         </PressableScale>

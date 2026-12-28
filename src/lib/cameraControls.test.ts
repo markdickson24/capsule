@@ -72,4 +72,11 @@ assert.deepEqual(cameraPill('old', 'ready', [], undefined, now, 'Last Summer'), 
 // Offline: the list still needs a retry, like any other target.
 assert.deepEqual(cameraPill('old', 'error', [], undefined, now, 'Last Summer'), { title: 'Couldn’t load capsules', sub: 'Tap to try again' });
 
+// A capsule that refuses uploads is never the target.
+const shut: Destination = { ...ski, refusal: 'Closed to new photos' };
+assert.equal(cameraTarget('ski', 'ready', [lake, shut, { ...lake, id: 'b' }]), undefined);
+// The only one that takes photos.
+assert.equal(cameraTarget(undefined, 'ready', [lake, shut]), 'lake');
+assert.equal(cameraTarget(undefined, 'ready', [shut]), undefined);
+
 console.log('cameraControls: all assertions passed');

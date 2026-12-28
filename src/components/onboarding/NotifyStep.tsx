@@ -1,9 +1,9 @@
 import React from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../../context/ThemeContext';
 import { CapsuleAppIcon } from '../brand/Logo';
-import EntryButton from '../entry/EntryButton';
+import MainButton from '../MainButton';
+import { dayText } from '../../lib/dateText';
 
 /** A look at the two pushes, then the ask. */
 export default function NotifyStep({ title, unlockDate, saving, onYes, onLater }: {
@@ -13,17 +13,15 @@ export default function NotifyStep({ title, unlockDate, saving, onYes, onLater }
   onYes: () => void;
   onLater: () => void;
 }) {
-  const { accentColor, onAccentColor } = useTheme();
   const insets = useSafeAreaInsets();
-  const day = unlockDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  const date = unlockDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const day = dayText(unlockDate, new Date());
   // As on a lock screen: no AM or PM.
   const clock = unlockDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s*[AP]M/i, '');
 
-  // The words the server sends (supabase/functions/unlock-capsules).
+  // Close to the words the server sends (supabase/functions/unlock-capsules).
   const pushes = [
-    { title: '🔓 Your capsule just opened!', when: 'now', body: `"${title}" is unlocked — see what's inside and vote on awards.` },
-    { title: '⏳ Capsule unlocking soon', when: 'yesterday', body: `"${title}" unlocks tomorrow.` },
+    { title: '🔓 Your capsule just opened!', when: 'now', body: `"${title}" is open. See what's inside and vote on awards.` },
+    { title: '⏳ Capsule opening soon', when: 'yesterday', body: `"${title}" opens tomorrow.` },
   ];
 
   return (
@@ -53,20 +51,15 @@ export default function NotifyStep({ title, unlockDate, saving, onYes, onLater }
       <View style={styles.sheet}>
         <ScrollView style={styles.scroll} alwaysBounceVertical={false} contentContainerStyle={{ paddingBottom: insets.bottom + 10 }}>
           <Text style={styles.heading} numberOfLines={3} maxFontSizeMultiplier={1.3} accessibilityRole="header">
-            “{title}” opens {date}.
+            {`Want to know when “${title}” opens?`}
           </Text>
-          <Text style={styles.body}>
-            Want us to tell you the second it unlocks? That's the whole point of Capsule — don't miss it.
-          </Text>
-          <EntryButton
+          <MainButton
             label={Platform.OS === 'web' ? 'Sounds good' : 'Yes, notify me'}
-            color={accentColor}
-            textColor={onAccentColor}
             onPress={onYes}
             loading={saving}
             style={styles.yes}
           />
-          <TouchableOpacity style={styles.later} onPress={onLater} disabled={saving} hitSlop={10} accessibilityRole="button">
+          <TouchableOpacity style={styles.later} onPress={onLater} disabled={saving} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }} accessibilityRole="button">
             <Text style={styles.laterText} maxFontSizeMultiplier={1.3}>Maybe later</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -90,8 +83,7 @@ const styles = StyleSheet.create({
   sheet: { maxHeight: '70%', paddingHorizontal: 16, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#1A1A1A' },
   scroll: { flexGrow: 0 },
   heading: { marginTop: 24, fontSize: 24, fontWeight: '800', letterSpacing: -0.48, color: '#FFFFFF' },
-  body: { marginTop: 16, fontSize: 15, fontWeight: '500', color: '#888888' },
-  yes: { marginTop: 62 },
+  yes: { marginTop: 24 },
   later: { marginTop: 22, alignSelf: 'center' },
   laterText: { fontSize: 15, fontWeight: '600', color: '#888888' },
 });

@@ -56,6 +56,7 @@ export default function EditCard({ capsuleId, cover, title, note, onTitle, onNot
             returnKeyType="done"
             maxFontSizeMultiplier={MAX_SCALE}
             accessibilityLabel="Capsule name"
+            hitSlop={{ top: 10, bottom: 2 }}
           />
         </View>
         <TextInput
@@ -69,6 +70,7 @@ export default function EditCard({ capsuleId, cover, title, note, onTitle, onNot
           multiline
           maxFontSizeMultiplier={MAX_SCALE}
           accessibilityLabel="Note for everyone, optional"
+          hitSlop={{ top: 2, bottom: 24 }}
         />
         <Countdown mode={mode} target={unlockAt} />
         {surprise ? (
@@ -99,7 +101,7 @@ function Countdown({ mode, target }: { mode: UnlockMode; target: Date }) {
   return (
     <View style={styles.countdown}>
       {together || units.length ? (
-        <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{together ? 'OPENS WHEN' : 'UNLOCKS IN'}</Text>
+        <Text style={styles.eyebrow} maxFontSizeMultiplier={1.2}>{together ? 'OPENS WHEN' : 'OPENS IN'}</Text>
       ) : null}
       {units.length ? (
         <View style={styles.units}>
@@ -111,7 +113,7 @@ function Countdown({ mode, target }: { mode: UnlockMode; target: Date }) {
           ))}
         </View>
       ) : (
-        <Text style={styles.phrase} maxFontSizeMultiplier={1.2}>{together ? 'You’re all together' : 'Unlocking…'}</Text>
+        <Text style={styles.phrase} maxFontSizeMultiplier={1.2}>{together ? 'You’re all together' : 'Opening…'}</Text>
       )}
     </View>
   );
