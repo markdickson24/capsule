@@ -82,7 +82,9 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     const rect = await waitForTarget(step.targetId, (id) => registry.get(id));
     if (token !== runToken.current) return;
     if (!rect) { goToStep(list, i + 1, token, skips + 1); return; }               // unmeasurable → skip
-    setStepIndex(i); setCurrentRect(rect);
+    const pad = step.pad ?? 0;
+    setStepIndex(i);
+    setCurrentRect({ x: rect.x - pad, y: rect.y - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 });
   }, [registry, finish]);
 
   const startTour = useCallback((list: TourStep[]) => {

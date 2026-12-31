@@ -25,4 +25,7 @@ for (const s of [...withCap, ...noCap]) {
   if (s.id !== 'finish') assert.ok(s.targetId, `step ${s.id} needs a target`);
 }
 
+// The countdown's text runs to the edges of its view, so its outline needs room around it.
+assert.ok((withCap.find(s => s.id === 'countdown')?.pad ?? 0) >= 8, 'countdown spotlight is padded');
+
 console.log('tourSteps: all assertions passed');

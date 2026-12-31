@@ -166,6 +166,9 @@ function GroupsSection({ groups, failed, onRetry, onCreatePress, onGroupPress }:
   );
 }
 
+/** Longer than Home's entrance springs take to come to rest. */
+const ENTRANCE_SETTLE_MS = 1000;
+
 export default function HomeScreen() {
   const { accentColor } = useTheme();
   const { startTour, active: tourActive } = useTour();
@@ -242,7 +245,10 @@ export default function HomeScreen() {
     if (!ready) return;
     let cancelled = false;
     (async () => {
-      if (!(await consumeTourPending())) return;   // read-and-clear; runs at most once
+      // The tour measures the capsule card, which reads as small and low until its
+      // entrance spring ends. Wait first: the pending flag holds other popups back.
+      if (await tourPending()) await new Promise(r => setTimeout(r, ENTRANCE_SETTLE_MS));
+      if (cancelled || !(await consumeTourPending())) return; // read-and-clear; runs at most once
       // First Home visit after onboarding: the notification prompt just showed
       // and the tour may start, so no rating ask until Home is left and re-entered.
       reviewBlockedRef.current = true;

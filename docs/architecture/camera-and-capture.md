@@ -65,7 +65,7 @@ Simultaneous front+back capture (Snapchat-style) with two **selectable layouts**
 
 ## Preview Screen (`PreviewScreen.tsx`)
 
-- Shows photo(s) or looping video(s) before adding to a capsule
+- Shows photo(s) or looping video(s) before adding to a capsule. The clip is restarted whenever it stops (the camera shutting down behind Preview can pause it) and when the app returns, since there is no play control.
 - **Layout: one photo card, one button.** The media fills a rounded card (`contentFit="cover"`) from the safe area down to the button, and the controls sit on it: discard (top left), the destination pill (top centre), a counter and page dots for several items, and the caption (bottom centre). Below the card is one white button. It is the same card as the camera, so taking and posting read as one place, and a single big button says where the photo goes. The card takes whatever height the button and home indicator leave, so it shrinks on short phones.
 - **Keyboard:** the caption and button rise over the photo while the card stays put. Each follows the keyboard height on its own `Animated.Value` (`Keyboard.addListener`). Don't use `KeyboardAvoidingView` here; see [ui-and-theme](ui-and-theme.md). Tapping the photo closes the keyboard.
 - **Caption** (`components/preview/CaptionPill`): per item, 150 characters, up to 3 lines. A `Text` behind the `TextInput` sizes the pill to its content and draws the placeholder, which iOS can otherwise clip.
