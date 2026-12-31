@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, Keyboard, Animated, PanResponder,
-  Pressable, Platform, useWindowDimensions,
+  Pressable, Platform, useWindowDimensions, AppState,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -66,6 +66,17 @@ export default function PreviewScreen({ route, navigation }: Props) {
     currentItem?.mediaType === 'video' ? currentItem.uri : null,
     p => { p.loop = true; p.play(); }
   );
+
+  // The camera and mic shutting down behind this screen can pause the clip just
+  // as it starts, and there is no play button. So it always starts again.
+  useEffect(() => {
+    const resume = () => player.play();
+    const playing = player.addListener('playingChange', ({ isPlaying }) => {
+      if (!isPlaying && AppState.currentState !== 'background') resume();
+    });
+    const app = AppState.addEventListener('change', s => { if (s === 'active') resume(); });
+    return () => { playing.remove(); app.remove(); };
+  }, [player]);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Per-item captions keyed by index
