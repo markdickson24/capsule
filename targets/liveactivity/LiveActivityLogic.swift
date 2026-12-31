@@ -90,7 +90,7 @@ struct LiveActivityModel {
   }
 
   private var inside: String? {
-    photoCount > 0 ? "\(photoCount) inside" : nil
+    photoCount > 0 ? "\(photoCount) \(photoCount == 1 ? "memory" : "memories")" : nil
   }
 
   func line2(calendar: Calendar = .current, locale: Locale = .current) -> String {
@@ -158,7 +158,7 @@ struct LiveActivityModel {
     }
   }
 
-  /// "86 inside · 42 people" in the expanded Island; a zero is never printed.
+  /// "86 memories · 42 people" in the expanded Island; a zero is never printed.
   var islandCounts: String {
     let people = memberCount > 0 ? "\(memberCount) \(memberCount == 1 ? "person" : "people")" : nil
     return [inside, people].compactMap { $0 }.joined(separator: " · ")
