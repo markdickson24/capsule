@@ -11,6 +11,7 @@ export type TourStep = {
   params?: Record<string, unknown>;
   title: string;
   body: string;
+  pad?: number; // extra room around the target, for one whose content runs to its edges
 };
 
 const FINISH_WITH_CAP: TourStep = {
@@ -27,7 +28,7 @@ export function buildTourSteps(ctx: { hasCapsule: boolean; capsuleId: string | n
     const p = { capsuleId: ctx.capsuleId };
     return [
       { id: 'card', targetId: 'capsule-card', screen: 'Home', title: 'Your first capsule', body: 'It stays locked until its opening date.' },
-      { id: 'countdown', targetId: 'capsule-countdown', screen: 'CapsuleDetail', params: p, title: 'Opens for everyone', body: 'Everyone sees the memories when the countdown ends.' },
+      { id: 'countdown', targetId: 'capsule-countdown', pad: 10, screen: 'CapsuleDetail', params: p, title: 'Opens for everyone', body: 'Everyone sees the memories when the countdown ends.' },
       { id: 'add-media', targetId: 'capsule-add-media', screen: 'CapsuleDetail', params: p, title: 'Add your memories', body: 'Add photos and videos here. They stay hidden until the capsule opens.' },
       { id: 'invite', targetId: 'capsule-invite', screen: 'CapsuleDetail', params: p, title: 'Invite people', body: 'People you invite can add their own memories.' },
       { id: 'awards', targetId: 'capsule-awards', screen: 'CapsuleDetail', params: p, title: 'Awards', body: 'Everyone votes on these after the capsule opens. You can change them now.' },
